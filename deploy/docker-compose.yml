@@ -9,6 +9,8 @@ services:
     env_file: ../.env
     environment:
       NODE_ENV: production
+      # Caddy is the only thing in front of the app, so trust the client IP it forwards.
+      TRUST_PROXY: "1"
       PORT: "8787"
       DB_PATH: /app/data/world.db
     volumes:
