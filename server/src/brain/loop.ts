@@ -143,8 +143,12 @@ export class Brain {
 
   private async call(req: DecideRequest, now: number): Promise<Decision> {
     const d = await this.decider.decide(req);
-    const cost = this.ledger.charge(d.usage, now);
-    if (process.env.LOG_COSTS) console.log(`[brain] ${req.mode} ${d.usage.model} in=${d.usage.inputTokens} cr=${d.usage.cacheReadTokens} out=${d.usage.outputTokens} $${cost.toFixed(5)}`);
+    const cost = this.ledger.charge(d.usage, now, req.mode);
+    if (process.env.LOG_COSTS) {
+      console.log(
+        `[brain] ${req.mode} ${d.usage.model} in=${d.usage.inputTokens} cr=${d.usage.cacheReadTokens} cw=${d.usage.cacheWriteTokens} out=${d.usage.outputTokens} stop=${d.stopReason ?? '?'} $${cost.toFixed(5)}`,
+      );
+    }
     return d;
   }
 

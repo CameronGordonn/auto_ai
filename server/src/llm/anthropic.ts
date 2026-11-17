@@ -1,55 +1,125 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { DecideRequest, Decision, LLMProvider, ToolCall } from './provider.js';
+import type { DecideRequest, Decision, LLMProvider, ToolCall, Usage } from './provider.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+/**
+ * Output budget per call, by effort. Thinking is on by default on the 5.5 models and its tokens count
+ * against max_tokens, so higher effort needs more room or the moment ends in max_tokens with no action
+ * (paid for, wasted). This is a ceiling, not a charge: you pay for tokens actually produced.
+ */
+export const MAX_TOKENS_BY_EFFORT: Record<Effort, number> = { low: 3000, medium: 6000, high: 12000, xhigh: 16000, max: 16000 };
+
+/** Narrow interface over the SDK so tests can inject a fake client. */
+export interface MessagesClient {
+  beta: { messages: { create(body: Anthropic.Beta.MessageCreateParamsNonStreaming): Promise<Anthropic.Beta.BetaMessage> } };
+}
+
+export interface AnthropicOptions {
+  maxTokens?: number;
+  /**
+   * SDK retries. Kept at 1: retries on 429/529/connection errors are free, but a retry after a
+   * client-side timeout can pay twice for a response the server already produced.
+   */
+  maxRetries?: number;
+  timeoutMs?: number;
+  client?: MessagesClient;
+}
+
+export function clientOptionsFromEnv(env = process.env): { maxRetries: number; timeout: number } {
+  return {
+    maxRetries: env.ANTHROPIC_MAX_RETRIES !== undefined ? Number(env.ANTHROPIC_MAX_RETRIES) : 1,
+    timeout: (env.ANTHROPIC_TIMEOUT_S !== undefined ? Number(env.ANTHROPIC_TIMEOUT_S) : 180) * 1000,
+  };
+}
+
 export class AnthropicProvider implements LLMProvider {
   readonly name = 'anthropic';
-  private client = new Anthropic();
+  readonly maxTokens: number;
+  private client: MessagesClient;
 
   constructor(
-    private model: string,
-    private effort: Effort = 'low',
-    private maxTokens = 4000,
-  ) {}
+    readonly model: string,
+    readonly effort: Effort = 'low',
+    opts: AnthropicOptions = {},
+  ) {
+    this.maxTokens = opts.maxTokens ?? MAX_TOKENS_BY_EFFORT[effort] ?? 4000;
+    const env = clientOptionsFromEnv();
+    this.client =
+      opts.client ??
+      new Anthropic({ maxRetries: opts.maxRetries ?? env.maxRetries, timeout: opts.timeoutMs ?? env.timeout });
+  }
 
   async decide(req: DecideRequest): Promise<Decision> {
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: this.maxTokens,
-      // Server-side refusal fallback; models without fallback support just ignore "default".
+      // Server-side refusal fallback. "default" lets the API pick the substitute by refusal category;
+      // on models without fallback support (e.g. Haiku 5.5) the request simply runs on the model alone.
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: this.effort },
+      // Forced tool_choice is a 400 on Opus/Sonnet 5.5; auto is required.
       tool_choice: { type: 'auto' },
-      // Tools + system are byte-stable between ticks, so they're cached together.
+      // Tools + system are byte-stable between ticks, so they're cached together (the marker on
+      // system covers the tools that precede it). Thinks every ~60s, so the 5-minute TTL stays warm.
       tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: t.strict ?? true })),
       system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: req.perception }],
     });
+    const usage = usageOf(response, this.name);
+    const stopReason = response.stop_reason ?? undefined;
 
-    if (response.stop_reason === 'refusal') {
-      return { thought: '(a thought slips away, unformed)', calls: [], usage: this.usage(response) };
+    // Check stop_reason before reading content: a refusal can arrive with empty or partial content.
+    if (stopReason === 'refusal') {
+      console.warn(`[anthropic] ${req.mode} moment refused (${response.stop_details?.category ?? 'no category'})`);
+      return { thought: '(a thought slips away, unformed)', calls: [], usage, stopReason };
     }
     const thought: string[] = [];
     const calls: ToolCall[] = [];
     for (const block of response.content) {
       if (block.type === 'text') thought.push(block.text);
       else if (block.type === 'tool_use') calls.push({ name: block.name, input: (block.input ?? {}) as Record<string, unknown> });
+      // thinking / fallback blocks are ignored: thinking is billed via output_tokens and not shown.
     }
-    // A response cut off by max_tokens may carry a truncated final tool call; drop it.
-    if (response.stop_reason === 'max_tokens' && calls.length) calls.pop();
-    return { thought: thought.join('\n').trim(), calls, usage: this.usage(response) };
+    if (stopReason === 'max_tokens') {
+      console.warn(`[anthropic] ${req.mode} moment hit max_tokens (${this.maxTokens}); output may be cut short`);
+      // A response cut off by max_tokens may carry a truncated final tool call; drop it.
+      if (calls.length) calls.pop();
+    }
+    return { thought: thought.join('\n').trim(), calls, usage, stopReason };
   }
+}
 
-  private usage(r: Anthropic.Beta.BetaMessage) {
-    return {
-      provider: this.name,
-      model: r.model,
-      inputTokens: r.usage.input_tokens,
-      outputTokens: r.usage.output_tokens,
-      cacheReadTokens: r.usage.cache_read_input_tokens ?? 0,
-      cacheWriteTokens: r.usage.cache_creation_input_tokens ?? 0,
-    };
-  }
+/**
+ * Usage for billing. Top-level `usage` covers only the attempt that produced the returned message;
+ * when a server-side fallback ran, `usage.iterations` lists every attempt (including a declined one)
+ * and is the source of truth. We charge all of them, each at its own model's price.
+ */
+export function usageOf(r: Anthropic.Beta.BetaMessage, provider = 'anthropic'): Usage {
+  const top = {
+    inputTokens: r.usage.input_tokens ?? 0,
+    outputTokens: r.usage.output_tokens ?? 0,
+    cacheReadTokens: r.usage.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: r.usage.cache_creation_input_tokens ?? 0,
+  };
+  const iterations = r.usage.iterations ?? [];
+  if (iterations.length <= 1) return { provider, model: r.model, ...top };
+  const parts = iterations.map((it) => ({
+    model: ('model' in it && it.model) || r.model,
+    inputTokens: it.input_tokens ?? 0,
+    outputTokens: it.output_tokens ?? 0,
+    cacheReadTokens: it.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: it.cache_creation_input_tokens ?? 0,
+  }));
+  const sum = (k: keyof (typeof parts)[number]) => parts.reduce((n, p) => n + (p[k] as number), 0);
+  return {
+    provider,
+    model: r.model,
+    inputTokens: sum('inputTokens'),
+    outputTokens: sum('outputTokens'),
+    cacheReadTokens: sum('cacheReadTokens'),
+    cacheWriteTokens: sum('cacheWriteTokens'),
+    parts,
+  };
 }

@@ -9,7 +9,10 @@
     "dev": "concurrently -k -n server,client \"npm:server\" \"npm:client\"",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "live:check": "tsx scripts/live-check.ts",
+    "live:watch": "tsx scripts/watch-spend.ts",
+    "live:dry": "tsx scripts/dry-run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

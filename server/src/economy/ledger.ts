@@ -32,16 +32,32 @@ export function configFromEnv(env = process.env): LedgerConfig {
   };
 }
 
+/** Haiku 5.5 bills 5x when the prompt (uncached + cache read + cache write) exceeds 100K tokens. */
+const LONG_PROMPT_TOKENS = 100_000;
+const LONG_PROMPT_MULTIPLIER: Record<string, number> = { 'claude-haiku-5-5': 5 };
+
+export function priceFor(model: string): { input: number; output: number; cacheRead: number; cacheWrite: number } {
+  // Served model may carry a suffix (e.g. a dated id); match on prefix.
+  const key = Object.keys(PRICES).find((k) => model.startsWith(k));
+  // Unknown model: charge conservatively rather than letting spend go unrecorded.
+  return key ? PRICES[key] : MOST_EXPENSIVE;
+}
+
+type TokenCounts = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+
+function anthropicCost(model: string, t: TokenCounts): number {
+  const p = priceFor(model);
+  const key = Object.keys(LONG_PROMPT_MULTIPLIER).find((k) => model.startsWith(k));
+  const long = key && t.inputTokens + t.cacheReadTokens + t.cacheWriteTokens > LONG_PROMPT_TOKENS ? LONG_PROMPT_MULTIPLIER[key] : 1;
+  return (long * (t.inputTokens * p.input + t.outputTokens * p.output + t.cacheReadTokens * p.cacheRead + t.cacheWriteTokens * p.cacheWrite)) / 1e6;
+}
+
 export function costOf(u: Usage, localUsdPerMTok = 0): number {
   if (u.provider === 'mock') return 0;
   if (u.provider === 'ollama') return ((u.inputTokens + u.outputTokens) / 1e6) * localUsdPerMTok;
-  // Served model may carry a suffix (e.g. a fallback); match on prefix.
-  const key = Object.keys(PRICES).find((k) => u.model.startsWith(k));
-  // Unknown model: charge conservatively rather than letting spend go unrecorded.
-  const p = key ? PRICES[key] : MOST_EXPENSIVE;
-  return (
-    (u.inputTokens * p.input + u.outputTokens * p.output + u.cacheReadTokens * p.cacheRead + u.cacheWriteTokens * p.cacheWrite) / 1e6
-  );
+  // A fallback-served request ran several models; each attempt is priced at its own model's rates.
+  if (u.parts?.length) return u.parts.reduce((sum, part) => sum + anthropicCost(part.model, part), 0);
+  return anthropicCost(u.model, u);
 }
 
 export type LedgerKind = 'start' | 'compute' | 'income' | 'refund' | 'adjust';
@@ -89,10 +105,13 @@ export class Ledger {
   }
 
   /** Charge one LLM call. Returns its cost. */
-  charge(u: Usage, now = Date.now()): number {
+  charge(u: Usage, now = Date.now(), mode?: string): number {
     const cost = costOf(u, this.cfg.localUsdPerMTok);
     if (cost > 0) {
-      this.record('compute', -cost, JSON.stringify({ model: u.model, in: u.inputTokens, out: u.outputTokens, cr: u.cacheReadTokens, cw: u.cacheWriteTokens }), now);
+      const detail: Record<string, unknown> = { model: u.model, in: u.inputTokens, out: u.outputTokens, cr: u.cacheReadTokens, cw: u.cacheWriteTokens };
+      if (mode) detail.mode = mode;
+      if (u.parts && u.parts.length > 1) detail.parts = u.parts.map((p) => p.model);
+      this.record('compute', -cost, JSON.stringify(detail), now);
     }
     return cost;
   }
