@@ -2,11 +2,23 @@ import type { IncomingMessage, Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage } from '../../../shared/types.js';
 import type { World } from '../world/world.js';
+import { cleanInput } from '../safety/text.js';
+import { clientIp, RateLimiter } from './limits.js';
 
 export const OFFERING_KINDS = ['note', 'flower', 'seed', 'berry', 'shell', 'trinket', 'drawing', 'nectar'] as const;
 const CHAT_GAP_MS = 15_000;
 const OFFERING_GAP_MS = 3 * 60_000;
 const MAX_CLIENTS_PER_IP = 4;
+const MAX_CLIENTS = Number(process.env.MAX_WS_CLIENTS ?? 500);
+/** Any message, per connection: a burst allowance, then the socket is closed. */
+const MSG_BURST = 30;
+const MSG_WINDOW_MS = 10_000;
+/** Name changes (hello), per IP: each new name can announce an arrival, which the being perceives and pays to think about. */
+const HELLOS_PER_IP = 6;
+const HELLO_WINDOW_MS = 10 * 60_000;
+const ANONYMOUS = 'a visitor';
+/** Names a visitor may not take, because they would read as someone with authority. */
+const RESERVED = /^(a visitor|visitor|anonymous|keeper|the keeper|your keeper|admin|administrator|system|world|the world|moderator|mod|owner|developer|dev|anthropic|claude|gumroad|github|server|bot)$/i;
 
 interface Visitor {
   ws: WebSocket;
@@ -16,17 +28,34 @@ interface Visitor {
   lastOfferingAt: number;
 }
 
-const clean = (s: unknown, max: number) =>
-  String(s ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .trim()
-    .slice(0, max);
+/** One line of visitor text: NFKC, no control/invisible/bidi characters, no line separators. */
+const clean = (s: unknown, max: number) => cleanInput(s, max);
+
+/** Visitor display names: letters, digits, spaces and . _ ' - only; never the being's own name or a reserved word. */
+export function cleanVisitorName(raw: unknown, beingName = ''): string {
+  const name = cleanInput(raw, 24)
+    .replace(/[^\p{L}\p{N} ._'-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (name.length < 2 || RESERVED.test(name)) return ANONYMOUS;
+  if (beingName && name.toLowerCase() === beingName.toLowerCase()) return ANONYMOUS;
+  return name;
+}
 
 export function attachWebSocket(server: Server, world: World): { broadcast: (m: ServerMessage) => void; count: () => number } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const visitors = new Set<Visitor>();
   // Rate limits are per IP so reconnecting doesn't reset them.
   const lastByIp = new Map<string, { chat: number; offering: number }>();
+  const hellos = new RateLimiter(HELLOS_PER_IP, HELLO_WINDOW_MS);
+  // Forget per-IP timestamps once they no longer limit anything, so the map cannot grow forever.
+  const pruner = setInterval(() => {
+    const now = Date.now();
+    for (const [ip, l] of lastByIp) if (now - l.chat > CHAT_GAP_MS && now - l.offering > OFFERING_GAP_MS) lastByIp.delete(ip);
+    hellos.prune(now);
+  }, 60_000);
+  pruner.unref();
+  wss.on('close', () => clearInterval(pruner));
 
   const send = (ws: WebSocket, m: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
   const broadcast = (m: ServerMessage) => {
@@ -55,7 +84,11 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
   };
 
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-    const ip = (req.headers['x-forwarded-for']?.toString().split(',')[0] ?? req.socket.remoteAddress ?? '?').trim();
+    const ip = clientIp(req);
+    if (visitors.size >= MAX_CLIENTS) {
+      ws.close(1013, 'the world is full, try again soon');
+      return;
+    }
     if ([...visitors].filter((v) => v.ip === ip).length >= MAX_CLIENTS_PER_IP) {
       ws.close(1008, 'too many connections');
       return;
@@ -64,20 +97,42 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
     visitors.add(v);
     send(ws, { type: 'snapshot', snapshot: world.snapshot() });
 
+    let burst = 0;
+    let burstStart = Date.now();
     ws.on('message', (raw) => {
+      const now = Date.now();
+      if (now - burstStart > MSG_WINDOW_MS) {
+        burst = 0;
+        burstStart = now;
+      }
+      if (++burst > MSG_BURST) {
+        ws.close(1008, 'too many messages');
+        return;
+      }
       let msg: ClientMessage;
       try {
         msg = JSON.parse(raw.toString());
       } catch {
         return;
       }
-      const now = Date.now();
+      // JSON.parse happily returns null, numbers or arrays; touching .type on null would throw inside the listener.
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.type !== 'string') return;
+      try {
+        handle(msg, now);
+      } catch (e) {
+        console.warn('[ws] bad message ignored:', String(e).slice(0, 200));
+      }
+    });
+    const handle = (msg: ClientMessage, now: number) => {
       const limits = lastByIp.get(ip) ?? { chat: 0, offering: 0 };
       lastByIp.set(ip, limits);
 
       if (msg.type === 'hello') {
+        const name = cleanVisitorName(msg.visitorName, world.agent.identity.name);
+        if (name === v.name) return;
+        if (!hellos.hit(ip, now)) return send(ws, systemNote('You have changed your name a lot. Try again later.'));
         leave(v);
-        v.name = clean(msg.visitorName, 24) || 'a visitor';
+        v.name = name;
         arrive(v, now);
       } else if (msg.type === 'chat') {
         const text = clean(msg.text, 280);
@@ -87,7 +142,7 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
         if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
       } else if (msg.type === 'offering') {
-        if (!world.locations.has(msg.locationId)) return;
+        if (typeof msg.locationId !== 'string' || !world.locations.has(msg.locationId)) return;
         const kind = OFFERING_KINDS.find((k) => k === msg.kind);
         if (!kind) return;
         if (now - limits.offering < OFFERING_GAP_MS) return send(ws, systemNote('You can leave another offering in a few minutes.'));
@@ -115,7 +170,7 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
           data: { itemId: id, locationId: msg.locationId, visitor: v.name },
         });
       }
-    });
+    };
     ws.on('close', () => {
       leave(v);
       visitors.delete(v);

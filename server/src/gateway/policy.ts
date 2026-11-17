@@ -1,6 +1,7 @@
 // Rules every outward release must pass. Enforced in code; the being cannot change them.
 import { readFileSync } from 'node:fs';
 import { CHANNELS_FOR_KIND, type Artifact } from '../studio/artifacts.js';
+import { canonical, hasLinkOrContact, variants } from '../safety/text.js';
 
 export type Channel = 'github' | 'shop';
 export const CHANNELS: Channel[] = ['github', 'shop'];
@@ -50,15 +51,17 @@ export interface ProposalInput {
   priceUsd: number;
 }
 
-const URL_OR_EMAIL = /(https?:\/\/|www\.|[\w.+-]+@[\w-]+\.[\w.]+)/i;
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Blocked words/phrases in the text, also catching lookalike letters, zero-width tricks, spacing ("n f t") and leetspeak. */
 export function blockedTerms(text: string, blocklist: string[]): string[] {
-  const t = text.toLowerCase();
-  return blocklist.filter((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}([^\\p{L}\\p{N}]|$)`, 'u').test(t));
+  const forms = variants(text);
+  return blocklist.filter((w) => {
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(canonical(w))}([^\\p{L}\\p{N}]|$)`, 'u');
+    return forms.some((t) => re.test(t));
+  });
 }
 
 /** Returns a list of reasons the proposal is not allowed (empty = allowed). */
@@ -73,16 +76,19 @@ export function checkProposal(p: ProposalInput, artifact: Artifact | undefined, 
   if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
 
   if (channel === 'shop') {
-    if (!Number.isFinite(p.priceUsd) || p.priceUsd < cfg.minPriceUsd || p.priceUsd > cfg.maxPriceUsd) {
+    if (typeof p.priceUsd !== 'number' || !Number.isFinite(p.priceUsd) || p.priceUsd < cfg.minPriceUsd || p.priceUsd > cfg.maxPriceUsd) {
       errs.push(`price must be between $${cfg.minPriceUsd} and $${cfg.maxPriceUsd}`);
-    } else if (Math.round(p.priceUsd * 100) !== p.priceUsd * 100) errs.push('price must be in whole cents');
-  } else if (p.priceUsd !== 0) errs.push('github releases are free (price 0)');
+    } else if (Math.abs(Math.round(p.priceUsd * 100) - p.priceUsd * 100) > 1e-6) errs.push('price must be in whole cents'); // float-safe: 8.29*100 is 828.99999
+  } else if (p.priceUsd !== 0) errs.push('github releases are free (price 0)'); // also rejects NaN
 
-  const title = p.title.trim();
-  const desc = p.description.trim();
+  const title = String(p.title ?? '').trim();
+  const desc = String(p.description ?? '').trim();
   if (title.length < 3 || title.length > 80) errs.push('title must be 3 to 80 characters');
   if (desc.length < 10 || desc.length > 1000) errs.push('description must be 10 to 1000 characters');
-  if (URL_OR_EMAIL.test(title) || URL_OR_EMAIL.test(desc)) errs.push('no links or email addresses in listings');
+  if (hasLinkOrContact(title) || hasLinkOrContact(desc) || (artifact.kind === 'writing' && hasLinkOrContact(artifact.content))) {
+    errs.push('no links, web addresses or contact details in releases');
+  }
+  if (/[\p{Cf}\p{Cc}]/u.test(title) || /\p{Cf}/u.test(desc)) errs.push('no invisible or control characters');
 
   // Art is a drawing program (no words besides title/statement); other kinds are checked in full.
   const content = artifact.kind === 'art' ? artifact.title + ' ' + artifact.statement : artifact.title + ' ' + artifact.statement + ' ' + artifact.content;

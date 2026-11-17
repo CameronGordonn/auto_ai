@@ -21,14 +21,28 @@ export class GumroadClient {
   async call(method: 'GET' | 'POST' | 'PUT', path: string, params: Array<[string, string]> = []): Promise<Json> {
     const body = new URLSearchParams([['access_token', this.token], ...params]);
     const url = method === 'GET' ? `${API}${path}?${body}` : `${API}${path}`;
-    const res = await this.fetchImpl(url, {
-      method,
-      headers: method === 'GET' ? {} : { 'content-type': 'application/x-www-form-urlencoded' },
-      ...(method === 'GET' ? {} : { body: body.toString() }),
-    });
+    let res: Response;
+    try {
+      res = await this.fetchImpl(url, {
+        method,
+        headers: method === 'GET' ? {} : { 'content-type': 'application/x-www-form-urlencoded' },
+        ...(method === 'GET' ? {} : { body: body.toString() }),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (e) {
+      // Network errors can echo the request URL, which carries the token on GETs.
+      throw new Error(this.redact(`gumroad ${method} ${path} failed: ${String((e as Error)?.message ?? e)}`));
+    }
     const json = (await res.json().catch(() => ({}))) as Json;
-    if (!res.ok || json.success === false) throw new Error(`gumroad ${res.status} ${path}: ${String(json.message ?? '').slice(0, 300)}`);
+    if (!json || typeof json !== 'object') throw new Error(`gumroad ${res.status} ${path}: unreadable response`);
+    if (!res.ok || json.success === false) throw new Error(this.redact(`gumroad ${res.status} ${path}: ${String(json.message ?? '').slice(0, 300)}`));
     return json;
+  }
+
+  /** Remove the token from any text that might be logged or shown. */
+  redact(text: string): string {
+    if (!this.token) return text;
+    return text.split(this.token).join('[token]').split(encodeURIComponent(this.token)).join('[token]');
   }
 
   /** Presign → PUT the bytes → complete. Our files are far below the 100 MB part size, so one part. */
@@ -115,6 +129,30 @@ export interface SaleSink {
   reversal(amountUsd: number, detail: string, now: number): void;
 }
 
+/** The largest single sale we will believe; anything above it is held for the keeper. */
+export const MAX_SALE_USD = 500;
+
+/** Validate one sale object from the API; malformed entries are skipped, not trusted. */
+export function asSale(raw: unknown): Sale | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  const price = Number(s.price);
+  const fee = Number(s.gumroad_fee ?? 0);
+  if (typeof s.id !== 'string' || !s.id || s.id.length > 100) return null;
+  if (typeof s.product_id !== 'string' || !s.product_id) return null;
+  if (!Number.isFinite(price) || price < 0 || !Number.isFinite(fee) || fee < 0) return null;
+  return {
+    id: s.id,
+    product_id: s.product_id,
+    product_name: String(s.product_name ?? '').slice(0, 200),
+    price,
+    gumroad_fee: fee,
+    refunded: s.refunded === true,
+    chargedback: s.chargedback === true,
+    created_at: String(s.created_at ?? ''),
+  };
+}
+
 /** Polls Gumroad's sales API and turns new sales (and later refunds) into ledger entries exactly once. */
 export class GumroadSales {
   constructor(
@@ -135,8 +173,12 @@ export class GumroadSales {
       const params: Array<[string, string]> = [['after', after]];
       if (pageKey) params.push(['page_key', pageKey]);
       const r = await this.client.call('GET', '/sales', params);
-      for (const s of (r.sales as Sale[]) ?? []) if (this.handle(s, now)) handled++;
-      pageKey = (r.next_page_key as string | undefined) ?? null;
+      const list = Array.isArray(r.sales) ? (r.sales as unknown[]) : [];
+      for (const s of list) {
+        const sale = asSale(s);
+        if (sale && this.handle(sale, now)) handled++;
+      }
+      pageKey = typeof r.next_page_key === 'string' && r.next_page_key ? r.next_page_key : null;
       if (!pageKey) break;
     }
     return handled;
@@ -150,6 +192,11 @@ export class GumroadSales {
     const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as { net_usd: number; reversed: number } | undefined;
     if (!known) {
       const net = Math.max(0, (Number(s.price) - Number(s.gumroad_fee || 0)) / 100);
+      if (!Number.isFinite(net) || net > MAX_SALE_USD) {
+        console.warn(`[gumroad] sale ${s.id} looks wrong ($${net}); not credited, check it by hand`);
+        this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, 0, 1)').run(s.id, now, s.product_id);
+        return false;
+      }
       this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)').run(s.id, now, s.product_id, net, reversed ? 1 : 0);
       if (reversed || net <= 0) return false; // refunded before we ever saw it: nothing to credit
       this.sink.income(net, `sale: "${title}"`, now);

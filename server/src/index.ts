@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AbilityBook } from './abilities/abilities.js';
 import { CHARTER } from './abilities/charter.js';
@@ -13,6 +12,8 @@ import { gatewayConfigFromEnv } from './gateway/policy.js';
 import { Gateway } from './gateway/queue.js';
 import { Router } from './llm/router.js';
 import { attachWebSocket } from './net/ws.js';
+import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from './net/http.js';
+import { clientIp, RateLimiter } from './net/limits.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
 import { World } from './world/world.js';
@@ -67,25 +68,20 @@ console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.n
 console.log(`[server] wallet: $${ledger.balance().toFixed(2)} (daily cap $${ledger.cfg.dailyCapUsd})`);
 console.log(`[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${process.env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`);
 
-function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
-}
+const json = (res: ServerResponse, status: number, body: unknown) => sendJson(res, status, body);
+const readBody = (req: IncomingMessage) => readJsonBody(req);
 
-function isAdmin(req: IncomingMessage): boolean {
-  const token = process.env.ADMIN_TOKEN;
-  const given = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
-  if (!token || given.length !== token.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(token));
-}
+// Abuse limits (per client IP; see TRUST_PROXY in net/limits.ts).
+const apiLimiter = new RateLimiter(Number(process.env.API_RATE_PER_MIN ?? 240), 60_000);
+const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
+const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
+const adminFailures = new RateLimiter(10, 15 * 60_000); // wrong admin tokens per IP before a lockout
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  let data = '';
-  for await (const chunk of req) {
-    data += chunk;
-    if (data.length > 10_000) throw new Error('body too large');
-  }
-  return JSON.parse(data || '{}');
+function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
+  if (adminFailures.blocked(ip)) return 'locked';
+  if (adminTokenMatches(bearer(req), process.env.ADMIN_TOKEN)) return true;
+  adminFailures.hit(ip);
+  return false;
 }
 
 const pngCache = new Map<number, Buffer>();
@@ -94,7 +90,10 @@ const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio[
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const path = url.pathname;
+  const ip = clientIp(req);
+  let admin = false;
   try {
+    if (path.startsWith('/api/') && !apiLimiter.hit(ip)) return json(res, 429, { error: 'slow down' });
     // ----- public, read-only -----
     if (req.method === 'GET') {
       if (path === '/api/journal') return json(res, 200, memory.journal(50));
@@ -120,6 +119,7 @@ const server = createServer(async (req, res) => {
         // Rendering costs CPU, so keep a small cache (artworks never change once made).
         let png = pngCache.get(a.id);
         if (!png) {
+          if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
           png = svgToPng(a.content, 1200);
           pngCache.set(a.id, png);
           if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
@@ -143,7 +143,10 @@ const server = createServer(async (req, res) => {
 
     // ----- keeper (admin) -----
     if (path.startsWith('/api/admin/')) {
-      if (!isAdmin(req)) return json(res, 401, { error: 'unauthorized' });
+      const auth = isAdmin(req, ip);
+      if (auth === 'locked') return json(res, 429, { error: 'too many failed attempts; try again later' });
+      if (!auth) return json(res, 401, { error: 'unauthorized' });
+      admin = true;
       if (req.method === 'GET' && path === '/api/admin/proposals') return json(res, 200, gateway.list(undefined, 100));
       if (req.method === 'GET' && path === '/api/admin/abilities') return json(res, 200, abilities.list(100));
       if (req.method === 'POST' && path === '/api/admin/sales/poll') return json(res, 200, { handled: sales ? await sales.poll() : 0, configured: !!sales });
@@ -174,9 +177,16 @@ const server = createServer(async (req, res) => {
     }
     json(res, 404, { error: 'not found' });
   } catch (err) {
-    json(res, 400, { error: (err as Error).message });
+    if (res.headersSent) return void res.end();
+    if (err instanceof ClientError) return json(res, err.status, { error: err.message });
+    // The keeper sees why an action failed; the public never sees internals.
+    if (admin) return json(res, 400, { error: (err as Error).message });
+    console.error('[server] request failed:', req.method, path, err);
+    json(res, 500, { error: 'internal error' });
   }
 });
+server.requestTimeout = 30_000;
+server.headersTimeout = 15_000;
 
 const net = attachWebSocket(server, world);
 

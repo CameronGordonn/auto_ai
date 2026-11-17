@@ -135,9 +135,21 @@ export class AbilityBook {
             errs.push(`step ${i + 1}: "${tool}" cannot be part of a ritual (allowed: ${RITUAL_TOOLS.join(', ')})`);
             continue;
           }
-          const inp = st?.input && typeof st.input === 'object' && !Array.isArray(st.input) ? (st.input as Record<string, unknown>) : {};
-          for (const v of Object.values(inp)) {
-            if (typeof v === 'string' && v.startsWith('$') && !params.includes(v.slice(1))) errs.push(`step ${i + 1}: unknown parameter ${v}`);
+          const raw = st?.input && typeof st.input === 'object' && !Array.isArray(st.input) ? (st.input as Record<string, unknown>) : {};
+          const entries = Object.entries(raw);
+          if (entries.length > 8) {
+            errs.push(`step ${i + 1}: too many inputs`);
+            continue;
+          }
+          const inp: Record<string, unknown> = {};
+          for (const [k, v] of entries) {
+            if (!/^[a-z_]{1,32}$/.test(k)) errs.push(`step ${i + 1}: bad input name "${k.slice(0, 40)}"`);
+            else if (typeof v === 'string') {
+              if (v.length > 2000) errs.push(`step ${i + 1}: ${k} is too long`);
+              else if (v.startsWith('$') && !params.includes(v.slice(1))) errs.push(`step ${i + 1}: unknown parameter ${v.slice(0, 40)}`);
+              else inp[k] = v;
+            } else if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') inp[k] = v;
+            else errs.push(`step ${i + 1}: ${k} must be text, a number or true/false`);
           }
           steps.push({ tool, input: inp });
         }
