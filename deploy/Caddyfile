@@ -1,0 +1,24 @@
+# Caddy obtains and renews the HTTPS certificate for {$DOMAIN} automatically.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# API, WebSocket (/ws) and the client all share one origin; Caddy proxies WebSocket upgrades as-is.
+	# The app rate-limits visitors by the first X-Forwarded-For address, so set it to the real client.
+	reverse_proxy hamlet:8787 {
+		header_up X-Forwarded-For {remote_host}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

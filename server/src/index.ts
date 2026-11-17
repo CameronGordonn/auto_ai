@@ -12,12 +12,20 @@ import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad
 import { gatewayConfigFromEnv } from './gateway/policy.js';
 import { Gateway } from './gateway/queue.js';
 import { Router } from './llm/router.js';
+import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
 import { World } from './world/world.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
+
+// In production the keeper's desk is on the public internet: require a strong admin token.
+if (process.env.NODE_ENV === 'production' && (process.env.ADMIN_TOKEN ?? '').length < 24) {
+  console.error('[server] refusing to start: NODE_ENV=production needs ADMIN_TOKEN of at least 24 characters (try: openssl rand -hex 32)');
+  process.exit(1);
+}
+const statics = staticFiles();
 const SIM_MS = 250;
 
 const db = openDb(process.env.DB_PATH ?? 'data/world.db');
@@ -172,6 +180,7 @@ const server = createServer(async (req, res) => {
         return json(res, 200, gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined));
       }
     }
+    if (statics.handle(req, res, path)) return;
     json(res, 404, { error: 'not found' });
   } catch (err) {
     json(res, 400, { error: (err as Error).message });

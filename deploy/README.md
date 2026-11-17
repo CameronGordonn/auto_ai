@@ -1,0 +1,120 @@
+# Deploying the Hamlet
+
+One container runs the world, the brain and the API, and serves the built site. Caddy sits in front of it and handles HTTPS. The steps below assume a fresh **Ubuntu 24.04** VPS and a domain name you control.
+
+## 1. First login and a non-root user
+
+Run these on the server as root:
+
+```bash
+adduser hamlet                      # pick a strong password
+usermod -aG sudo hamlet
+mkdir -p /home/hamlet/.ssh && cp ~/.ssh/authorized_keys /home/hamlet/.ssh/
+chown -R hamlet:hamlet /home/hamlet/.ssh && chmod 700 /home/hamlet/.ssh && chmod 600 /home/hamlet/.ssh/authorized_keys
+```
+
+If your provider didn't install your SSH key, run `ssh-keygen -t ed25519` on **your own computer** first, then `ssh-copy-id hamlet@SERVER_IP`.
+
+Check that `ssh hamlet@SERVER_IP` works in a **second terminal** before you lock down SSH:
+
+```bash
+sudo sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/; s/^#\?PermitRootLogin .*/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+```
+
+## 2. Firewall and automatic security updates
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 443/udp     # HTTP/3
+sudo ufw enable
+sudo apt update && sudo apt install -y unattended-upgrades
+sudo dpkg-reconfigure -plow unattended-upgrades
+```
+
+Docker publishes ports through its own iptables rules, which bypass ufw. Only Caddy publishes ports (80 and 443), so nothing else is reachable from outside.
+
+## 3. Install Docker
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker hamlet
+exit                      # log out and back in so the group change applies
+docker run --rm hello-world
+```
+
+## 4. DNS
+
+At your domain registrar or DNS host, create an **A record** (for example `hamlet.example.com`) pointing to the server's IPv4 address. If the server has IPv6, add an **AAAA** record too. Wait until `dig +short hamlet.example.com` returns the server's IP. Caddy can only get a certificate once DNS resolves.
+
+## 5. Get the code and create `.env`
+
+```bash
+git clone <your repo url> ~/auto_ai     # or copy it over with rsync/scp
+cd ~/auto_ai
+cp .env.example .env
+echo "ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env
+echo "DOMAIN=hamlet.example.com" >> .env
+echo "PUBLIC_BASE_URL=https://hamlet.example.com" >> .env
+nano .env       # add ANTHROPIC_API_KEY, GUMROAD_TOKEN, GITHUB_TOKEN/GITHUB_REPO, wallet settings
+chmod 600 .env
+```
+
+- `ADMIN_TOKEN` protects the keeper's desk (`/admin.html`). In production the server **refuses to start** if the token is missing or shorter than 24 characters. Save it in your password manager.
+- `PUBLIC_BASE_URL` lets Gumroad fetch cover images for art products.
+- Without `ANTHROPIC_API_KEY` the being runs on the free mock brain. That's a safe way to check the deployment first.
+
+## 6. Start it
+
+```bash
+cd ~/auto_ai/deploy
+mkdir -p backups && sudo chown 1000:1000 backups   # the container's user (uid 1000) writes backups here
+docker compose up -d --build
+docker compose ps                    # hamlet should show "healthy"
+docker compose logs -f hamlet        # the world's log (Ctrl-C to stop following)
+docker compose logs -f caddy         # certificate issuance, requests
+```
+
+Open `https://hamlet.example.com` for the world and `https://hamlet.example.com/admin.html` for the keeper's desk.
+
+## 7. Updating
+
+```bash
+cd ~/auto_ai && git pull
+cd deploy && ./backup.sh && docker compose up -d --build
+docker image prune -f
+```
+
+The world's state lives in the `hamlet-data` volume, so rebuilding the container keeps it.
+
+## 8. Backups
+
+`backup.sh` makes a consistent, integrity-checked copy of the SQLite database while the server keeps running. It writes it to `deploy/backups/` and keeps the latest 14. Run it daily with cron (`crontab -e`):
+
+```
+17 4 * * * /home/hamlet/auto_ai/deploy/backup.sh >> /home/hamlet/hamlet-backup.log 2>&1
+```
+
+Copy backups off the server now and then, for example with `rsync -av hamlet@SERVER_IP:auto_ai/deploy/backups/ ./hamlet-backups/` from your own computer. A backup that exists only on the same disk won't survive losing the server.
+
+### Restoring
+
+```bash
+cd ~/auto_ai/deploy
+docker compose stop hamlet
+docker compose cp backups/world-YYYY-MM-DD_HH-MM-SS.db hamlet:/app/data/world.db
+docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm'
+docker compose start hamlet
+```
+
+## Raspberry Pi
+
+The same compose file works on a 64-bit Raspberry Pi OS (arm64), Pi 4 or 5 with at least 2 GB of RAM. Install Docker the same way and run `docker compose up -d --build`. The build stage includes compilers in case a native module has no prebuilt arm64 binary, so the first build can take several minutes. On a home connection, forward ports 80 and 443 on your router to the Pi. Use a dynamic-DNS name if your IP changes, or put the Pi behind a tunnel such as Cloudflare Tunnel instead of opening ports.
+
+## Notes
+
+- Visitor rate limits key off the client IP. Caddy sets `X-Forwarded-For` to the real client address, and the app container isn't reachable except through Caddy.
+- Logs are capped at 5 × 10 MB per container.
+- Also set a **monthly spend limit** in the Anthropic console as a backstop to the in-app wallet caps.

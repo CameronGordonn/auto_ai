@@ -8,6 +8,8 @@
     "client": "vite",
     "dev": "concurrently -k -n server,client \"npm:server\" \"npm:client\"",
     "build": "vite build",
+    "build:server": "esbuild server/src/index.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=build/server.js",
+    "start": "node build/server.js",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },

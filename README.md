@@ -62,6 +62,14 @@ client/src/        Three.js world, procedural creature builder, UI, keeper's des
 
 **GitHub.** Publishing works through a single repo. Ideally that repo belongs to a separate bot account you control. Create a fine-grained token with *Contents: read & write* on that one repo, then set `GITHUB_TOKEN` and `GITHUB_REPO=owner/name`.
 
+## Deploying
+
+`deploy/` holds a Dockerfile-based setup with Caddy for automatic HTTPS, daily SQLite backups, and a step-by-step guide for a fresh Ubuntu 24.04 VPS or a Raspberry Pi: see [deploy/README.md](deploy/README.md). In production (`NODE_ENV=production`) the server serves the built client itself and refuses to start without an `ADMIN_TOKEN` of at least 24 characters.
+
+```bash
+npm run build && npm run build:server && NODE_ENV=production ADMIN_TOKEN=... npm start   # production build without Docker
+```
+
 ## How abilities grow
 
 ```
@@ -73,6 +81,5 @@ A ritual can only use actions that are already safe and inside the world: look, 
 
 ## Not done yet
 
-- Deployment (Docker plus a VPS or Raspberry Pi) and auth hardening for a public launch.
 - Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
 - In-world "photographs" as another art form.

@@ -1,0 +1,52 @@
+# Run from this directory:  docker compose up -d
+# Reads ../.env (see deploy/README.md). DOMAIN must be set there or in the shell.
+services:
+  hamlet:
+    build:
+      context: ..
+    image: hamlet:latest
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      DB_PATH: /app/data/world.db
+    volumes:
+      - hamlet-data:/app/data
+      - ./backups:/app/backups
+    expose:
+      - "8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/wallet').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      hamlet:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env or the shell, e.g. DOMAIN=hamlet.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+volumes:
+  hamlet-data:
+  caddy-data:
+  caddy-config:
