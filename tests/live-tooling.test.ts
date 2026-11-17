@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it } from 'vitest';
 import { costOf } from '../server/src/economy/ledger';
 import { AnthropicProvider, clientOptionsFromEnv, MAX_TOKENS_BY_EFFORT, type MessagesClient } from '../server/src/llm/anthropic';
@@ -61,6 +61,37 @@ function fakeClient(response: Omit<Partial<Anthropic.Beta.BetaMessage>, 'usage'>
 const usage = (o: Record<string, unknown> = {}) => ({ input_tokens: 1500, output_tokens: 300, cache_read_input_tokens: 9000, cache_creation_input_tokens: 0, ...o });
 
 describe('anthropic provider', () => {
+  it('drops strict mode once and for all if the API refuses the strict tools', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let refuse = true;
+    const client: MessagesClient = {
+      beta: {
+        messages: {
+          create: async (body) => {
+            bodies.push(body as unknown as Record<string, unknown>);
+            if (refuse) {
+              refuse = false;
+              throw new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'The compiled grammar is too large' } }, 'The compiled grammar is too large', new Headers());
+            }
+            return { model: 'claude-haiku-5-5', content: [], stop_reason: 'end_turn', usage: usage() } as unknown as Anthropic.Beta.BetaMessage;
+          },
+        },
+      },
+    };
+    const p = new AnthropicProvider('claude-haiku-5-5', 'low', { client });
+    await p.decide(req);
+    await p.decide(req);
+    const stricts = bodies.map((b) => (b.tools as Array<{ strict: boolean }>).map((t) => t.strict));
+    expect(stricts).toEqual([[true, false], [false, false], [false, false]]);
+  });
+
+  it('does not retry other bad requests', async () => {
+    const client: MessagesClient = {
+      beta: { messages: { create: async () => Promise.reject(new Anthropic.BadRequestError(400, undefined, 'max_tokens too large', new Headers())) } },
+    };
+    await expect(new AnthropicProvider('claude-haiku-5-5', 'low', { client }).decide(req)).rejects.toThrow(/max_tokens/);
+  });
+
   it('sends a request shaped for cost and safety', async () => {
     const { client, bodies } = fakeClient({ usage: usage(), content: [{ type: 'text', text: 'hm' }, { type: 'tool_use', id: 't1', name: 'say', input: { text: 'hi' } }] as never, stop_reason: 'tool_use' });
     const d = await new AnthropicProvider('claude-haiku-5-5', 'low', { client }).decide(req);

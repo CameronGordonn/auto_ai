@@ -222,3 +222,10 @@ describe('gumroad product types', () => {
     expect([params(put.body).get('price'), params(put.body).get('customizable_price')]).toEqual(['650', 'false']);
   });
 });
+
+describe('tool limits', () => {
+  it('stays within the API limit on strict tools', async () => {
+    const { WORLD_TOOLS, MAX_STRICT_TOOLS } = await import('../server/src/world/actions');
+    expect(WORLD_TOOLS.filter((t) => t.strict ?? true).length).toBeLessThanOrEqual(MAX_STRICT_TOOLS);
+  });
+});

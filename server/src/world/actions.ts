@@ -359,6 +359,20 @@ export const WORLD_TOOLS: ToolDef[] = [
   },
 ];
 
+/**
+ * The API allows at most 20 strict tools per request, and their combined grammar must stay small enough to
+ * compile. Strict mode (schema-exact arguments) is kept for compact tools with structured inputs; simple ones
+ * and big nested ones opt out. Every input is validated here regardless.
+ */
+export const MAX_STRICT_TOOLS = 20;
+const SIMPLE_TOOLS = new Set([
+  'look_around', 'pick_up', 'drop', 'eat', 'remember', 'sleep_for', 'set_thinking_mode',
+  'check_shop', 'dismantle', 'recall_visitor', 'perform', 'exhibit',
+  // Large nested schemas make the strict grammar too big to compile; each has its own validator.
+  'change_form', 'compose_music', 'create_code_project',
+]);
+for (const t of WORLD_TOOLS) if (SIMPLE_TOOLS.has(t.name)) t.strict = false;
+
 const fail = (result: string): ActionResult => ({ ok: false, result });
 const okr = (result: string): ActionResult => ({ ok: true, result });
 

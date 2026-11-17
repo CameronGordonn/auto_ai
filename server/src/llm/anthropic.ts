@@ -50,7 +50,21 @@ export class AnthropicProvider implements LLMProvider {
       new Anthropic({ maxRetries: opts.maxRetries ?? env.maxRetries, timeout: opts.timeoutMs ?? env.timeout });
   }
 
+  /** Set once the API refuses our strict tools; from then on tools are sent non-strict (inputs are validated anyway). */
+  private strictOff = false;
+
   async decide(req: DecideRequest): Promise<Decision> {
+    try {
+      return await this.request(req);
+    } catch (e) {
+      if (this.strictOff || !(e instanceof Anthropic.BadRequestError) || !/strict tools|grammar/i.test(String(e.message))) throw e;
+      console.warn(`[anthropic] ${this.model} refused strict tools (${String(e.message).slice(0, 160)}); continuing without strict mode`);
+      this.strictOff = true;
+      return this.request(req);
+    }
+  }
+
+  private async request(req: DecideRequest): Promise<Decision> {
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: this.maxTokens,
@@ -63,7 +77,7 @@ export class AnthropicProvider implements LLMProvider {
       tool_choice: { type: 'auto' },
       // Tools + system are byte-stable between ticks, so they're cached together (the marker on
       // system covers the tools that precede it). Thinks every ~60s, so the 5-minute TTL stays warm.
-      tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: t.strict ?? true })),
+      tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: !this.strictOff && (t.strict ?? true) })),
       system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: req.perception }],
     });
