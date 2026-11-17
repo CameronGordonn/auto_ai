@@ -37,6 +37,7 @@ type Listener = (msg: { kind: 'event'; event: WorldEvent } | { kind: 'items' } |
 export const MAX_STRUCTURES_PER_LOCATION = 4;
 export const MAX_PLANTS_PER_LOCATION = 4;
 export const MAX_ITEMS_PER_LOCATION = 12;
+export const MAX_VISITOR_RECORDS = 2000;
 /** Hours for each plant to mature, then hours between yields once mature. */
 export const PLANT_GROWTH: Record<PlantKind, { matureHours: number; yieldEveryHours: number; yields: { kind: string; name: string; description: string } }> = {
   berry_bush: { matureHours: 8, yieldEveryHours: 6, yields: { kind: 'berry', name: 'fresh berries', description: 'Berries from a bush you planted. Edible.' } },
@@ -169,6 +170,12 @@ export class World {
     if (what === 'received') v.giftsReceived++;
     v.lastSeen = now;
     this.visitors.set(key, v);
+    if (this.visitors.size > MAX_VISITOR_RECORDS) {
+      // Forget the visitor seen longest ago (never someone who is here now).
+      let oldest: VisitorRecord | undefined;
+      for (const [k, r] of this.visitors) if (k !== key && !this.present.has(k) && (!oldest || r.lastSeen < oldest.lastSeen)) oldest = r;
+      if (oldest) this.visitors.delete(oldest.name.toLowerCase());
+    }
     this.dirty = true;
     return v;
   }

@@ -4,6 +4,8 @@
 export const CANVAS = 1000;
 const MAX_NODES = 4000; // after expanding repeats
 const MAX_DEPTH = 3;
+/** Total SVG size. Shape count alone is not enough: 4000 paths of 8000 characters would be 32 MB to store and rasterize. */
+export const MAX_SVG_BYTES = 1_500_000;
 
 type Num = number;
 export type ArtNode =
@@ -83,7 +85,7 @@ const f = (n: number) => (Math.round(n * 100) / 100).toString();
 const B = CANVAS * 4; // generous bound for coordinates
 
 interface Ctx {
-  counter: { n: number }; // shared across repeat copies so the cap is global
+  counter: { n: number; bytes: number }; // shared across repeat copies so the caps are global
   hue: number;
   opacity: number;
 }
@@ -100,7 +102,16 @@ function paint(n: Record<string, unknown>, ctx: Ctx): string {
 }
 
 function renderNode(raw: unknown, ctx: Ctx, depth: number): string {
-  if (!raw || typeof raw !== 'object') throw new Error('each node must be an object');
+  const out = renderShape(raw, ctx, depth);
+  if ((raw as Record<string, unknown>).type !== 'repeat') {
+    ctx.counter.bytes += out.length;
+    if (ctx.counter.bytes > MAX_SVG_BYTES) throw new Error(`the drawing is too large (max ${MAX_SVG_BYTES / 1_000_000} MB of shapes)`);
+  }
+  return out;
+}
+
+function renderShape(raw: unknown, ctx: Ctx, depth: number): string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('each node must be an object');
   const n = raw as Record<string, unknown>;
   if (n.type !== 'repeat' && ++ctx.counter.n > MAX_NODES) throw new Error(`too many shapes (max ${MAX_NODES} after repeats)`);
   const rot = (cx: number, cy: number) => (n.rotate ? ` transform="rotate(${f(num(n.rotate, -3600, 3600, 'rotate'))} ${f(cx)} ${f(cy)})"` : '');
@@ -142,6 +153,8 @@ function renderNode(raw: unknown, ctx: Ctx, depth: number): string {
       for (let i = 0; i < count; i++) {
         const inner = n.children.map((ch) => renderNode(ch, { ...ctx, hue: ctx.hue + dh * i, opacity: Math.max(0, Math.min(1, ctx.opacity * (1 + dop * i))) }, depth + 1)).join('');
         const s = Math.pow(ds, i);
+        ctx.counter.bytes += 160; // the group wrapper
+        if (ctx.counter.bytes > MAX_SVG_BYTES) throw new Error(`the drawing is too large (max ${MAX_SVG_BYTES / 1_000_000} MB of shapes)`);
         out += `<g transform="translate(${f(dx * i)} ${f(dy * i)}) rotate(${f(dr * i)} ${c} ${c}) translate(${c} ${c}) scale(${f(s)}) translate(${-c} ${-c})">${inner}</g>`;
       }
       return out;
@@ -157,7 +170,7 @@ export function renderArt(program: unknown): ArtResult {
     const p = program as Record<string, unknown>;
     const bg = color(p.background, 'background') ?? '#ffffff';
     if (!Array.isArray(p.nodes) || !p.nodes.length) throw new Error('nodes must be a non-empty array');
-    const ctx: Ctx = { counter: { n: 0 }, hue: 0, opacity: 1 };
+    const ctx: Ctx = { counter: { n: 0, bytes: 0 }, hue: 0, opacity: 1 };
     const body = p.nodes.map((n) => renderNode(n, ctx, 0)).join('');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} ${CANVAS}" width="${CANVAS}" height="${CANVAS}"><rect width="${CANVAS}" height="${CANVAS}" fill="${bg === 'none' ? '#ffffff' : bg}"/>${body}</svg>`;
     return { ok: true, svg, nodeCount: ctx.counter.n };

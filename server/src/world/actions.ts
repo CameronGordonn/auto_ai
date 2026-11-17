@@ -3,6 +3,7 @@ import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../shared/form.js
 import { PLANT_KINDS, STRUCTURE_KINDS, type PlantKind, type StructureKind, type ThinkingMode } from '../../../shared/types.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { charterConcerns } from '../abilities/charter.js';
+import { hasLinkOrContact } from '../safety/text.js';
 import type { ToolCall, ToolDef } from '../llm/provider.js';
 import type { Memory } from '../brain/memory.js';
 import type { Gateway } from '../gateway/queue.js';
@@ -20,7 +21,10 @@ export const BUILD_ENERGY_COST = 0.15;
 export const MAX_BUILDS_PER_DAY = 4;
 export const RENAME_COOLDOWN_MS = 7 * 86400_000;
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const NO_LINKS = /(https?:|www\.|\.(com|net|org|io|xyz)\b|@[a-z0-9-]+\.)/i;
+/** Public in-world text may not carry links, domains or contact details (also catches "example dot com", "hxxp", lookalikes). */
+const NO_LINKS = { test: (s: string) => hasLinkOrContact(s) };
+const PUBLIC_TEXT_TOOLS = new Set(['say', 'write_journal', 'set_goal', 'build', 'name_place', 'leave_note', 'give_gift', 'write', 'compose_music', 'create_artwork', 'create_code_project']);
+const PUBLIC_TEXT_FIELDS = ['text', 'title', 'statement', 'name', 'description', 'note', 'goal'];
 
 export interface ActionContext {
   world: World;
@@ -328,6 +332,14 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     return fail('you are still traveling');
   }
 
+  // Everything the being writes that visitors can see must be free of links and contact details.
+  if (PUBLIC_TEXT_TOOLS.has(call.name)) {
+    for (const f of PUBLIC_TEXT_FIELDS) {
+      const v = input[f];
+      if (typeof v === 'string' && NO_LINKS.test(v)) return fail('no links, web addresses or contact details in the world');
+    }
+  }
+
   switch (call.name) {
     case 'move_to': {
       const to = String(input.location_id ?? '');
@@ -374,6 +386,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     case 'say': {
       const text = String(input.text ?? '').slice(0, 280).trim();
       if (!text) return fail('say what?');
+      if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
       a.lastSaid = { text, at: now };
       world.agentChanged();
       world.emit({ type: 'said', actor: 'agent', text });
@@ -382,6 +395,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     case 'write_journal': {
       const text = String(input.text ?? '').slice(0, 4000).trim();
       if (!text) return fail('empty entry');
+      if (NO_LINKS.test(text)) return fail('no links or addresses in your journal; visitors read it');
       memory.addJournal(text, now);
       world.emit({ type: 'journal', actor: 'agent', text });
       return okr('written');
@@ -645,7 +659,17 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (ctx.inRitual) return fail('rituals cannot contain rituals');
       const ritual = ctx.abilities.activeRitual(String(input.name ?? ''));
       if (!ritual) return fail(`you have no active ritual called "${String(input.name ?? '')}"`);
-      const args = input.args && typeof input.args === 'object' ? (input.args as Record<string, unknown>) : {};
+      const rawArgs = input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? (input.args as Record<string, unknown>) : {};
+      // Arguments are plain values only: no objects smuggled into step inputs.
+      const args: Record<string, unknown> = {};
+      for (const p of ritual.params) {
+        const v = rawArgs[p];
+        if (v === undefined) continue;
+        if (typeof v === 'string') args[p] = v.slice(0, 1000);
+        else if (typeof v === 'number' && Number.isFinite(v)) args[p] = v;
+        else if (typeof v === 'boolean') args[p] = v;
+        else return fail(`argument "${p}" must be text, a number or true/false`);
+      }
       const steps = ctx.abilities.expand(ritual, args);
       if (typeof steps === 'string') return fail(steps);
       ctx.abilities.used(ritual.id);

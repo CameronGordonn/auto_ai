@@ -1,6 +1,7 @@
 // The being's charter: the moral and legal guidelines it lives by. It is shown in the
 // system prompt, and code enforces what can be enforced (see charterConcerns + gateway policy).
 // The keeper's review is the final check for anything that reaches the outside world.
+import { hasLinkOrContact, variants } from '../safety/text.js';
 
 export const CHARTER = `Your charter (these are the conditions of your existence; you agree to them by living here):
 1. Be honest. Never pretend to be human, never impersonate a real person or organization, never deceive visitors or buyers. Your work is always labeled as made by an AI.
@@ -29,5 +30,8 @@ const CONCERNS: Array<[string, RegExp]> = [
 
 /** Returns the charter concerns a piece of text raises (empty = none found). A keyword check is a floor, not a ceiling. */
 export function charterConcerns(text: string): string[] {
-  return CONCERNS.filter(([, re]) => re.test(text)).map(([label]) => label);
+  const forms = variants(text); // lookalike letters, zero-width tricks, "s e n d" spacing, leetspeak
+  const found = CONCERNS.filter(([, re]) => forms.some((t) => re.test(t))).map(([label]) => label);
+  if (hasLinkOrContact(text) && !found.includes('network or internet access')) found.push('network or internet access');
+  return found;
 }

@@ -97,7 +97,10 @@ export function perception(p: PerceptionInput): string {
   const here = world.loc(a.locationId);
   const items = world.itemsAt(here.id);
   const held = world.heldItems();
-  const fmtItem = (i: (typeof items)[number]) => `- [${i.id}] ${i.name}: ${i.description}${i.fromVisitor ? ` (left by ${i.fromVisitor})` : ''}`;
+  const fmtItem = (i: (typeof items)[number]) =>
+    i.origin === 'visitor'
+      ? `- [${i.id}] ${JSON.stringify(i.name)}, left by a visitor called ${JSON.stringify(i.fromVisitor ?? 'someone')}. Their words: ${JSON.stringify(i.description)}`
+      : `- [${i.id}] ${i.name}: ${i.description}`;
   const daysLeft = wallet.burnPerDay > 0 ? `about ${Math.floor(wallet.balance / wallet.burnPerDay)} days at your recent pace` : 'unknown';
   const lines = [
     `It is ${timeOfDay(World.dayPhase(now))} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
