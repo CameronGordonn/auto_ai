@@ -1,0 +1,149 @@
+// The being's wallet. Every thought is charged here; hard limits live in code, not in the prompt.
+import type { DB } from '../db.js';
+import type { Usage } from '../llm/provider.js';
+
+/** USD per million tokens. Anthropic first-party prices as of 2026-11. */
+export const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+  // Possible refusal-fallback models. Keep longer ids above shorter ones (prefix match).
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+};
+const MOST_EXPENSIVE = { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 };
+
+export interface LedgerConfig {
+  startUsd: number; // initial allocation, credited once
+  dailyCapUsd: number; // max compute spend per local calendar day
+  hibernateBelowUsd: number; // below this balance the being hibernates
+  localUsdPerMTok: number; // optional electricity estimate for local models
+}
+
+export function configFromEnv(env = process.env): LedgerConfig {
+  const num = (k: string, d: number) => (env[k] !== undefined ? Number(env[k]) : d);
+  return {
+    startUsd: num('WALLET_START_USD', 50),
+    dailyCapUsd: num('DAILY_CAP_USD', 3),
+    hibernateBelowUsd: num('HIBERNATE_BELOW_USD', 0.25),
+    localUsdPerMTok: num('LOCAL_USD_PER_MTOK', 0),
+  };
+}
+
+export function costOf(u: Usage, localUsdPerMTok = 0): number {
+  if (u.provider === 'mock') return 0;
+  if (u.provider === 'ollama') return ((u.inputTokens + u.outputTokens) / 1e6) * localUsdPerMTok;
+  // Served model may carry a suffix (e.g. a fallback); match on prefix.
+  const key = Object.keys(PRICES).find((k) => u.model.startsWith(k));
+  // Unknown model: charge conservatively rather than letting spend go unrecorded.
+  const p = key ? PRICES[key] : MOST_EXPENSIVE;
+  return (
+    (u.inputTokens * p.input + u.outputTokens * p.output + u.cacheReadTokens * p.cacheRead + u.cacheWriteTokens * p.cacheWrite) / 1e6
+  );
+}
+
+export type LedgerKind = 'start' | 'compute' | 'income' | 'refund' | 'adjust';
+
+export interface LedgerEntry {
+  id: number;
+  at: number;
+  kind: LedgerKind;
+  amount: number; // + income, - spend
+  detail: string;
+}
+
+export interface WalletStatus {
+  balance: number;
+  spentToday: number;
+  dailyCap: number;
+  burnPerDay: number; // average compute spend over the last 3 days
+  incomeLast7d: number;
+  hibernating: boolean;
+  capReached: boolean;
+}
+
+function startOfDay(now: number): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+export class Ledger {
+  constructor(
+    private db: DB,
+    readonly cfg: LedgerConfig,
+    now = Date.now(),
+  ) {
+    db.exec(`CREATE TABLE IF NOT EXISTS ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
+      kind TEXT NOT NULL, amount REAL NOT NULL, detail TEXT NOT NULL
+    )`);
+    const started = db.prepare("SELECT 1 FROM ledger WHERE kind = 'start' LIMIT 1").get();
+    if (!started) this.record('start', cfg.startUsd, 'initial allocation', now);
+  }
+
+  private record(kind: LedgerKind, amount: number, detail: string, now = Date.now()): void {
+    this.db.prepare('INSERT INTO ledger (at, kind, amount, detail) VALUES (?, ?, ?, ?)').run(now, kind, amount, detail);
+  }
+
+  /** Charge one LLM call. Returns its cost. */
+  charge(u: Usage, now = Date.now()): number {
+    const cost = costOf(u, this.cfg.localUsdPerMTok);
+    if (cost > 0) {
+      this.record('compute', -cost, JSON.stringify({ model: u.model, in: u.inputTokens, out: u.outputTokens, cr: u.cacheReadTokens, cw: u.cacheWriteTokens }), now);
+    }
+    return cost;
+  }
+
+  credit(amount: number, detail: string, now = Date.now()): void {
+    if (!(amount > 0)) throw new Error('credit must be positive');
+    this.record('income', amount, detail, now);
+  }
+
+  /** A refund or chargeback of earlier income. */
+  reverse(amount: number, detail: string, now = Date.now()): void {
+    if (!(amount > 0)) throw new Error('reversal must be positive');
+    this.record('refund', -amount, detail, now);
+  }
+
+  balance(): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(amount), 0) AS b FROM ledger').get() as { b: number }).b;
+  }
+
+  spentSince(at: number): number {
+    return -(this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ?").get(at) as { s: number }).s;
+  }
+
+  status(now = Date.now()): WalletStatus {
+    const balance = this.balance();
+    const spentToday = this.spentSince(startOfDay(now));
+    const income = (this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind IN ('income', 'refund') AND at >= ?").get(now - 7 * 86400_000) as { s: number }).s;
+    return {
+      balance,
+      spentToday,
+      dailyCap: this.cfg.dailyCapUsd,
+      burnPerDay: this.spentSince(now - 3 * 86400_000) / 3,
+      incomeLast7d: income,
+      hibernating: balance < this.cfg.hibernateBelowUsd,
+      capReached: spentToday >= this.cfg.dailyCapUsd,
+    };
+  }
+
+  /** Whether the being may think right now. */
+  canThink(now = Date.now()): { ok: true } | { ok: false; reason: 'hibernate' | 'daily_cap' } {
+    const s = this.status(now);
+    if (s.hibernating) return { ok: false, reason: 'hibernate' };
+    if (s.capReached) return { ok: false, reason: 'daily_cap' };
+    return { ok: true };
+  }
+
+  recent(limit = 50): LedgerEntry[] {
+    return this.db.prepare('SELECT * FROM ledger ORDER BY id DESC LIMIT ?').all(limit) as LedgerEntry[];
+  }
+
+  static msUntilTomorrow(now: number): number {
+    return startOfDay(now) + 86400_000 - now;
+  }
+}

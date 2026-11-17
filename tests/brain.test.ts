@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { AbilityBook } from '../server/src/abilities/abilities';
+import { Brain, type Decider } from '../server/src/brain/loop';
+import { Memory } from '../server/src/brain/memory';
+import { openDb } from '../server/src/db';
+import { costOf, Ledger } from '../server/src/economy/ledger';
+import { MockProvider } from '../server/src/llm/mock';
+import type { DecideRequest, Decision } from '../server/src/llm/provider';
+import { World } from '../server/src/world/world';
+import { Studio } from '../server/src/studio/artifacts';
+import { Gateway } from '../server/src/gateway/queue';
+import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
+
+const cfg = { startUsd: 1, dailyCapUsd: 0.5, hibernateBelowUsd: 0.1, localUsdPerMTok: 0 };
+
+/** Wraps the mock but bills every call as a priced model so the economy can be exercised. */
+class PricedMock implements Decider {
+  inner = new MockProvider(1);
+  calls = 0;
+  constructor(private model = 'claude-haiku-5-5', private outTokens = 2000) {}
+  async decide(req: DecideRequest): Promise<Decision> {
+    this.calls++;
+    const d = await this.inner.decide(req);
+    return { ...d, usage: { provider: 'anthropic', model: this.model, inputTokens: 3000, outputTokens: this.outTokens, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+  }
+}
+
+function setup(decider: Decider, ledgerCfg = cfg) {
+  const db = openDb(':memory:');
+  const t0 = new Date(2027, 0, 10, 9, 0, 0).getTime();
+  const world = new World(db, t0);
+  const memory = new Memory(db);
+  const ledger = new Ledger(db, ledgerCfg, t0);
+  const studio = new Studio(db);
+  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Test');
+  const brain = new Brain(db, world, memory, ledger, decider, studio, gateway, new AbilityBook(db, () => {}), { thinkIntervalMs: 1000, maxActionsPerMoment: 5, reflectImportanceThreshold: 40, recallK: 8 });
+  return { db, world, memory, ledger, brain, t0 };
+}
+
+describe('ledger', () => {
+  it('prices usage by model, including cache tokens', () => {
+    const u = { provider: 'anthropic', model: 'claude-opus-5-5', inputTokens: 1e6, outputTokens: 1e6, cacheReadTokens: 1e6, cacheWriteTokens: 0 };
+    expect(costOf(u)).toBeCloseTo(4 + 20 + 0.2);
+    expect(costOf({ ...u, provider: 'mock' })).toBe(0);
+    expect(costOf({ ...u, model: 'claude-unknown-9' })).toBeGreaterThan(costOf(u)); // unknown → conservative
+  });
+
+  it('credits only positive amounts', () => {
+    const { ledger } = setup(new MockProvider());
+    expect(() => ledger.credit(-5, 'x')).toThrow();
+    ledger.credit(2, 'tip');
+    expect(ledger.balance()).toBeCloseTo(3);
+  });
+});
+
+describe('brain', () => {
+  it('is born with a valid self-chosen form, then lives 1000 moments with the mock without breaking the world', async () => {
+    const { world, brain, t0 } = setup(new MockProvider(9), { ...cfg, dailyCapUsd: 1e9 });
+    let now = t0;
+    for (let i = 0; i < 1000; i++) {
+      await brain.step(now);
+      for (let k = 0; k < 8; k++) {
+        now += 250;
+        world.tick(250, now);
+      }
+      if (i === 0) {
+        expect(world.agent.mode).toBe('awake');
+        expect(world.agent.identity.name).not.toBe('');
+      }
+      // invariants
+      const held = world.heldItems();
+      expect(held.length).toBeLessThanOrEqual(5);
+      for (const it of world.items.values()) expect(it.heldByAgent ? it.locationId === null : world.locations.has(it.locationId!)).toBe(true);
+      expect(world.locations.has(world.agent.locationId)).toBe(true);
+    }
+  });
+
+  it('stops thinking at the daily cap and hibernates when the wallet empties, then revives on income', async () => {
+    const decider = new PricedMock('claude-opus-5-5', 4000); // ≈ $0.09 per call
+    const { world, ledger, brain, t0 } = setup(decider, { ...cfg, dailyCapUsd: 0.3 });
+    let now = t0;
+    const run = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        await brain.step(now);
+        now += 2000;
+        world.tick(2000, now);
+      }
+    };
+    await run(30);
+    expect(ledger.status(now).spentToday).toBeLessThan(0.3 + 0.1); // at most one call past the cap
+    expect(world.agent.mode).toBe('sleeping');
+    const callsAtCap = decider.calls;
+    await run(30);
+    expect(decider.calls).toBe(callsAtCap);
+
+    // Next days: keep running until the wallet is empty.
+    for (let day = 0; day < 5 && world.agent.mode !== 'hibernating'; day++) {
+      now += 86400_000;
+      world.tick(86400_000, now);
+      await run(40);
+    }
+    expect(world.agent.mode).toBe('hibernating');
+    expect(ledger.balance()).toBeLessThan(cfg.hibernateBelowUsd);
+
+    ledger.credit(5, 'a kind visitor', now);
+    await run(2);
+    expect(world.agent.mode).toBe('awake');
+  });
+});

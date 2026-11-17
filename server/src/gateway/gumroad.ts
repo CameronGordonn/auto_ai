@@ -1,0 +1,165 @@
+// Gumroad: the store. Gumroad is the merchant of record (it collects and remits sales tax/VAT
+// worldwide), so you are not running a checkout yourself. The token lives only here.
+//
+// Listing: approved shop proposals are uploaded and created as products through the API.
+// Income: instead of exposing a public webhook (Gumroad's "ping" is not signed), the server polls
+// the sales API with the same token. Only sales of products this gateway created are credited.
+import type { DB } from '../db.js';
+import { exportFiles } from '../studio/export.js';
+import type { Publisher, PublishInput } from './github.js';
+
+const API = 'https://api.gumroad.com/v2';
+
+type Json = Record<string, unknown>;
+
+export class GumroadClient {
+  constructor(
+    private token: string,
+    private fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async call(method: 'GET' | 'POST' | 'PUT', path: string, params: Array<[string, string]> = []): Promise<Json> {
+    const body = new URLSearchParams([['access_token', this.token], ...params]);
+    const url = method === 'GET' ? `${API}${path}?${body}` : `${API}${path}`;
+    const res = await this.fetchImpl(url, {
+      method,
+      headers: method === 'GET' ? {} : { 'content-type': 'application/x-www-form-urlencoded' },
+      ...(method === 'GET' ? {} : { body: body.toString() }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Json;
+    if (!res.ok || json.success === false) throw new Error(`gumroad ${res.status} ${path}: ${String(json.message ?? '').slice(0, 300)}`);
+    return json;
+  }
+
+  /** Presign → PUT the bytes → complete. Our files are far below the 100 MB part size, so one part. */
+  async uploadFile(name: string, data: Buffer): Promise<string> {
+    const pre = await this.call('POST', '/files/presign', [['filename', name], ['file_size', String(data.length)]]);
+    const parts = pre.parts as Array<{ part_number: number; presigned_url: string }>;
+    if (!parts?.length || parts.length !== 1) throw new Error('unexpected multipart upload plan');
+    const put = await this.fetchImpl(parts[0].presigned_url, { method: 'PUT', body: new Uint8Array(data) });
+    const etag = put.headers.get('etag');
+    if (!put.ok || !etag) throw new Error(`file upload failed (${put.status})`);
+    const done = await this.call('POST', '/files/complete', [
+      ['upload_id', String(pre.upload_id)],
+      ['key', String(pre.key)],
+      ['parts[][part_number]', '1'],
+      ['parts[][etag]', etag],
+    ]);
+    return String(done.file_url);
+  }
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const toHtml = (text: string) => text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+
+export class GumroadPublisher implements Publisher {
+  constructor(
+    private client: GumroadClient,
+    private opts: { coverBaseUrl?: string } = {},
+  ) {}
+
+  static fromEnv(env = process.env): GumroadPublisher | null {
+    if (!env.GUMROAD_TOKEN) return null;
+    return new GumroadPublisher(new GumroadClient(env.GUMROAD_TOKEN), { coverBaseUrl: env.PUBLIC_BASE_URL });
+  }
+
+  async publish({ artifact, title, description, priceUsd }: PublishInput) {
+    if (artifact.kind !== 'art' && artifact.kind !== 'writing') throw new Error(`${artifact.kind} is not sold in the shop`);
+    const cents = Math.round((priceUsd ?? 0) * 100);
+    if (!(cents >= 100)) throw new Error('shop price must be at least $1');
+    const fileUrls: string[] = [];
+    for (const f of exportFiles(artifact, description)) fileUrls.push(await this.client.uploadFile(f.name, f.data));
+    const created = await this.client.call('POST', '/products', [
+      ['native_type', 'digital'],
+      ['name', title],
+      ['description', toHtml(description)],
+      ['price', String(cents)],
+      ['price_currency_type', 'usd'],
+      ['custom_summary', artifact.kind === 'art' ? 'A 3000×3000 PNG and the original SVG. Made by an AI being, not a person.' : 'A piece of writing. Made by an AI being, not a person.'],
+      ['tags[]', 'ai-made'],
+      ['tags[]', artifact.kind === 'art' ? 'generative-art' : 'writing'],
+      ...fileUrls.map((u): [string, string] => ['files[][url]', u]),
+    ]);
+    const product = created.product as Json;
+    const id = String(product.id);
+    // Covers must be fetched from a public URL, so this only works once the world is online.
+    if (artifact.kind === 'art' && this.opts.coverBaseUrl) {
+      await this.client
+        .call('POST', `/products/${encodeURIComponent(id)}/covers`, [['url', `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${artifact.id}/art.png`]])
+        .catch((e) => console.warn('[gumroad] cover failed', String(e)));
+    }
+    const live = product.published === true;
+    return {
+      url: live ? String(product.short_url) : null,
+      externalId: id,
+      note: live ? 'listed on Gumroad' : `created on Gumroad as a draft: ${String(created.warning ?? 'publish it from your dashboard')}`,
+    };
+  }
+}
+
+export interface Sale {
+  id: string;
+  product_id: string;
+  product_name: string;
+  price: number; // cents
+  gumroad_fee: number; // cents
+  refunded?: boolean;
+  chargedback?: boolean;
+  created_at: string;
+}
+
+export interface SaleSink {
+  /** product id → our proposal (only our own listings count). */
+  productTitle(productId: string): string | null;
+  income(amountUsd: number, detail: string, now: number): void;
+  reversal(amountUsd: number, detail: string, now: number): void;
+}
+
+/** Polls Gumroad's sales API and turns new sales (and later refunds) into ledger entries exactly once. */
+export class GumroadSales {
+  constructor(
+    private db: DB,
+    private client: GumroadClient,
+    private sink: SaleSink,
+  ) {
+    db.exec(`CREATE TABLE IF NOT EXISTS store_sales (
+      id TEXT PRIMARY KEY, at INTEGER NOT NULL, product_id TEXT NOT NULL, net_usd REAL NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
+    )`);
+  }
+
+  async poll(now = Date.now()): Promise<number> {
+    const after = new Date(now - 30 * 86400_000).toISOString().slice(0, 10); // 30 days back catches late refunds
+    let pageKey: string | null = null;
+    let handled = 0;
+    for (let page = 0; page < 10; page++) {
+      const params: Array<[string, string]> = [['after', after]];
+      if (pageKey) params.push(['page_key', pageKey]);
+      const r = await this.client.call('GET', '/sales', params);
+      for (const s of (r.sales as Sale[]) ?? []) if (this.handle(s, now)) handled++;
+      pageKey = (r.next_page_key as string | undefined) ?? null;
+      if (!pageKey) break;
+    }
+    return handled;
+  }
+
+  /** Returns true if the sale changed the ledger. */
+  handle(s: Sale, now: number): boolean {
+    const title = this.sink.productTitle(s.product_id);
+    if (!title) return false; // not one of the being's products
+    const reversed = s.refunded === true || s.chargedback === true;
+    const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as { net_usd: number; reversed: number } | undefined;
+    if (!known) {
+      const net = Math.max(0, (Number(s.price) - Number(s.gumroad_fee || 0)) / 100);
+      this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)').run(s.id, now, s.product_id, net, reversed ? 1 : 0);
+      if (reversed || net <= 0) return false; // refunded before we ever saw it: nothing to credit
+      this.sink.income(net, `sale: "${title}"`, now);
+      return true;
+    }
+    if (reversed && !known.reversed) {
+      this.db.prepare('UPDATE store_sales SET reversed = 1 WHERE id = ?').run(s.id);
+      if (known.net_usd > 0) this.sink.reversal(known.net_usd, `refund: "${title}"`, now);
+      return true;
+    }
+    return false;
+  }
+}

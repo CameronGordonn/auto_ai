@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { SEED_FORM, validateBodySpec } from '../shared/form';
+import { Memory } from '../server/src/brain/memory';
+import { openDb } from '../server/src/db';
+import { AbilityBook } from '../server/src/abilities/abilities';
+import { executeAction } from '../server/src/world/actions';
+import { World } from '../server/src/world/world';
+import { MockProvider } from '../server/src/llm/mock';
+import { Studio } from '../server/src/studio/artifacts';
+import { Gateway } from '../server/src/gateway/queue';
+import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
+
+function setup() {
+  const db = openDb(':memory:');
+  const now = 1_800_000_000_000;
+  const world = new World(db, now);
+  const memory = new Memory(db);
+  world.agent.mode = 'awake';
+  world.agent.identity = { name: 'Test', selfDescription: '', form: SEED_FORM, bornAt: now - 2 * 86400_000, formHistory: [] };
+  const studio = new Studio(db);
+  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Test');
+  const abilities = new AbilityBook(db, () => {});
+  const act = (name: string, input: Record<string, unknown> = {}, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  return { db, world, memory, studio, gateway, abilities, act, now };
+}
+
+describe('body spec validation', () => {
+  it('accepts the seed form and 500 random mock forms', () => {
+    expect(validateBodySpec(SEED_FORM).ok).toBe(true);
+    const m = new MockProvider(7);
+    for (let i = 0; i < 500; i++) expect(validateBodySpec(m.randomForm())).toMatchObject({ ok: true });
+  });
+
+  it('rejects out-of-range and unknown values, and strips extra fields', () => {
+    const bad = { ...SEED_FORM, core: { ...SEED_FORM.core, size: 9 }, locomotion: 'teleport' };
+    const r = validateBodySpec(bad);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/core.size.*locomotion/s);
+    const extra = validateBodySpec({ ...SEED_FORM, evil: '<script>' });
+    expect(extra.ok && 'evil' in extra.spec).toBe(false);
+    expect(validateBodySpec({ ...SEED_FORM, palette: { ...SEED_FORM.palette, glow: 'red' } }).ok).toBe(false);
+    expect(validateBodySpec({ ...SEED_FORM, appendages: Array(7).fill({ kind: 'fin', count: 1, length: 1, placement: 'top' }) }).ok).toBe(false);
+  });
+});
+
+describe('world rules', () => {
+  it('finds shortest paths over the location graph', () => {
+    const { world } = setup();
+    expect(world.findPath('burrow', 'burrow')).toEqual(['burrow']);
+    expect(world.findPath('burrow', 'tower')).toHaveLength(4);
+    expect(world.findPath('burrow', 'nowhere' as string)).toBeNull();
+  });
+
+  it('travels over time and arrives', () => {
+    const { world, act } = setup();
+    expect(act('move_to', { location_id: 'tidepool' }).ok).toBe(true);
+    expect(act('look_around').ok).toBe(false); // busy traveling
+    for (let i = 0; i < 400 && world.agent.travel; i++) world.tick(250);
+    expect(world.agent.travel).toBeNull();
+    expect(world.agent.locationId).toBe('tidepool');
+  });
+
+  it('never hangs or overshoots with irregular tick sizes (float rounding regression)', () => {
+    const { world, act } = setup();
+    const ids = [...world.locations.keys()];
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let trip = 0; trip < 200; trip++) {
+      const to = ids[Math.floor(rnd() * ids.length)];
+      if (to === world.agent.locationId) continue;
+      expect(act('move_to', { location_id: to }).ok).toBe(true);
+      for (let i = 0; i < 20000 && world.agent.travel; i++) world.tick(1 + rnd() * 300);
+      expect(world.agent.travel).toBeNull();
+      expect(world.agent.locationId).toBe(to);
+      expect(world.agent.position).toEqual(world.loc(to).position);
+    }
+  });
+
+  it('rejects invalid moves and item actions', () => {
+    const { act } = setup();
+    expect(act('move_to', { location_id: 'burrow' }).ok).toBe(false);
+    expect(act('move_to', { location_id: 'mars' }).ok).toBe(false);
+    expect(act('pick_up', { item_id: 'i-shell-1' }).ok).toBe(false); // it's at the tide pool
+    expect(act('drop', { item_id: 'i-shell-1' }).ok).toBe(false);
+    expect(act('eat', { item_id: 'i-key-1' }).ok).toBe(false);
+    expect(act('teleport').ok).toBe(false);
+  });
+
+  it('picks up, carries limit, eats only edible things', () => {
+    const { world, act } = setup();
+    world.agent.locationId = 'garden';
+    world.agent.needs.satiety = 0.2;
+    expect(act('pick_up', { item_id: 'i-seeds-1' }).ok).toBe(true);
+    expect(world.items.get('i-seeds-1')!.heldByAgent).toBe(true);
+    expect(act('eat', { item_id: 'i-seeds-1' }).ok).toBe(true);
+    expect(world.items.has('i-seeds-1')).toBe(false);
+    expect(world.agent.needs.satiety).toBeCloseTo(0.55);
+  });
+
+  it('sleeps and wakes on schedule, restoring energy', () => {
+    const { world, act, now } = setup();
+    world.agent.needs.energy = 0.2;
+    expect(act('sleep_for', { minutes: 60 }).ok).toBe(true);
+    expect(act('say', { text: 'hi' }, now + 1000).ok).toBe(false);
+    world.tick(30 * 60_000, now + 30 * 60_000);
+    expect(world.agent.mode).toBe('sleeping');
+    world.tick(31 * 60_000, now + 61 * 60_000);
+    expect(world.agent.mode).toBe('awake');
+    expect(world.agent.needs.energy).toBeGreaterThan(0.6);
+  });
+
+  it('change_form validates, costs energy, and has a cooldown', () => {
+    const { world, act, now } = setup();
+    const form = new MockProvider(3).randomForm();
+    expect(act('change_form', { form: { ...form, eyes: { count: 99, size: 0.1 } }, reason: 'x' }).ok).toBe(false);
+    expect(act('change_form', { form, reason: 'I wanted to swim' }).ok).toBe(true);
+    expect(world.agent.identity.form).toEqual(form);
+    expect(world.agent.identity.formHistory).toHaveLength(1);
+    expect(world.agent.needs.energy).toBeCloseTo(0.6);
+    expect(act('change_form', { form: SEED_FORM, reason: 'again' }, now + 3600_000).ok).toBe(false);
+  });
+});
+
+describe('memory', () => {
+  it('recalls relevant and important memories first', () => {
+    const { memory, now } = setup();
+    for (let i = 0; i < 30; i++) memory.add('observation', `ordinary moment number ${i}`, 2, now - i * 3600_000);
+    memory.add('visitor', 'Mara left me a blue shell at the tide pool', 6, now - 50 * 3600_000);
+    memory.add('reflection', 'I am happiest near water', 9, now - 100 * 3600_000);
+    const got = memory.recall('shell tide pool', 3, now).map((m) => m.text);
+    expect(got).toContain('Mara left me a blue shell at the tide pool');
+    expect(got).toContain('I am happiest near water');
+  });
+});

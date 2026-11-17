@@ -1,0 +1,201 @@
+// Types shared by the server (world + brain) and the client (renderer + UI).
+
+export type Vec3 = [number, number, number];
+
+// ---------- Body / form ----------
+
+export const CORE_SHAPES = ['sphere', 'capsule', 'crystal', 'torus', 'blob', 'cube', 'cone'] as const;
+export const MATERIALS = ['matte', 'glossy', 'metallic', 'glass', 'fuzzy'] as const;
+export const APPENDAGE_KINDS = ['wing', 'fin', 'tentacle', 'leg', 'antenna', 'horn', 'tail', 'petal'] as const;
+export const PLACEMENTS = ['top', 'sides', 'bottom', 'back', 'front', 'around'] as const;
+export const GLOW_PATTERNS = ['none', 'pulse', 'spots', 'stripes', 'veins'] as const;
+export const LOCOMOTIONS = ['fly', 'swim', 'crawl', 'hop', 'float', 'roll'] as const;
+
+export type CoreShape = (typeof CORE_SHAPES)[number];
+export type MaterialKind = (typeof MATERIALS)[number];
+export type AppendageKind = (typeof APPENDAGE_KINDS)[number];
+export type Placement = (typeof PLACEMENTS)[number];
+export type GlowPattern = (typeof GLOW_PATTERNS)[number];
+export type Locomotion = (typeof LOCOMOTIONS)[number];
+
+export interface Appendage {
+  kind: AppendageKind;
+  count: number; // 1..8
+  length: number; // 0.1..2 (relative to core size)
+  placement: Placement;
+}
+
+export interface BodySpec {
+  core: {
+    shape: CoreShape;
+    size: number; // 0.3..2 world units
+    segments: number; // 1..6 chained body segments
+    segmentTaper: number; // 0.5..1.2 scale factor per segment
+  };
+  palette: { primary: string; secondary: string; glow: string }; // #rrggbb
+  material: MaterialKind;
+  appendages: Appendage[]; // 0..6 groups
+  eyes: { count: number; size: number }; // 0..8, 0.05..0.4
+  glowPattern: GlowPattern;
+  locomotion: Locomotion;
+  voice: string; // short free-text description of how it sounds
+}
+
+export interface Identity {
+  name: string;
+  selfDescription: string;
+  form: BodySpec;
+  bornAt: number; // epoch ms, 0 = not yet born
+  formHistory: Array<{ at: number; form: BodySpec; reason: string }>;
+}
+
+// ---------- World ----------
+
+export interface Location {
+  id: string;
+  name: string;
+  description: string;
+  position: Vec3;
+  neighbors: string[];
+  kind: 'burrow' | 'water' | 'tower' | 'garden' | 'market' | 'library' | 'gallery' | 'steps' | 'observatory';
+}
+
+export type ItemOrigin = 'world' | 'visitor' | 'agent' | 'plant';
+
+export const STRUCTURE_KINDS = ['bench', 'lantern', 'sculpture', 'shelter', 'signpost', 'garden_bed', 'totem', 'arch', 'wind_chime'] as const;
+export type StructureKind = (typeof STRUCTURE_KINDS)[number];
+
+/** Something the being built. Persists in the world. */
+export interface Structure {
+  id: string;
+  kind: StructureKind;
+  name: string;
+  description: string; // for signposts this is the sign's text
+  color: string; // #rrggbb
+  locationId: string;
+  slot: number; // position index around the location
+  builtAt: number;
+}
+
+export const PLANT_KINDS = ['berry_bush', 'flower', 'seed_grass'] as const;
+export type PlantKind = (typeof PLANT_KINDS)[number];
+
+/** A plant the being planted. Grows in real time and yields food. */
+export interface Plant {
+  id: string;
+  kind: PlantKind;
+  locationId: string;
+  slot: number;
+  plantedAt: number;
+  growth: number; // 0..1; mature at 1
+  lastYieldAt: number;
+}
+
+/** What the world remembers about a visitor (by display name). */
+export interface VisitorRecord {
+  name: string;
+  firstSeen: number;
+  lastSeen: number;
+  visits: number;
+  messages: number;
+  giftsGiven: number; // offerings they left
+  giftsReceived: number; // things the being gave them
+}
+
+export interface Item {
+  id: string;
+  kind: string; // e.g. 'seed', 'shell', 'note', 'flower', 'artwork'
+  name: string;
+  description: string;
+  locationId: string | null; // null while held by the agent
+  heldByAgent: boolean;
+  origin: ItemOrigin;
+  fromVisitor?: string; // visitor display name
+  forVisitor?: string; // a note or gift the being left for a specific visitor
+  createdAt: number;
+}
+
+export interface Needs {
+  energy: number; // 0..1, drains while awake/moving, restored by rest/sleep
+  satiety: number; // 0..1, drains over time, restored by eating
+  mood: number; // -1..1
+}
+
+export type AgentMode = 'unborn' | 'awake' | 'sleeping' | 'hibernating';
+export type ThinkingMode = 'quick' | 'normal' | 'deep';
+
+export interface Travel {
+  path: string[]; // location ids, path[0] = origin
+  leg: number; // index of current leg start in path
+  legProgress: number; // 0..1
+}
+
+export interface AgentState {
+  identity: Identity;
+  mode: AgentMode;
+  locationId: string; // last location reached
+  position: Vec3;
+  heading: number; // radians around Y
+  travel: Travel | null;
+  needs: Needs;
+  goal: string;
+  sleepUntil: number; // epoch ms
+  thinkingMode: ThinkingMode;
+  lastSaid: { text: string; at: number } | null;
+}
+
+export type WorldEventType =
+  | 'born'
+  | 'thought'
+  | 'action'
+  | 'arrived'
+  | 'said'
+  | 'journal'
+  | 'picked_up'
+  | 'dropped'
+  | 'ate'
+  | 'slept'
+  | 'woke'
+  | 'form_changed'
+  | 'built'
+  | 'planted'
+  | 'grew'
+  | 'gift'
+  | 'performed'
+  | 'ritual'
+  | 'offering'
+  | 'chat'
+  | 'system';
+
+export interface WorldEvent {
+  id: number;
+  at: number;
+  type: WorldEventType;
+  actor: 'agent' | 'visitor' | 'world';
+  text: string;
+  data?: Record<string, unknown>;
+}
+
+export interface WorldSnapshot {
+  locations: Location[];
+  items: Item[];
+  structures: Structure[];
+  plants: Plant[];
+  agent: AgentState;
+  dayPhase: number; // 0..1, 0 = midnight, 0.5 = noon
+  recentEvents: WorldEvent[];
+}
+
+// ---------- Wire protocol ----------
+
+export type ServerMessage =
+  | { type: 'snapshot'; snapshot: WorldSnapshot }
+  | { type: 'agent'; agent: AgentState; dayPhase: number }
+  | { type: 'items'; items: Item[] }
+  | { type: 'world'; locations: Location[]; structures: Structure[]; plants: Plant[] }
+  | { type: 'event'; event: WorldEvent };
+
+export type ClientMessage =
+  | { type: 'hello'; visitorName?: string }
+  | { type: 'chat'; text: string }
+  | { type: 'offering'; locationId: string; kind: string; name: string; description: string };

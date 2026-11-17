@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { openDb } from '../server/src/db';
+import { GitHubPublisher, type Publisher } from '../server/src/gateway/github';
+import { blockedTerms, checkProposal, gatewayConfigFromEnv } from '../server/src/gateway/policy';
+import { Gateway } from '../server/src/gateway/queue';
+import { renderArt } from '../server/src/studio/art';
+import { Studio, validateCodeFiles } from '../server/src/studio/artifacts';
+
+const program = {
+  background: '#101820',
+  nodes: [
+    { type: 'repeat', count: 24, rotate: 15, hueShift: 12, children: [{ type: 'ellipse', cx: 500, cy: 300, rx: 40, ry: 160, fill: '#f2aa4c', opacity: 0.6 }] },
+    { type: 'circle', cx: 500, cy: 500, r: 60, fill: '#ffffff' },
+    { type: 'path', d: 'M 100 900 Q 500 700 900 900', stroke: '#88ccff', strokeWidth: 6 },
+  ],
+};
+
+describe('art renderer', () => {
+  it('renders a program to SVG, expanding repeats', () => {
+    const r = renderArt(program);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.nodeCount).toBe(26);
+      expect(r.svg.startsWith('<svg')).toBe(true);
+      expect((r.svg.match(/<ellipse/g) ?? []).length).toBe(24);
+    }
+  });
+
+  it('cannot be made to emit markup or script', () => {
+    const attacks = [
+      { background: '#000000', nodes: [{ type: 'circle', cx: 1, cy: 1, r: 1, fill: '"/><script>alert(1)</script>' }] },
+      { background: '#000000', nodes: [{ type: 'path', d: 'M0 0"/><script>' }] },
+      { background: '#000000', nodes: [{ type: 'foreignObject' }] },
+      { background: 'url(javascript:1)', nodes: [{ type: 'circle', cx: 1, cy: 1, r: 1 }] },
+      { background: '#000000', nodes: [{ type: 'rect', x: '1" onload="x', y: 0, w: 1, h: 1 }] },
+    ];
+    for (const a of attacks) expect(renderArt(a).ok).toBe(false);
+  });
+
+  it('caps runaway repeats', () => {
+    const deep = { background: '#000000', nodes: [{ type: 'repeat', count: 500, children: [{ type: 'repeat', count: 500, children: [{ type: 'circle', cx: 1, cy: 1, r: 1 }] }] }] };
+    const r = renderArt(deep);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('code projects', () => {
+  it('rejects unsafe paths and oversized files', () => {
+    expect(validateCodeFiles([{ path: 'main.js', content: 'x' }]).ok).toBe(true);
+    for (const path of ['../evil', '/etc/passwd', '.git/config', 'a/../../b', 'sp ace.js']) expect(validateCodeFiles([{ path, content: '' }]).ok).toBe(false);
+    expect(validateCodeFiles([{ path: 'big.txt', content: 'x'.repeat(20_001) }]).ok).toBe(false);
+    expect(validateCodeFiles(Array.from({ length: 11 }, (_, i) => ({ path: `f${i}`, content: '' }))).ok).toBe(false);
+  });
+});
+
+function setup(publishers: Partial<Record<'github' | 'shop', Publisher>> = {}, env: Record<string, string> = {}) {
+  const db = openDb(':memory:');
+  const studio = new Studio(db);
+  const notices: string[] = [];
+  const gateway = new Gateway(db, studio, gatewayConfigFromEnv(env), publishers, (t) => notices.push(t), () => 'Ilo');
+  const r = renderArt(program);
+  if (!r.ok) throw new Error();
+  const art = studio.create({ kind: 'art', title: 'Sun Bloom', statement: 'warmth', content: r.svg, source: JSON.stringify(program) });
+  const code = studio.create({ kind: 'code', title: 'tiny', statement: 'a tool', content: JSON.stringify([{ path: 'a.js', content: '1' }]), source: '' });
+  return { db, studio, gateway, notices, art, code };
+}
+
+describe('gateway policy', () => {
+  const cfg = gatewayConfigFromEnv({});
+  const { art, code } = setup();
+  const ok = { artifactId: art.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 12 };
+
+  it('allows a well-formed shop listing', () => expect(checkProposal(ok, art, cfg, 0)).toEqual([]));
+
+  it('enforces price bounds, cents, and free github', () => {
+    expect(checkProposal({ ...ok, priceUsd: 0.5 }, art, cfg, 0).join()).toMatch(/price/);
+    expect(checkProposal({ ...ok, priceUsd: 5000 }, art, cfg, 0).join()).toMatch(/price/);
+    expect(checkProposal({ ...ok, priceUsd: 9.999 }, art, cfg, 0).join()).toMatch(/cents/);
+    expect(checkProposal({ ...ok, channel: 'github', priceUsd: 3 }, art, cfg, 0).join()).toMatch(/free/);
+  });
+
+  it('blocks links, trademarks, unknown channels, code in the shop, and over-proposing', () => {
+    expect(checkProposal({ ...ok, description: 'see https://evil.example' }, art, cfg, 0).join()).toMatch(/links/);
+    expect(checkProposal({ ...ok, description: 'pay me at a@b.co please' }, art, cfg, 0).join()).toMatch(/links/);
+    expect(checkProposal({ ...ok, title: 'Pikachu at dawn' }, art, cfg, 0).join()).toMatch(/pikachu/);
+    expect(checkProposal({ ...ok, channel: 'wire_transfer' }, art, cfg, 0).join()).toMatch(/unknown channel/);
+    expect(checkProposal({ ...ok, artifactId: code.id }, code, cfg, 0).join()).toMatch(/can only go to github/);
+    expect(checkProposal(ok, art, cfg, 3).join()).toMatch(/per day/);
+    expect(checkProposal(ok, undefined, cfg, 0).join()).toMatch(/no such work/);
+  });
+
+  it('matches blocklist on word boundaries only', () => {
+    expect(blockedTerms('a lego tower', ['lego'])).toEqual(['lego']);
+    expect(blockedTerms('a legolas tower', ['lego'])).toEqual([]);
+  });
+});
+
+describe('gateway queue', () => {
+  it('queues for review, adds the disclosure, and publishes on approval', async () => {
+    const publish = vi.fn(async () => ({ url: 'https://github.com/x/y/tree/main/art/1', note: 'ok' }));
+    const { gateway, studio, art, notices } = setup({ github: { publish } });
+    const r = gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 });
+    expect(r.ok).toBe(true);
+    expect(studio.get(art.id)!.status).toBe('proposed');
+    const [p] = gateway.list('pending');
+    expect(p.description).toMatch(/AI-generated/);
+    expect(publish).not.toHaveBeenCalled(); // human review first
+    const done = await gateway.approve(p.id);
+    expect(done.status).toBe('published');
+    expect(studio.get(art.id)!.status).toBe('released');
+    expect(notices.join()).toMatch(/released/);
+    expect(gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 }).ok).toBe(false);
+  });
+
+  it('shop approvals wait for a manual listing; rejections tell the being why', async () => {
+    const { gateway, studio, art, code, notices } = setup({ shop: { publish: async () => ({ url: null, note: 'list it' }) } });
+    gateway.propose({ artifactId: art.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 8 });
+    const [p] = gateway.list('pending');
+    expect((await gateway.approve(p.id)).status).toBe('awaiting_listing');
+    expect(() => gateway.markListed(p.id, 'javascript:alert(1)')).toThrow();
+    expect(gateway.markListed(p.id, 'https://shop.example/sun-bloom').status).toBe('published');
+
+    gateway.propose({ artifactId: code.id, channel: 'github', title: 'tiny tool', description: 'A tiny little tool.', priceUsd: 0 });
+    const [q] = gateway.list('pending');
+    gateway.reject(q.id, 'not ready');
+    expect(studio.get(code.id)!.status).toBe('rejected');
+    expect(notices.at(-1)).toMatch(/not ready/);
+  });
+
+  it('a failed publish returns the work to draft', async () => {
+    const { gateway, studio, art } = setup({ github: { publish: async () => { throw new Error('boom'); } } });
+    gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 });
+    const [p] = gateway.list('pending');
+    expect((await gateway.approve(p.id)).status).toBe('failed');
+    expect(studio.get(art.id)!.status).toBe('draft');
+  });
+});
+
+describe('github publisher', () => {
+  it('writes files via the contents API with the token only in the header', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const { studio, art } = setup();
+    const pub = new GitHubPublisher('tok_secret', 'bot/gallery', 'main', fake);
+    const r = await pub.publish({ artifact: studio.get(art.id)!, title: 'Sun Bloom', description: 'desc' });
+    expect(r.url).toBe('https://github.com/bot/gallery/tree/main/art/0001-sun-bloom');
+    expect(calls.map((c) => c.url.split('/contents/')[1])).toEqual(['art/0001-sun-bloom/sun-bloom.png', 'art/0001-sun-bloom/sun-bloom.svg', 'art/0001-sun-bloom/program.json', 'art/0001-sun-bloom/README.md']);
+    for (const c of calls) {
+      expect(c.init.method).toBe('PUT');
+      expect(String(c.init.body)).not.toContain('tok_secret');
+      expect((c.init.headers as Record<string, string>).authorization).toBe('Bearer tok_secret');
+    }
+    expect(() => new GitHubPublisher('t', 'not a repo')).toThrow();
+  });
+});

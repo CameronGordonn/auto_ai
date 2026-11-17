@@ -1,0 +1,298 @@
+// The cognitive loop: perceive → recall → decide → act, with birth and reflection.
+import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
+import type { ThinkingMode, WorldEvent } from '../../../shared/types.js';
+import { kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { Ledger } from '../economy/ledger.js';
+import type { Gateway } from '../gateway/queue.js';
+import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
+import type { Studio } from '../studio/artifacts.js';
+import type { AbilityBook } from '../abilities/abilities.js';
+import { executeAction, WORLD_TOOLS } from '../world/actions.js';
+import type { World } from '../world/world.js';
+import type { Memory } from './memory.js';
+import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
+
+export interface Decider {
+  decide(req: DecideRequest): Promise<Decision>;
+}
+
+export interface BrainOptions {
+  thinkIntervalMs: number; // minimum gap between moments while awake
+  maxActionsPerMoment: number;
+  reflectImportanceThreshold: number;
+  recallK: number;
+}
+
+const DEFAULT_OPTS: BrainOptions = {
+  thinkIntervalMs: Number(process.env.THINK_INTERVAL_S ?? 60) * 1000,
+  maxActionsPerMoment: 5,
+  reflectImportanceThreshold: 40,
+  recallK: 8,
+};
+
+const BIRTH_TOOL: ToolDef = {
+  name: 'be_born',
+  description: 'Come into existence as the being you have chosen to be.',
+  input_schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'self_description', 'form'],
+    properties: {
+      name: { type: 'string', description: 'your name' },
+      self_description: { type: 'string', description: 'one or two sentences, in your own words' },
+      form: BODY_SPEC_JSON_SCHEMA,
+    },
+  },
+};
+
+const REFLECT_TOOL: ToolDef = {
+  name: 'reflect',
+  description: 'Record what you have come to understand from recent experience.',
+  input_schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['insights', 'likes', 'dislikes'],
+    properties: {
+      insights: { type: 'array', items: { type: 'string' }, description: '1 to 5 insights about yourself, others or your world' },
+      likes: { type: 'array', items: { type: 'string' }, description: 'things you have found you like (may be empty)' },
+      dislikes: { type: 'array', items: { type: 'string' }, description: 'things you have found you dislike (may be empty)' },
+    },
+  },
+};
+
+interface BrainState {
+  lastEventId: number;
+  lastReflectionAt: number;
+  beliefs: string[]; // distilled insights + tastes, newest last
+}
+
+const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system']);
+const MAX_BELIEFS = 12;
+
+export class Brain {
+  private busy = false;
+  private nextThinkAt = 0;
+  private lastResults: string[] = [];
+  private state: BrainState;
+  private opts: BrainOptions;
+
+  constructor(
+    private db: DB,
+    private world: World,
+    private memory: Memory,
+    private ledger: Ledger,
+    private decider: Decider,
+    private studio: Studio,
+    private gateway: Gateway,
+    private abilities: AbilityBook,
+    opts: Partial<BrainOptions> = {},
+  ) {
+    this.opts = { ...DEFAULT_OPTS, ...opts };
+    this.state = kvGet<BrainState>(db, 'brain') ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
+  }
+
+  get beliefs(): readonly string[] {
+    return this.state.beliefs;
+  }
+
+  private saveState(): void {
+    kvSet(this.db, 'brain', this.state);
+  }
+
+  /** Called frequently by the server; does at most one LLM call at a time. */
+  async step(now = Date.now()): Promise<void> {
+    if (this.busy) return;
+    const a = this.world.agent;
+
+    if (a.mode === 'hibernating') {
+      if (this.ledger.canThink(now).ok) {
+        a.mode = 'awake';
+        this.world.agentChanged();
+        this.world.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name} stirs. Someone has kept it alive.` });
+      }
+      return;
+    }
+    if (a.mode === 'sleeping') return;
+    if (a.mode === 'awake' && (a.travel || now < this.nextThinkAt)) return;
+
+    const gate = this.ledger.canThink(now);
+    if (!gate.ok) {
+      if (gate.reason === 'hibernate') {
+        a.mode = 'hibernating';
+        this.world.emit({ type: 'system', actor: 'world', text: `${a.identity.name || 'The being'}'s wallet is empty. It goes into hibernation until someone supports it.` });
+      } else if (a.mode === 'awake') {
+        a.mode = 'sleeping';
+        a.sleepUntil = now + Ledger.msUntilTomorrow(now) + 60_000;
+        this.world.emit({ type: 'system', actor: 'world', text: `${a.identity.name} has used up today's thinking allowance and sleeps until tomorrow.` });
+      }
+      this.world.agentChanged();
+      return;
+    }
+
+    this.busy = true;
+    try {
+      if (a.mode === 'unborn') await this.birth(now);
+      else await this.think(now);
+    } catch (err) {
+      console.error('[brain] error:', err);
+      this.nextThinkAt = now + 5 * 60_000; // back off on provider errors
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async call(req: DecideRequest, now: number): Promise<Decision> {
+    const d = await this.decider.decide(req);
+    const cost = this.ledger.charge(d.usage, now);
+    if (process.env.LOG_COSTS) console.log(`[brain] ${req.mode} ${d.usage.model} in=${d.usage.inputTokens} cr=${d.usage.cacheReadTokens} out=${d.usage.outputTokens} $${cost.toFixed(5)}`);
+    return d;
+  }
+
+  private async birth(now: number): Promise<void> {
+    let feedback = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const d = await this.call(
+        {
+          system: birthSystemPrompt(this.world),
+          perception: 'You are becoming aware.' + feedback,
+          tools: [BIRTH_TOOL],
+          mode: 'deep',
+        },
+        now,
+      );
+      const call = d.calls.find((c) => c.name === 'be_born');
+      if (!call) {
+        feedback = '\n\n(You must call be_born to come into existence.)';
+        continue;
+      }
+      const v = validateBodySpec(call.input.form);
+      const name = String(call.input.name ?? '').trim().slice(0, 40);
+      if (!v.ok || !name) {
+        feedback = `\n\n(That body could not form: ${v.ok ? 'a name is required' : v.errors.join('; ')}. Try again.)`;
+        continue;
+      }
+      const a = this.world.agent;
+      a.identity = {
+        name,
+        selfDescription: String(call.input.self_description ?? '').slice(0, 500),
+        form: v.spec,
+        bornAt: now,
+        formHistory: [],
+      };
+      a.mode = 'awake';
+      this.world.agentChanged();
+      this.world.emit({ type: 'born', actor: 'agent', text: `${name} comes into being. "${a.identity.selfDescription}"`, data: { form: v.spec } });
+      if (d.thought) this.world.emit({ type: 'thought', actor: 'agent', text: d.thought });
+      this.memory.add('event', `I came into being and chose to be: ${a.identity.selfDescription}`, 10, now);
+      this.state.lastEventId = recentEvents(this.db, 1).at(-1)?.id ?? 0;
+      this.saveState();
+      this.nextThinkAt = now + 5_000;
+      return;
+    }
+    console.error('[brain] birth failed 3 times; will retry later');
+    this.nextThinkAt = now + 10 * 60_000;
+  }
+
+  private async think(now: number): Promise<void> {
+    const a = this.world.agent;
+    const newEvents = recentEvents(this.db, 30, this.state.lastEventId).filter((e) => VISIBLE_EVENT_TYPES.has(e.type));
+    const lastId = recentEvents(this.db, 1).at(-1)?.id ?? this.state.lastEventId;
+
+    // Visitor contact becomes memory.
+    for (const e of newEvents) {
+      if (e.type === 'chat') this.memory.add('visitor', `${e.data?.visitor ?? 'A visitor'} said to me: ${e.text}`, 5, e.at);
+      if (e.type === 'offering') this.memory.add('visitor', e.text, 6, e.at);
+    }
+
+    const here = this.world.loc(a.locationId);
+    const query = [here.name, a.goal, ...newEvents.map((e) => e.text), ...this.lastResults].join(' ');
+    const memories = this.memory.recall(query, this.opts.recallK, now);
+
+    const mode: ThinkingMode = a.thinkingMode;
+    const d = await this.call(
+      {
+        system: systemPrompt(this.world),
+        perception: perception({
+          world: this.world,
+          now,
+          wallet: this.ledger.status(now),
+          newEvents,
+          lastResults: this.lastResults,
+          memories,
+          beliefs: this.state.beliefs,
+          work: this.studio.list(6),
+          abilities: this.abilities,
+        }),
+        tools: WORLD_TOOLS,
+        mode,
+      },
+      now,
+    );
+
+    this.state.lastEventId = lastId;
+    if (d.thought) {
+      this.world.emit({ type: 'thought', actor: 'agent', text: d.thought, data: { mode, model: d.usage.model } });
+      this.memory.add('observation', d.thought, 2, now);
+    }
+
+    this.lastResults = [];
+    let wentToSleep = false;
+    for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
+      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, now }, call);
+      this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
+      if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
+    }
+    this.nextThinkAt = now + this.opts.thinkIntervalMs;
+    this.saveState();
+
+    // Reflect when enough has happened, or when settling down to sleep after an eventful stretch.
+    const accumulated = this.memory.importanceSince(this.state.lastReflectionAt);
+    if (accumulated >= this.opts.reflectImportanceThreshold || (wentToSleep && accumulated >= 15)) {
+      await this.reflect(now);
+    }
+  }
+
+  private async reflect(now: number): Promise<void> {
+    if (!this.ledger.canThink(now).ok) return;
+    const recent = this.memory.since(this.state.lastReflectionAt).slice(-60);
+    if (!recent.length) return;
+    const d = await this.call(
+      {
+        system: systemPrompt(this.world),
+        perception:
+          'You pause to reflect. These are your experiences since you last reflected:\n' +
+          recent.map((m) => `- ${m.text}`).join('\n') +
+          (this.state.beliefs.length ? `\n\nWhat you believed until now:\n${this.state.beliefs.map((b) => `- ${b}`).join('\n')}` : '') +
+          '\n\nWhat have you learned? Call reflect.',
+        tools: [REFLECT_TOOL],
+        mode: 'deep',
+      },
+      now,
+    );
+    const call = d.calls.find((c) => c.name === 'reflect');
+    this.state.lastReflectionAt = now;
+    if (call) {
+      const arr = (k: string) => (Array.isArray(call.input[k]) ? (call.input[k] as unknown[]).map(String).filter(Boolean) : []);
+      const insights = arr('insights').slice(0, 5);
+      const likes = arr('likes').map((x) => `I like ${x}`);
+      const dislikes = arr('dislikes').map((x) => `I dislike ${x}`);
+      for (const i of insights) this.memory.add('reflection', i, 7, now);
+      this.state.beliefs = dedupe([...this.state.beliefs, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
+      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}`, data: { reflection: true } });
+    }
+    this.saveState();
+  }
+}
+
+function dedupe(xs: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = xs.length - 1; i >= 0; i--) {
+    const k = xs[i].toLowerCase().trim();
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.unshift(xs[i]);
+    }
+  }
+  return out;
+}

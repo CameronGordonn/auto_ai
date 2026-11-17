@@ -1,0 +1,340 @@
+import type {
+  AgentState,
+  Item,
+  Locomotion,
+  Location,
+  Plant,
+  PlantKind,
+  Structure,
+  Vec3,
+  VisitorRecord,
+  WorldEvent,
+  WorldSnapshot,
+} from '../../../shared/types.js';
+import { SEED_FORM } from '../../../shared/form.js';
+import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { LOCATIONS, initialItems } from './map.js';
+
+/** World units per second for each way of moving. */
+export const SPEED: Record<Locomotion, number> = {
+  fly: 6,
+  swim: 4,
+  roll: 4,
+  hop: 3,
+  float: 2.5,
+  crawl: 1.5,
+};
+
+// Need drift rates, per second.
+const ENERGY_DRAIN_AWAKE = 1 / (10 * 3600); // empty after ~10h awake
+const ENERGY_DRAIN_MOVING = 1 / (2 * 3600); // extra drain while traveling
+const ENERGY_RESTORE_SLEEP = 1 / (2 * 3600); // full after ~2h sleep
+const SATIETY_DRAIN = 1 / (8 * 3600);
+const MOOD_RELAX = 1 / (6 * 3600); // mood drifts toward 0
+
+type Listener = (msg: { kind: 'event'; event: WorldEvent } | { kind: 'items' } | { kind: 'agent' } | { kind: 'world' }) => void;
+
+export const MAX_STRUCTURES_PER_LOCATION = 4;
+export const MAX_PLANTS_PER_LOCATION = 4;
+export const MAX_ITEMS_PER_LOCATION = 12;
+/** Hours for each plant to mature, then hours between yields once mature. */
+export const PLANT_GROWTH: Record<PlantKind, { matureHours: number; yieldEveryHours: number; yields: { kind: string; name: string; description: string } }> = {
+  berry_bush: { matureHours: 8, yieldEveryHours: 6, yields: { kind: 'berry', name: 'fresh berries', description: 'Berries from a bush you planted. Edible.' } },
+  flower: { matureHours: 4, yieldEveryHours: 8, yields: { kind: 'nectar', name: 'drop of nectar', description: 'Sweet nectar from a flower you planted. Edible.' } },
+  seed_grass: { matureHours: 6, yieldEveryHours: 12, yields: { kind: 'seed', name: 'grass seeds', description: 'Seeds from grass you planted. Edible, or plant them.' } },
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+export class World {
+  readonly locations = new Map<string, Location>();
+  readonly items = new Map<string, Item>();
+  readonly structures = new Map<string, Structure>();
+  readonly plants = new Map<string, Plant>();
+  readonly visitors = new Map<string, VisitorRecord>();
+  /** Names of visitors connected right now (display name → connection count). */
+  readonly present = new Map<string, number>();
+  agent: AgentState;
+  private listeners = new Set<Listener>();
+  private dirty = false;
+
+  constructor(
+    private db: DB,
+    now = Date.now(),
+  ) {
+    for (const l of LOCATIONS) this.locations.set(l.id, l);
+    const savedItems = kvGet<Item[]>(db, 'items');
+    for (const it of savedItems ?? initialItems(now)) this.items.set(it.id, it);
+    for (const st of kvGet<Structure[]>(db, 'structures') ?? []) this.structures.set(st.id, st);
+    for (const pl of kvGet<Plant[]>(db, 'plants') ?? []) this.plants.set(pl.id, pl);
+    for (const v of kvGet<VisitorRecord[]>(db, 'visitors') ?? []) this.visitors.set(v.name.toLowerCase(), v);
+    // Places the being has renamed keep their id; only the display name changes.
+    for (const [id, name] of Object.entries(kvGet<Record<string, string>>(db, 'placeNames') ?? {})) {
+      const l = this.locations.get(id);
+      if (l) this.locations.set(id, { ...l, name });
+    }
+    this.agent = kvGet<AgentState>(db, 'agent') ?? World.newAgent(this.loc('burrow').position);
+    this.save();
+  }
+
+  static newAgent(home: Vec3): AgentState {
+    return {
+      identity: { name: '', selfDescription: '', form: SEED_FORM, bornAt: 0, formHistory: [] },
+      mode: 'unborn',
+      locationId: 'burrow',
+      position: [...home],
+      heading: 0,
+      travel: null,
+      needs: { energy: 1, satiety: 0.8, mood: 0.2 },
+      goal: '',
+      sleepUntil: 0,
+      thinkingMode: 'quick',
+      lastSaid: null,
+    };
+  }
+
+  // ---------- queries ----------
+
+  loc(id: string): Location {
+    const l = this.locations.get(id);
+    if (!l) throw new Error(`unknown location ${id}`);
+    return l;
+  }
+
+  itemsAt(locationId: string): Item[] {
+    return [...this.items.values()].filter((i) => i.locationId === locationId && !i.heldByAgent);
+  }
+
+  heldItems(): Item[] {
+    return [...this.items.values()].filter((i) => i.heldByAgent);
+  }
+
+  /** 0 = midnight, 0.25 = 6am, 0.5 = noon, based on the server's local clock. */
+  static dayPhase(now: number): number {
+    const d = new Date(now);
+    return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400;
+  }
+
+  /** Shortest path (by hops) between two locations, inclusive of both ends. */
+  findPath(from: string, to: string): string[] | null {
+    if (from === to) return [from];
+    const prev = new Map<string, string>();
+    const queue = [from];
+    const seen = new Set([from]);
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (const n of this.loc(cur).neighbors) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        prev.set(n, cur);
+        if (n === to) {
+          const path = [to];
+          let p = to;
+          while (prev.has(p)) path.unshift((p = prev.get(p)!));
+          return path;
+        }
+        queue.push(n);
+      }
+    }
+    return null;
+  }
+
+  structuresAt(locationId: string): Structure[] {
+    return [...this.structures.values()].filter((s) => s.locationId === locationId);
+  }
+
+  plantsAt(locationId: string): Plant[] {
+    return [...this.plants.values()].filter((p) => p.locationId === locationId);
+  }
+
+  /** First free decoration slot at a location (structures and plants share 8 slots). */
+  freeSlot(locationId: string): number | null {
+    const used = new Set([...this.structuresAt(locationId), ...this.plantsAt(locationId)].map((x) => x.slot));
+    for (let i = 0; i < 8; i++) if (!used.has(i)) return i;
+    return null;
+  }
+
+  visitor(name: string): VisitorRecord | undefined {
+    return this.visitors.get(name.toLowerCase());
+  }
+
+  /** Record a visitor arriving or acting. Returns the record. */
+  touchVisitor(name: string, now: number, what: 'arrive' | 'message' | 'offering' | 'received'): VisitorRecord {
+    const key = name.toLowerCase();
+    const v = this.visitors.get(key) ?? { name, firstSeen: now, lastSeen: now, visits: 0, messages: 0, giftsGiven: 0, giftsReceived: 0 };
+    if (what === 'arrive' && now - v.lastSeen > 30 * 60_000) v.visits++;
+    if (what === 'arrive' && v.visits === 0) v.visits = 1;
+    if (what === 'message') v.messages++;
+    if (what === 'offering') v.giftsGiven++;
+    if (what === 'received') v.giftsReceived++;
+    v.lastSeen = now;
+    this.visitors.set(key, v);
+    this.dirty = true;
+    return v;
+  }
+
+  renamedAt(id: string): number | undefined {
+    return kvGet<Record<string, number>>(this.db, 'placeRenamedAt')?.[id];
+  }
+
+  renamePlace(id: string, name: string, now = Date.now()): void {
+    const l = this.loc(id);
+    this.locations.set(id, { ...l, name });
+    const names = kvGet<Record<string, string>>(this.db, 'placeNames') ?? {};
+    names[id] = name;
+    kvSet(this.db, 'placeNames', names);
+    const at = kvGet<Record<string, number>>(this.db, 'placeRenamedAt') ?? {};
+    at[id] = now;
+    kvSet(this.db, 'placeRenamedAt', at);
+    this.worldChanged();
+  }
+
+  snapshot(now = Date.now()): WorldSnapshot {
+    return {
+      locations: [...this.locations.values()],
+      items: [...this.items.values()],
+      structures: [...this.structures.values()],
+      plants: [...this.plants.values()],
+      agent: this.agent,
+      dayPhase: World.dayPhase(now),
+      recentEvents: recentEvents(this.db, 60),
+    };
+  }
+
+  // ---------- mutation ----------
+
+  on(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit(e: Omit<WorldEvent, 'id' | 'at'> & { at?: number }): WorldEvent {
+    const event = insertEvent(this.db, { ...e, at: e.at ?? Date.now() });
+    for (const l of this.listeners) l({ kind: 'event', event });
+    return event;
+  }
+
+  itemsChanged(): void {
+    this.dirty = true;
+    for (const l of this.listeners) l({ kind: 'items' });
+  }
+
+  agentChanged(): void {
+    this.dirty = true;
+    for (const l of this.listeners) l({ kind: 'agent' });
+  }
+
+  /** Structures, plants or place names changed. */
+  worldChanged(): void {
+    this.dirty = true;
+    for (const l of this.listeners) l({ kind: 'world' });
+  }
+
+  startTravel(to: string): string[] | null {
+    const path = this.findPath(this.agent.locationId, to);
+    if (!path || path.length < 2) return path;
+    this.agent.travel = { path, leg: 0, legProgress: 0 };
+    this.agentChanged();
+    return path;
+  }
+
+  /** Advance the simulation by dt milliseconds. */
+  tick(dtMs: number, now = Date.now()): void {
+    const dt = dtMs / 1000;
+    const a = this.agent;
+    const n = a.needs;
+
+    if (a.mode === 'awake') {
+      n.energy -= ENERGY_DRAIN_AWAKE * dt + (a.travel ? ENERGY_DRAIN_MOVING * dt : 0);
+      n.satiety -= SATIETY_DRAIN * dt;
+    } else if (a.mode === 'sleeping') {
+      n.energy += ENERGY_RESTORE_SLEEP * dt;
+      n.satiety -= (SATIETY_DRAIN / 2) * dt;
+      if (now >= a.sleepUntil) {
+        a.mode = 'awake';
+        this.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name || 'It'} wakes up.` });
+      }
+    }
+    n.mood += (0 - n.mood) * Math.min(1, MOOD_RELAX * dt);
+    if (n.satiety < 0.15) n.mood -= 0.00002 * dt;
+    if (n.energy < 0.1) n.mood -= 0.00002 * dt;
+    n.energy = clamp(n.energy, 0, 1);
+    n.satiety = clamp(n.satiety, 0, 1);
+    n.mood = clamp(n.mood, -1, 1);
+
+    if (a.travel && a.mode === 'awake') this.advanceTravel(dt);
+    this.growPlants(now);
+    this.agentChanged();
+  }
+
+  private growPlants(now: number): void {
+    let changed = false;
+    let itemsChanged = false;
+    for (const p of this.plants.values()) {
+      const g = PLANT_GROWTH[p.kind];
+      if (p.growth < 1) {
+        const growth = Math.min(1, (now - p.plantedAt) / (g.matureHours * 3600_000));
+        if (Math.floor(growth * 4) !== Math.floor(p.growth * 4)) changed = true; // broadcast in quarter steps
+        if (growth >= 1 && p.growth < 1) {
+          p.lastYieldAt = now;
+          this.emit({ type: 'grew', actor: 'world', text: `A ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has fully grown.`, data: { plantId: p.id } });
+        }
+        p.growth = growth;
+      } else if (now - p.lastYieldAt >= g.yieldEveryHours * 3600_000) {
+        p.lastYieldAt = now;
+        if (this.itemsAt(p.locationId).length >= MAX_ITEMS_PER_LOCATION) continue;
+        const id = `p-${now.toString(36)}-${p.id.slice(-4)}`;
+        this.items.set(id, { id, ...g.yields, locationId: p.locationId, heldByAgent: false, origin: 'plant', createdAt: now });
+        itemsChanged = true;
+      }
+    }
+    if (changed) this.worldChanged();
+    if (itemsChanged) this.itemsChanged();
+  }
+
+  private advanceTravel(dt: number): void {
+    const a = this.agent;
+    const t = a.travel!;
+    let remaining = SPEED[a.identity.form.locomotion] * dt;
+    // Bounded loop: float rounding can leave `remaining` at a tiny value that never reaches 0.
+    for (let guard = 0; remaining > 1e-6 && t.leg < t.path.length - 1 && guard < 64; guard++) {
+      const from = this.loc(t.path[t.leg]).position;
+      const to = this.loc(t.path[t.leg + 1]).position;
+      const len = Math.hypot(to[0] - from[0], to[2] - from[2]) || 1;
+      const toEnd = (1 - t.legProgress) * len;
+      const move = Math.min(remaining, toEnd);
+      t.legProgress = move >= toEnd ? 1 : t.legProgress + move / len;
+      remaining -= move;
+      a.heading = Math.atan2(to[0] - from[0], to[2] - from[2]);
+      a.position = [
+        from[0] + (to[0] - from[0]) * t.legProgress,
+        0,
+        from[2] + (to[2] - from[2]) * t.legProgress,
+      ];
+      if (t.legProgress >= 1 - 1e-9) {
+        t.leg++;
+        t.legProgress = 0;
+        a.locationId = t.path[t.leg];
+        a.position = [...this.loc(a.locationId).position];
+      }
+    }
+    if (t.leg >= t.path.length - 1) {
+      a.travel = null;
+      const here = this.loc(a.locationId);
+      this.emit({ type: 'arrived', actor: 'agent', text: `Arrived at ${here.name}.`, data: { locationId: here.id } });
+    }
+  }
+
+  save(): void {
+    kvSet(this.db, 'agent', this.agent);
+    kvSet(this.db, 'items', [...this.items.values()]);
+    kvSet(this.db, 'structures', [...this.structures.values()]);
+    kvSet(this.db, 'plants', [...this.plants.values()]);
+    kvSet(this.db, 'visitors', [...this.visitors.values()]);
+    this.dirty = false;
+  }
+
+  saveIfDirty(): void {
+    if (this.dirty) this.save();
+  }
+}

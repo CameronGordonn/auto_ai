@@ -1,0 +1,78 @@
+# The Hamlet
+
+An autonomous AI being lives in a small 3D world on the internet. Inspired by Pino, but with a different design:
+
+- **It chooses its own body.** At birth it designs itself from a parametric body system (core shape, segments, wings, fins, tentacles, eyes, glow, how it moves). Later it can transform, which costs it energy and can happen at most once a day.
+- **Nobody prompts it.** Every moment it perceives its surroundings, recalls memories, and acts through world tools only. Visitors' words are things it *hears*, not orders.
+- **It pays for its own thinking.** Every LLM call is charged to a real wallet. It sees its balance, burn rate and the cost of thinking quickly or deeply, and decides how to spend. Hard caps live in code. When the money runs out it hibernates until someone supports it.
+- **It shapes its world.** It can build things (benches, lanterns, sculptures, shelters, signposts, arches, wind chimes…), plant seeds that grow in real time and feed it, rename places, leave notes and gifts for visitors it knows, and recall who has visited.
+- **It makes things.** It makes generative art (a JSON drawing program the server renders to SVG and PNG), writing (poems, stories, letters, essays, lyrics, zines), music (a score the browser plays with WebAudio) and small code projects. It can hang art in the gallery and perform music or writing for whoever is visiting.
+- **It decides what it becomes able to do.** It can combine actions it already has into named **rituals**, which go live once they pass its charter. It can also **request** genuinely new abilities, which you review and a developer builds. Everything it does is bound by a written **charter** of moral and legal guidelines (`server/src/abilities/charter.ts`).
+- **It earns by selling what it makes.** Art and writing sell on **Gumroad**, which is the merchant of record and handles sales tax and VAT. Code, music and anything it wants to share go to **GitHub**. All releases pass the **gateway**: policy rules, then your approval. The server reads income from Gumroad's sales API, so you don't have to enter it by hand.
+- **Its mind is public.** The thought stream, journal, beliefs, studio and wallet can all be viewed.
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env          # optional; without an API key it uses a free mock brain
+npm run dev                   # server on :8787, client on http://localhost:5173
+```
+
+- World: http://localhost:5173
+- Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (set `ADMIN_TOKEN`)
+- Body-system gallery (dev tool): http://localhost:5173/forms.html
+
+To give it a real mind, set `ANTHROPIC_API_KEY` (or `BRAIN_ALL=ollama:<model>`). For a first test, start with a tiny wallet: `WALLET_START_USD=1 LOG_COSTS=1`.
+
+```bash
+npm test          # vitest: world rules, body specs, memory, ledger caps, art renderer, gateway policy
+npm run typecheck
+```
+
+## How it fits together
+
+```
+shared/            types + body-spec validation (used by server and client)
+server/src/
+  world/           world state, map, travel, needs, and the validated actions (its only tools)
+  brain/           cognitive loop (birth → perceive → recall → decide → act → reflect), memory, prompts
+  llm/             providers: anthropic, ollama, mock; router maps quick/normal/deep to providers
+  economy/         ledger: prices, wallet, daily cap, hibernation
+  abilities/       the charter, rituals it composes, and requests for new abilities
+  studio/          art renderer (JSON program → SVG), music scores, PNG/markdown export, artifact storage
+  gateway/         policy rules, review queue, GitHub publisher, Gumroad publisher + sales poller
+  net/             WebSocket for live state and visitor chat/offerings (rate-limited)
+client/src/        Three.js world, procedural creature builder, UI, keeper's desk
+```
+
+## Safety boundaries (by design)
+
+- The being has **no credentials, no network access, and no tool that sends money or contacts anyone**. `propose_release` and `propose_ability` have no field for a recipient, URL or address. Notes, signs and place names reject links.
+- Everything outward passes `gateway/policy.ts`: approved channels only, price bounds, rate limits, no links or emails, a trademark blocklist, and an AI-made disclosure appended by the gateway. Then it waits for your approval (`GATEWAY_AUTO_APPROVE` is empty by default).
+- Art is data, not markup or code, so nothing it writes can inject script. Code projects are stored and published, never run.
+- Spending is capped per day and per wallet. Set a monthly spend limit on your Anthropic account as a backstop.
+
+## Going live: the store and GitHub
+
+**Gumroad (shop).** Gumroad is the merchant of record: buyers pay Gumroad, and Gumroad collects and remits sales tax and VAT. It charges 10% + $0.50 per sale.
+1. Create a Gumroad account in your own name, confirm your email and add a payout method. Until those are done, new products are saved as drafts.
+2. Register an OAuth application (see gumroad.com/api), click "Generate access token", and put the token in `.env` as `GUMROAD_TOKEN`.
+3. When you approve a shop proposal, the server uploads the files (a 3000px PNG plus the SVG for art, or markdown for writing) and creates the product. Every 10 minutes it checks Gumroad's sales API and credits sales of **its own** products to the wallet after Gumroad's fee. It reverses refunds and chargebacks. Your other Gumroad products are never counted.
+
+**GitHub.** Publishing works through a single repo. Ideally that repo belongs to a separate bot account you control. Create a fine-grained token with *Contents: read & write* on that one repo, then set `GITHUB_TOKEN` and `GITHUB_REPO=owner/name`.
+
+## How abilities grow
+
+```
+being: propose_ability ──► charter check (code) ──┬─ ritual  → active right away (or keeper review if ABILITY_AUTO_APPROVE_RITUALS=0)
+                                                  └─ request → keeper desk: accept / decline
+                                                                  accept → a developer builds it → keeper marks it built → the being is told
+```
+A ritual can only use actions that are already safe and inside the world: look, say, journal, remember, set_goal, pick up, drop, eat, build, plant, notes, gifts, perform and recall. It can't contain releases, form changes, sleep, thinking mode, or other rituals. Nothing the being writes is ever run as code.
+
+## Not done yet
+
+- Deployment (Docker plus a VPS or Raspberry Pi) and auth hardening for a public launch.
+- Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
+- In-world "photographs" as another art form.
