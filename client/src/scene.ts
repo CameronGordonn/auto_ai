@@ -103,6 +103,8 @@ export function buildWorld(locations: Location[]): WorldView {
     const labelEl = document.createElement('div');
     labelEl.className = 'place-label';
     labelEl.textContent = l.name;
+    labelEl.dataset.loc = l.id;
+    labelEl.title = `Go to ${l.name}`;
     placeLabels.set(l.id, labelEl);
     const label = new CSS2DObject(labelEl);
     label.position.set(l.position[0], 7, l.position[2]);

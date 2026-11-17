@@ -4,6 +4,8 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
+import { MiniMap } from './minimap';
+import { CameraNav } from './nav';
 import { buildWorld, type WorldView } from './scene';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -49,27 +51,74 @@ let creature: Creature | null = null;
 let creatureFormKey = '';
 const shownPos = new THREE.Vector3();
 let shownHeading = 0;
-let follow = true;
-controls.addEventListener('start', () => (follow = false));
 
-const bubbleEl = document.createElement('div');
-bubbleEl.className = 'bubble';
-const bubble = new CSS2DObject(bubbleEl);
+// ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
+const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
+const followBtn = $<HTMLButtonElement>('follow');
+nav.onFollowChange((on) => {
+  followBtn.setAttribute('aria-pressed', String(on));
+  followBtn.textContent = on ? 'Following' : 'Follow';
+});
+followBtn.addEventListener('click', () => (nav.following ? nav.setFollowing(false) : nav.findBeing()));
+$('find').addEventListener('click', () => nav.findBeing());
+$('overview').addEventListener('click', () => nav.overview());
+addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'f' || e.key === 'F') nav.findBeing();
+  if (e.key === 'o' || e.key === 'O') nav.overview();
+});
+
+const tagEl = document.createElement('div');
+tagEl.className = 'being-tag';
+tagEl.innerHTML = '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow"><b></b> <span></span></button>';
+const bubbleEl = tagEl.querySelector<HTMLDivElement>('.bubble')!;
+tagEl.querySelector('button')!.addEventListener('click', () => nav.findBeing(10));
+const tag = new CSS2DObject(tagEl);
+tag.center.set(0.5, 1); // anchored at its bottom edge, just above the being
+let tagHeight = 1.6;
+
+const marker = new THREE.Group();
+const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 48).rotateX(-Math.PI / 2), ringMat);
+const beamMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 40, 10, 1, true).translate(0, 20, 0), beamMat);
+marker.add(ring, beam);
+
+const minimap = new MiniMap({
+  onPlace: (id) => flyToPlace(id),
+  onBeing: () => nav.findBeing(),
+});
+$('map-slot').appendChild(minimap.el);
+
+function flyToPlace(id: string) {
+  const anchor = world?.locationAnchors.get(id);
+  if (anchor) nav.flyTo(() => anchor.clone(), 24, false);
+}
 
 function ensureCreature(a: AgentState) {
   const key = JSON.stringify(a.identity.form);
   if (!world || key === creatureFormKey) return;
   if (creature) {
-    creature.group.remove(bubble);
+    creature.group.remove(tag);
     world.scene.remove(creature.group);
     creature.dispose();
   }
   creature = buildCreature(a.identity.form);
-  creature.group.add(bubble);
-  bubble.position.set(0, 1.6, 0);
+  const box = new THREE.Box3().setFromObject(creature.group);
+  tagHeight = Math.max(1.2, box.max.y + 0.35);
+  creature.group.add(tag);
+  tag.position.set(0, tagHeight, 0);
   world.scene.add(creature.group);
+  if (!marker.parent) world.scene.add(marker);
+  const glow = a.identity.form?.palette?.glow ?? '#ffd27a';
+  ringMat.color.set(glow);
+  beamMat.color.set(glow);
   creatureFormKey = key;
   if (shownPos.lengthSq() === 0) shownPos.set(...a.position);
+}
+
+function placeName(id: string | undefined) {
+  return (id && snapshotLocations.get(id)?.name) || '';
 }
 
 // ---------- UI ----------
@@ -86,10 +135,27 @@ function renderAgent(a: AgentState) {
   ($('energy') as HTMLMeterElement).value = a.needs.energy;
   ($('satiety') as HTMLMeterElement).value = a.needs.satiety;
   ($('mood') as HTMLMeterElement).value = a.needs.mood;
-  const fresh = a.lastSaid && Date.now() - a.lastSaid.at < 12_000;
+  const fresh = a.lastSaid && Date.now() - a.lastSaid.at < 20_000;
   bubbleEl.style.display = fresh ? '' : 'none';
   if (fresh) bubbleEl.textContent = a.lastSaid!.text;
+  const name = a.identity.name || 'it';
+  tagEl.querySelector('b')!.textContent = a.identity.name || '';
+  tagEl.querySelector('span')!.textContent =
+    a.mode === 'sleeping' || a.mode === 'hibernating'
+      ? `· ${a.mode === 'sleeping' ? 'asleep' : 'hibernating'}`
+      : a.travel
+        ? `→ ${placeName(a.travel.path.at(-1))}`
+        : `· ${placeName(a.locationId)}`;
+  // Its tag already names the place it's at, so that place's own label steps aside.
+  document.querySelectorAll<HTMLElement>('.place-label').forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
+  tagEl.hidden = a.mode === 'unborn';
+  document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
+  minimap.setAgent(a);
+  // Offerings default to wherever it is now, until you pick a place yourself.
+  if (!offerWhereTouched && !a.travel) ($('offer-where') as HTMLSelectElement).value = a.locationId;
 }
+let offerWhereTouched = false;
+$('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
 function addEvent(e: WorldEvent) {
@@ -282,6 +348,7 @@ function connect() {
     else if (m.type === 'world') {
       world?.setDecor(m.structures, m.plants);
       world?.setPlaceNames(m.locations);
+      minimap.setLocations(m.locations);
       for (const l of m.locations) snapshotLocations.set(l.id, l);
       for (const o of ($('offer-where') as HTMLSelectElement).options) o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
     }
@@ -299,7 +366,12 @@ function onSnapshot(s: WorldSnapshot) {
     for (const l of s.locations) snapshotLocations.set(l.id, l);
     const where = $('offer-where') as HTMLSelectElement;
     where.innerHTML = s.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
+    // Arrive from above the island, then glide down to it.
+    camera.position.set(45, 70, 75);
+    controls.target.set(0, 0, 0);
+    setTimeout(() => nav.findBeing(16), 400);
   }
+  minimap.setLocations(s.locations);
   world.setItems(s.items);
   world.setDecor(s.structures, s.plants);
   world.setPlaceNames(s.locations);
@@ -324,6 +396,8 @@ $('chat').addEventListener('submit', (e) => {
   if (!text) return;
   send({ type: 'chat', text });
   input.value = '';
+  if (agent?.mode === 'awake') toast(`${agent.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
+  else if (agent) toast(`${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; your words will be waiting when it wakes.`);
 });
 
 $('offer-form').addEventListener('submit', (e) => {
@@ -350,8 +424,51 @@ nameInput.addEventListener('change', () => {
   send({ type: 'hello', visitorName: nameInput.value.trim() });
 });
 
-// double-click anywhere to resume following the creature
-renderer.domElement.addEventListener('dblclick', () => (follow = true));
+// Double-click anywhere, or click the being itself, to fly to it and follow.
+renderer.domElement.addEventListener('dblclick', () => nav.findBeing());
+const raycaster = new THREE.Raycaster();
+let downAt: [number, number] | null = null;
+renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || !creature || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  raycaster.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  if (raycaster.intersectObject(creature.group, true).length) nav.findBeing(10);
+});
+// Place names in the world are clickable.
+labels.domElement.addEventListener('click', (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>('.place-label')?.dataset.loc;
+  if (id) flyToPlace(id);
+});
+
+const offscreen = $<HTMLButtonElement>('offscreen');
+offscreen.addEventListener('click', () => nav.findBeing());
+const projected = new THREE.Vector3();
+/** When the being is out of view, show a button at the screen edge pointing toward it. */
+function updateOffscreen() {
+  if (!creature || !agent || agent.mode === 'unborn') return void (offscreen.hidden = true);
+  projected.copy(creature.group.position).setY(creature.group.position.y + 0.5).project(camera);
+  const behind = projected.z > 1;
+  // The visible part of the world is the screen minus the side panel (or the bottom panel on phones).
+  const panel = $('panel').getBoundingClientRect();
+  const right = innerWidth > 720 ? panel.left - 16 : innerWidth - 16;
+  const bottom = innerWidth > 720 ? innerHeight - 16 : panel.top - 16;
+  let px = ((projected.x + 1) / 2) * innerWidth;
+  let py = ((1 - projected.y) / 2) * innerHeight;
+  if (!behind && px > 16 && px < right && py > 16 && py < bottom) return void (offscreen.hidden = true);
+  const cx = right / 2;
+  const cy = bottom / 2;
+  if (behind) {
+    px = 2 * cx - px;
+    py = 2 * cy - py;
+  }
+  const angle = Math.atan2(py - cy, px - cx);
+  const k = Math.min((right / 2 - 70) / Math.abs(Math.cos(angle) || 1e-6), (bottom / 2 - 24) / Math.abs(Math.sin(angle) || 1e-6));
+  offscreen.style.left = `${cx + Math.cos(angle) * k}px`;
+  offscreen.style.top = `${cy + Math.sin(angle) * k}px`;
+  offscreen.innerHTML = `<span class="arrow" style="transform: rotate(${angle}rad)">➜</span> ${esc(agent.identity.name || 'it')}`;
+  offscreen.hidden = false;
+}
+let mapClock = 0;
 
 connect();
 void loadWallet();
@@ -375,13 +492,21 @@ renderer.setAnimationLoop((ts) => {
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel);
     world.update(dayPhase, t);
-    if (follow) {
-      const desired = shownPos.clone().setY(creature.group.position.y);
-      const delta = desired.clone().sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 2));
-      controls.target.add(delta);
-      camera.position.add(delta);
+    marker.visible = agent.mode !== 'unborn';
+    marker.position.set(shownPos.x, 0.45, shownPos.z);
+    ring.scale.setScalar(1 + Math.sin(t * 2.2) * 0.08);
+    ringMat.opacity = 0.45 + Math.sin(t * 2.2) * 0.15;
+    // The beam fades in as you zoom out, so it can be spotted from across the island.
+    beamMat.opacity = THREE.MathUtils.clamp((camera.position.distanceTo(creature.group.position) - 22) / 60, 0, 0.35);
+    updateOffscreen();
+    if (t - mapClock > 1 / 15) {
+      mapClock = t;
+      const f = controls.target.clone().sub(camera.position);
+      minimap.setViewDirection(-Math.PI / 2 - Math.atan2(f.z, f.x));
+      minimap.draw(t);
     }
   }
+  nav.update(dt);
   controls.update();
   renderer.render(world?.scene ?? new THREE.Scene(), camera);
   if (world) labels.render(world.scene, camera);
