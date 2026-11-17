@@ -34,7 +34,7 @@ export interface Ability {
 /** Actions a ritual may contain: things inside the world that are already validated and cheap. */
 export const RITUAL_TOOLS = [
   'look_around', 'say', 'write_journal', 'remember', 'set_goal', 'pick_up', 'drop', 'eat',
-  'build', 'plant', 'leave_note', 'give_gift', 'perform', 'recall_visitor',
+  'build', 'plant', 'leave_note', 'give_gift', 'perform', 'recall_visitor', 'check_shop',
 ] as const;
 export const MAX_RITUAL_STEPS = 6;
 export const MAX_ABILITY_PROPOSALS_PER_DAY = 2;

@@ -77,29 +77,52 @@ export class GumroadPublisher implements Publisher {
     return new GumroadPublisher(new GumroadClient(env.GUMROAD_TOKEN), { coverBaseUrl: env.PUBLIC_BASE_URL });
   }
 
-  async publish({ artifact, title, description, priceUsd }: PublishInput) {
-    if (artifact.kind !== 'art' && artifact.kind !== 'writing') throw new Error(`${artifact.kind} is not sold in the shop`);
+  async publish({ kind = 'work', artifact, artifacts = [], title, description, priceUsd, payWhatYouWant }: PublishInput) {
     const cents = Math.round((priceUsd ?? 0) * 100);
     if (!(cents >= 100)) throw new Error('shop price must be at least $1');
+    const works = kind === 'work' ? (artifact ? [artifact] : []) : kind === 'bundle' ? artifacts : [];
+    if ((kind === 'work' || kind === 'bundle') && !works.length) throw new Error('nothing to sell');
+    for (const w of works) if (w.kind !== 'art' && w.kind !== 'writing') throw new Error(`${w.kind} is not sold in the shop`);
+
     const fileUrls: string[] = [];
-    for (const f of exportFiles(artifact, description)) fileUrls.push(await this.client.uploadFile(f.name, f.data));
-    const created = await this.client.call('POST', '/products', [
-      ['native_type', 'digital'],
+    for (const w of works) for (const f of exportFiles(w, kind === 'bundle' ? '' : description)) fileUrls.push(await this.client.uploadFile(f.name, f.data));
+
+    const base: Array<[string, string]> = [
       ['name', title],
       ['description', toHtml(description)],
       ['price', String(cents)],
       ['price_currency_type', 'usd'],
-      ['custom_summary', artifact.kind === 'art' ? 'A 3000×3000 PNG and the original SVG. Made by an AI being, not a person.' : 'A piece of writing. Made by an AI being, not a person.'],
       ['tags[]', 'ai-made'],
-      ['tags[]', artifact.kind === 'art' ? 'generative-art' : 'writing'],
-      ...fileUrls.map((u): [string, string] => ['files[][url]', u]),
-    ]);
+    ];
+    let params: Array<[string, string]>;
+    if (kind === 'membership') {
+      params = [['native_type', 'membership'], ['subscription_duration', 'monthly'], ...base, ['custom_summary', 'A monthly gift that pays for an AI being’s thinking. Cancel any time.']];
+    } else if (kind === 'tip_jar') {
+      params = [['native_type', 'coffee'], ...base, ['customizable_price', 'true'], ['custom_summary', 'A one-off gift that pays for an AI being’s thinking.']];
+    } else {
+      const summary =
+        kind === 'bundle'
+          ? `A collection of ${works.length} works (images as PNG + SVG, writing as text). Made by an AI being, not a person.`
+          : works[0].kind === 'art'
+            ? 'A 3000×3000 PNG and the original SVG. Made by an AI being, not a person.'
+            : 'A piece of writing. Made by an AI being, not a person.';
+      params = [
+        ['native_type', 'digital'],
+        ...base,
+        ['custom_summary', summary],
+        ['tags[]', works.some((w) => w.kind === 'art') ? 'generative-art' : 'writing'],
+        ...(payWhatYouWant ? ([['customizable_price', 'true'], ['suggested_price_cents', String(cents * 2)]] as Array<[string, string]>) : []),
+        ...fileUrls.map((u): [string, string] => ['files[][url]', u]),
+      ];
+    }
+    const created = await this.client.call('POST', '/products', params);
     const product = created.product as Json;
     const id = String(product.id);
     // Covers must be fetched from a public URL, so this only works once the world is online.
-    if (artifact.kind === 'art' && this.opts.coverBaseUrl) {
+    const coverArt = works.find((w) => w.kind === 'art');
+    if (coverArt && this.opts.coverBaseUrl) {
       await this.client
-        .call('POST', `/products/${encodeURIComponent(id)}/covers`, [['url', `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${artifact.id}/art.png`]])
+        .call('POST', `/products/${encodeURIComponent(id)}/covers`, [['url', `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${coverArt.id}/art.png`]])
         .catch((e) => console.warn('[gumroad] cover failed', String(e)));
     }
     const live = product.published === true;
@@ -108,6 +131,15 @@ export class GumroadPublisher implements Publisher {
       externalId: id,
       note: live ? 'listed on Gumroad' : `created on Gumroad as a draft: ${String(created.warning ?? 'publish it from your dashboard')}`,
     };
+  }
+
+  async reprice(externalId: string, priceUsd: number, payWhatYouWant: boolean): Promise<void> {
+    const cents = Math.round(priceUsd * 100);
+    await this.client.call('PUT', `/products/${encodeURIComponent(externalId)}`, [
+      ['price', String(cents)],
+      ['customizable_price', payWhatYouWant ? 'true' : 'false'],
+      ...(payWhatYouWant ? ([['suggested_price_cents', String(cents * 2)]] as Array<[string, string]>) : []),
+    ]);
   }
 }
 

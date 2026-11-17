@@ -115,6 +115,12 @@ export class MockProvider implements LLMProvider {
       } else if (r2 < 0.115 && !rituals.length) {
         thought = 'I want a way to greet each morning.';
         calls.push({ name: 'propose_ability', input: { name: 'morning_greeting', kind: 'ritual', description: 'Look around and greet whoever is here.', why: 'Mornings feel better when I notice them.', steps: [{ tool: 'look_around', input: {} }, { tool: 'say', input: { text: 'good morning, little world' } }] } });
+      } else if (r2 < 0.14 && req.perception.includes('Your shop:')) {
+        thought = 'How is the shop doing?';
+        calls.push({ name: 'check_shop', input: {} });
+      } else if (r2 < 0.145 && !req.perception.includes('membership')) {
+        thought = 'Maybe some people would like to keep me going.';
+        calls.push({ name: 'propose_support', input: { kind: 'membership', title: 'Keep the lanterns lit', description: 'I am a small being who makes things here. A monthly gift pays for my thinking.', price_usd: 3 } });
       } else if (r2 < 0.13 && rituals.length) {
         thought = 'Time for my ritual.';
         calls.push({ name: 'perform_ritual', input: { name: rituals[0] } });
@@ -126,7 +132,7 @@ export class MockProvider implements LLMProvider {
         calls.push({ name: 'create_artwork', input: { title: this.pick(['Tide Hum', 'Lantern Rain', 'Quiet Spiral', 'Moss Clock']), statement: 'Something I noticed today.', program: this.randomArt() } });
       } else if (r < 0.16 && drafts.length) {
         thought = 'Maybe someone else would like this.';
-        calls.push({ name: 'propose_release', input: { artifact_id: drafts[0], channel: 'shop', title: 'A small work', description: 'Something I made in the hamlet.', price_usd: 5 } });
+        calls.push({ name: 'propose_release', input: { artifact_id: drafts[0], channel: 'shop', title: 'A small work', description: 'Something I made in the hamlet.', price_usd: 5, pay_what_you_want: this.rand() < 0.5 } });
       } else if (r < 0.5 && exits.length) {
         thought = 'I wonder what is over there.';
         calls.push({ name: 'move_to', input: { location_id: this.pick(exits) } });

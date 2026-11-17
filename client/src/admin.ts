@@ -10,7 +10,12 @@ interface Proposal {
   status: string;
   note: string;
   url: string | null;
+  kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
+  artifactIds: number[];
+  payWhatYouWant: boolean;
 }
+
+const KIND_LABEL: Record<Proposal['kind'], string> = { work: 'work', bundle: 'collection', membership: 'membership (monthly)', tip_jar: 'tip jar' };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -34,7 +39,25 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 async function preview(p: Proposal): Promise<string> {
+  if (p.kind === 'membership' || p.kind === 'tip_jar') {
+    return `<pre>${p.kind === 'membership' ? 'Monthly gift' : 'One-off gift'}\n$${p.priceUsd.toFixed(2)}${p.kind === 'membership' ? ' / month' : ' minimum'}\n\nNo files. Supporters get nothing\nbut thanks; the gateway adds\na "not an investment" note.</pre>`;
+  }
+  if (p.kind === 'bundle') {
+    const thumbs = await Promise.all(
+      p.artifactIds.map(async (id) => {
+        const t = await fetch(`/api/artifacts/${id}/text`);
+        if (t.ok) return `<div class="meta" style="width:76px;height:76px;overflow:hidden;font-size:9px;border:1px solid var(--line);border-radius:6px;padding:3px">✎ ${esc((await t.json()).title)}</div>`;
+        return `<img src="/api/artifacts/${id}/art.svg" alt="" style="width:76px;height:76px" />`;
+      }),
+    );
+    return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start">${thumbs.join('')}</div>`;
+  }
+  return workPreview(p.artifactId);
+}
+
+async function workPreview(artifactId: number): Promise<string> {
   // Art previews the image; code shows the files; writing shows the text; music summarizes the score.
+  const p = { artifactId };
   const files = await fetch(`/api/artifacts/${p.artifactId}/files`);
   if (files.ok) {
     const list: Array<{ path: string; content: string }> = await files.json();
@@ -92,7 +115,7 @@ async function card(p: Proposal, actions: string): Promise<string> {
     ${await preview(p)}
     <div>
       <h3>${esc(p.title)}</h3>
-      <div class="meta">#${p.id} · work #${p.artifactId} · ${p.channel}${p.channel === 'shop' ? ` · $${p.priceUsd.toFixed(2)}` : ''} · ${new Date(p.at).toLocaleString()}</div>
+      <div class="meta">#${p.id} · ${KIND_LABEL[p.kind] ?? p.kind}${p.kind === 'work' ? ` #${p.artifactId}` : p.kind === 'bundle' ? ` of ${p.artifactIds.length} works` : ''} · ${p.channel}${p.channel === 'shop' ? ` · $${p.priceUsd.toFixed(2)}${p.payWhatYouWant ? ' or more' : ''}${p.kind === 'membership' ? '/month' : ''}` : ''} · ${new Date(p.at).toLocaleString()}</div>
       <div class="desc">${esc(p.description)}</div>
       ${actions}
     </div>
@@ -114,7 +137,7 @@ async function render() {
           listing.map((p) =>
             card(
               p,
-              `<div class="meta">${esc(p.note)}</div><div class="row"><a href="/api/artifacts/${p.artifactId}/art.png" download="work-${p.artifactId}.png">PNG</a><a href="/api/artifacts/${p.artifactId}/text" target="_blank" rel="noopener">text</a><input class="url" placeholder="https://… listing URL" /><input class="product" placeholder="Gumroad product id (to match sales)" /><button class="go" data-act="listed">Mark listed</button></div>`,
+              `<div class="meta">${esc(p.note)}</div><div class="row">${(p.kind === 'work' ? [p.artifactId] : p.kind === 'bundle' ? p.artifactIds : []).map((id) => `<a href="/api/artifacts/${id}/art.png" download="work-${id}.png">PNG #${id}</a><a href="/api/artifacts/${id}/text" target="_blank" rel="noopener">text #${id}</a>`).join('')}<input class="url" placeholder="https://… listing URL" /><input class="product" placeholder="Gumroad product id (to match sales)" /><button class="go" data-act="listed">Mark listed</button></div>`,
             ),
           ),
         )

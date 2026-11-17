@@ -2,12 +2,17 @@
 // Uses the REST "create or update file contents" endpoint. Credentials live only here, never in prompts.
 import type { Artifact } from '../studio/artifacts.js';
 import { exportFiles, slug } from '../studio/export.js';
+import type { OfferKind } from './policy.js';
 
 export interface PublishInput {
-  artifact: Artifact;
+  /** 'work' (default) sells or shares one artifact; the others are shop-only. */
+  kind?: OfferKind;
+  artifact?: Artifact; // for 'work'
+  artifacts?: Artifact[]; // for 'bundle'
   title: string;
-  description: string; // already includes the disclosure
+  description: string; // already includes the gateway's disclosure or support note
   priceUsd?: number;
+  payWhatYouWant?: boolean;
 }
 
 export interface PublishResult {
@@ -18,6 +23,8 @@ export interface PublishResult {
 
 export interface Publisher {
   publish(p: PublishInput): Promise<PublishResult>;
+  /** Change a live listing's price. Stores that can't do this leave it undefined. */
+  reprice?(externalId: string, priceUsd: number, payWhatYouWant: boolean): Promise<void>;
 }
 
 export class GitHubPublisher implements Publisher {
@@ -49,7 +56,8 @@ export class GitHubPublisher implements Publisher {
     if (!res.ok) throw new Error(`github ${res.status} on ${path}: ${(await res.text()).slice(0, 300)}`);
   }
 
-  async publish({ artifact, title, description }: PublishInput) {
+  async publish({ kind = 'work', artifact, title, description }: PublishInput) {
+    if (kind !== 'work' || !artifact) throw new Error('GitHub publishes single works only');
     const dir = `${artifact.kind}/${String(artifact.id).padStart(4, '0')}-${slug(title)}`;
     const readme = `# ${title}\n\n${description}\n`;
     const msg = `Release #${artifact.id}: ${title}`;

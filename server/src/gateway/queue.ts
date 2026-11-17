@@ -2,7 +2,35 @@
 import type { DB } from '../db.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { Publisher } from './github.js';
-import { checkProposal, disclosure, type Channel, type GatewayConfig, type ProposalInput } from './policy.js';
+import {
+  checkBundle,
+  checkProposal,
+  checkReprice,
+  checkSupport,
+  disclosure,
+  supportNote,
+  type BundleInput,
+  type Channel,
+  type GatewayConfig,
+  type OfferKind,
+  type ProposalInput,
+  type SupportInput,
+} from './policy.js';
+
+/** One live shop listing as the being sees it. */
+export interface ShopLine {
+  listingId: number;
+  kind: OfferKind;
+  title: string;
+  priceUsd: number;
+  payWhatYouWant: boolean;
+  daysListed: number;
+  sales: number; // not counting refunds
+  revenueUsd: number; // after the store's fee
+  lastSaleAt: number | null;
+}
+
+export const REPRICE_COOLDOWN_MS = 24 * 3600_000;
 
 export type ProposalStatus = 'pending' | 'rejected' | 'awaiting_listing' | 'published' | 'failed';
 
@@ -19,6 +47,10 @@ export interface Proposal {
   url: string | null;
   externalId: string | null;
   decidedAt: number | null;
+  kind: OfferKind;
+  artifactIds: number[]; // bundles; [artifactId] for single works; [] for support
+  payWhatYouWant: boolean;
+  repricedAt: number | null;
 }
 
 export type GatewayNotice = (text: string, importance: number) => void;
@@ -39,6 +71,14 @@ export class Gateway {
     )`);
     const cols = (db.prepare('PRAGMA table_info(proposals)').all() as Array<{ name: string }>).map((c) => c.name);
     if (!cols.includes('external_id')) db.exec('ALTER TABLE proposals ADD COLUMN external_id TEXT');
+    if (!cols.includes('kind')) db.exec("ALTER TABLE proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'work'");
+    if (!cols.includes('artifact_ids')) db.exec('ALTER TABLE proposals ADD COLUMN artifact_ids TEXT');
+    if (!cols.includes('pwyw')) db.exec('ALTER TABLE proposals ADD COLUMN pwyw INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('repriced_at')) db.exec('ALTER TABLE proposals ADD COLUMN repriced_at INTEGER');
+    // Filled by the store's sales poller (same schema as GumroadSales); created here so reports work without it.
+    db.exec(`CREATE TABLE IF NOT EXISTS store_sales (
+      id TEXT PRIMARY KEY, at INTEGER NOT NULL, product_id TEXT NOT NULL, net_usd REAL NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
+    )`);
   }
 
   private row(r: Record<string, unknown>): Proposal {
@@ -55,6 +95,10 @@ export class Gateway {
       url: (r.url as string | null) ?? null,
       externalId: (r.external_id as string | null) ?? null,
       decidedAt: (r.decided_at as number | null) ?? null,
+      kind: ((r.kind as string) || 'work') as OfferKind,
+      artifactIds: r.artifact_ids ? (JSON.parse(r.artifact_ids as string) as number[]) : r.kind === 'work' || !r.kind ? [r.artifact_id as number] : [],
+      payWhatYouWant: r.pwyw === 1,
+      repricedAt: (r.repriced_at as number | null) ?? null,
     };
   }
 
@@ -81,10 +125,23 @@ export class Gateway {
     if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
     const channel = input.channel as Channel;
     const info = this.db
-      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(now, input.artifactId, channel, input.title.trim(), input.description.trim() + disclosure(this.beingName()), channel === 'shop' ? input.priceUsd : 0, 'pending');
+      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(
+        now,
+        input.artifactId,
+        channel,
+        input.title.trim(),
+        input.description.trim() + disclosure(this.beingName()),
+        channel === 'shop' ? input.priceUsd : 0,
+        'pending',
+        'work',
+        channel === 'shop' && input.payWhatYouWant ? 1 : 0,
+      );
     this.studio.setStatus(input.artifactId, 'proposed');
-    const id = Number(info.lastInsertRowid);
+    return this.queued(Number(info.lastInsertRowid), channel, now);
+  }
+
+  private queued(id: number, channel: Channel, now: number): { ok: boolean; result: string } {
     if (this.cfg.autoApprove.includes(channel)) {
       void this.approve(id, 'auto-approved', now).catch((e) => console.error('[gateway] auto-approve failed', e));
       return { ok: true, result: `proposal #${id} passed the gateway and is being released` };
@@ -92,28 +149,115 @@ export class Gateway {
     return { ok: true, result: `proposal #${id} is waiting for review by your keeper` };
   }
 
+  /** A collection of finished works sold as one download. The works themselves keep their status. */
+  proposeBundle(input: BundleInput, now = Date.now()): { ok: boolean; result: string } {
+    const ids = Array.isArray(input.artifactIds) ? input.artifactIds.map(Number) : [];
+    const errs = checkBundle({ ...input, artifactIds: ids }, ids.map((i) => this.studio.get(i)), this.cfg, this.countSince(now - 86400_000));
+    if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
+    const info = this.db
+      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
+      .run(now, 'shop', input.title.trim(), input.description.trim() + disclosure(this.beingName()), input.priceUsd, 'pending', 'bundle', JSON.stringify(ids));
+    return this.queued(Number(info.lastInsertRowid), 'shop', now);
+  }
+
+  /** A membership (monthly patrons) or a tip jar. */
+  proposeSupport(input: SupportInput, now = Date.now()): { ok: boolean; result: string } {
+    const open = this.db
+      .prepare("SELECT 1 FROM proposals WHERE kind = ? AND status IN ('pending', 'awaiting_listing', 'published')")
+      .get(String(input.kind));
+    const errs = checkSupport(input, this.cfg, this.countSince(now - 86400_000), !!open);
+    if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
+    const info = this.db
+      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
+      .run(now, 'shop', input.title.trim(), input.description.trim() + supportNote(this.beingName()), input.priceUsd, 'pending', input.kind, '[]');
+    return this.queued(Number(info.lastInsertRowid), 'shop', now);
+  }
+
+  /**
+   * Change the price of one of its live listings (works and bundles; membership prices are fixed once
+   * created). Validated now; the store is updated in the background and the being is told the outcome.
+   */
+  reprice(listingId: number, priceUsd: number, payWhatYouWant: boolean, now = Date.now()): { ok: boolean; result: string } {
+    const p = this.get(listingId);
+    if (!p || p.channel !== 'shop' || p.status !== 'published') return { ok: false, result: 'that is not one of your live shop listings' };
+    if (p.kind !== 'work' && p.kind !== 'bundle') return { ok: false, result: `a ${p.kind.replace('_', ' ')}'s price cannot be changed` };
+    const errs = checkReprice(priceUsd, this.cfg);
+    if (errs.length) return { ok: false, result: errs.join('; ') };
+    if (p.repricedAt && now - p.repricedAt < REPRICE_COOLDOWN_MS) return { ok: false, result: 'you changed this price recently; give buyers a day to respond' };
+    if (p.priceUsd === priceUsd && p.payWhatYouWant === payWhatYouWant) return { ok: false, result: 'that is already the price' };
+    const publisher = this.publishers.shop;
+    if (!publisher?.reprice || !p.externalId) return { ok: false, result: 'your shop cannot change prices automatically; ask your keeper' };
+    this.db.prepare('UPDATE proposals SET repriced_at = ? WHERE id = ?').run(now, listingId); // claims the cooldown immediately
+    const label = `$${priceUsd.toFixed(2)}${payWhatYouWant ? ' or more' : ''}`;
+    void publisher
+      .reprice(p.externalId, priceUsd, payWhatYouWant)
+      .then(() => {
+        this.db.prepare('UPDATE proposals SET price_usd = ?, pwyw = ? WHERE id = ?').run(priceUsd, payWhatYouWant ? 1 : 0, listingId);
+        this.notify(`"${p.title}" now sells for ${label}.`, 4);
+      })
+      .catch((e) => {
+        console.warn('[gateway] reprice failed', String(e).slice(0, 200));
+        this.notify(`The shop did not accept the new price for "${p.title}"; it stays at $${p.priceUsd.toFixed(2)}.`, 4);
+      });
+    return { ok: true, result: `asking the shop to change "${p.title}" to ${label}` };
+  }
+
+  /** Live listings with what they have earned, for the being's own judgment. */
+  shopReport(now = Date.now()): ShopLine[] {
+    const rows = this.db
+      .prepare(
+        `SELECT p.*, COUNT(s.id) AS sales, COALESCE(SUM(s.net_usd), 0) AS revenue, MAX(s.at) AS last_sale
+         FROM proposals p LEFT JOIN store_sales s ON s.product_id = p.external_id AND s.reversed = 0
+         WHERE p.channel = 'shop' AND p.status = 'published'
+         GROUP BY p.id ORDER BY p.id`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => {
+      const p = this.row(r);
+      return {
+        listingId: p.id,
+        kind: p.kind,
+        title: p.title,
+        priceUsd: p.priceUsd,
+        payWhatYouWant: p.payWhatYouWant,
+        daysListed: Math.max(0, Math.floor((now - (p.decidedAt ?? p.at)) / 86400_000)),
+        sales: Number(r.sales),
+        revenueUsd: Number(r.revenue),
+        lastSaleAt: (r.last_sale as number | null) ?? null,
+      };
+    });
+  }
+
   async approve(id: number, note = '', now = Date.now()): Promise<Proposal> {
     const p = this.get(id);
     if (!p || p.status !== 'pending') throw new Error('not a pending proposal');
-    const artifact = this.studio.get(p.artifactId)!;
     const publisher = this.publishers[p.channel];
     if (!publisher) throw new Error(`no publisher configured for ${p.channel}`);
+    const isWork = p.kind === 'work';
     try {
-      const r = await publisher.publish({ artifact, title: p.title, description: p.description, priceUsd: p.priceUsd });
+      const r = await publisher.publish({
+        kind: p.kind,
+        artifact: isWork ? this.studio.get(p.artifactId) : undefined,
+        artifacts: p.kind === 'bundle' ? p.artifactIds.map((i) => this.studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a) : undefined,
+        title: p.title,
+        description: p.description,
+        priceUsd: p.priceUsd,
+        payWhatYouWant: p.payWhatYouWant,
+      });
       const status: ProposalStatus = r.url ? 'published' : 'awaiting_listing';
       this.db
         .prepare('UPDATE proposals SET status = ?, note = ?, url = ?, external_id = ?, decided_at = ? WHERE id = ?')
         .run(status, [note, r.note].filter(Boolean).join(' · '), r.url, r.externalId ?? null, now, id);
       const said = note && note !== 'auto-approved' ? ` Your keeper said: "${note}"` : '';
       if (status === 'published') {
-        this.studio.setStatus(p.artifactId, 'released');
-        this.notify(`Your work "${p.title}" was released on ${p.channel}.${said}`, 7);
+        if (isWork) this.studio.setStatus(p.artifactId, 'released');
+        this.notify(isWork ? `Your work "${p.title}" was released on ${p.channel}.${said}` : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now live on ${p.channel}.${said}`, 7);
       } else {
         this.notify(`Your keeper approved "${p.title}" for the shop. It will be listed soon.${said}`, 6);
       }
     } catch (e) {
       this.db.prepare('UPDATE proposals SET status = ?, note = ?, decided_at = ? WHERE id = ?').run('failed', String(e).slice(0, 500), now, id);
-      this.studio.setStatus(p.artifactId, 'draft');
+      if (isWork) this.studio.setStatus(p.artifactId, 'draft');
     }
     return this.get(id)!;
   }
@@ -122,7 +266,7 @@ export class Gateway {
     const p = this.get(id);
     if (!p || p.status !== 'pending') throw new Error('not a pending proposal');
     this.db.prepare('UPDATE proposals SET status = ?, note = ?, decided_at = ? WHERE id = ?').run('rejected', note, now, id);
-    this.studio.setStatus(p.artifactId, 'rejected');
+    if (p.kind === 'work') this.studio.setStatus(p.artifactId, 'rejected');
     this.notify(`Your keeper did not release "${p.title}"${note ? `: ${note}` : '.'}`, 6);
     return this.get(id)!;
   }
@@ -139,8 +283,8 @@ export class Gateway {
     if (!p || p.status !== 'awaiting_listing') throw new Error('not awaiting listing');
     if (!/^https:\/\//.test(url)) throw new Error('url must be https');
     this.db.prepare('UPDATE proposals SET status = ?, url = ?, external_id = COALESCE(?, external_id) WHERE id = ?').run('published', url, externalId?.trim() || null, id);
-    this.studio.setStatus(p.artifactId, 'released');
-    this.notify(`"${p.title}" is now for sale at $${p.priceUsd.toFixed(2)}.`, 7);
+    if (p.kind === 'work') this.studio.setStatus(p.artifactId, 'released');
+    this.notify(p.kind === 'work' || p.kind === 'bundle' ? `"${p.title}" is now for sale at $${p.priceUsd.toFixed(2)}.` : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now open.`, 7);
     return this.get(id)!;
   }
 }

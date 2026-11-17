@@ -49,7 +49,17 @@ export interface ProposalInput {
   title: string;
   description: string;
   priceUsd: number;
+  /** Shop only: buyers may pay more than priceUsd (which becomes the minimum). */
+  payWhatYouWant?: boolean;
 }
+
+/** What a shop listing is: one work, a collection of works, or a way to support the being. */
+export type OfferKind = 'work' | 'bundle' | 'membership' | 'tip_jar';
+export const SUPPORT_KINDS = ['membership', 'tip_jar'] as const;
+export type SupportKind = (typeof SUPPORT_KINDS)[number];
+export const MAX_MEMBERSHIP_USD = 20; // per month
+export const MAX_TIP_MIN_USD = 10;
+export const MAX_BUNDLE_SIZE = 12;
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -95,6 +105,84 @@ export function checkProposal(p: ProposalInput, artifact: Artifact | undefined, 
   const hits = blockedTerms([title, desc, content].join('\n'), cfg.blocklist);
   if (hits.length) errs.push(`uses words that cannot be published: ${[...new Set(hits)].join(', ')}`);
   return errs;
+}
+
+function priceErrors(price: unknown, lo: number, hi: number): string[] {
+  if (typeof price !== 'number' || !Number.isFinite(price) || price < lo || price > hi) return [`price must be between $${lo} and $${hi}`];
+  if (Math.abs(Math.round(price * 100) - price * 100) > 1e-6) return ['price must be in whole cents'];
+  return [];
+}
+
+/** Checks shared by every listing: title/description shape, links, invisible characters, blocked words. */
+function textErrors(title: string, desc: string, extra: string, cfg: GatewayConfig): string[] {
+  const errs: string[] = [];
+  if (title.length < 3 || title.length > 80) errs.push('title must be 3 to 80 characters');
+  if (desc.length < 10 || desc.length > 1000) errs.push('description must be 10 to 1000 characters');
+  if (hasLinkOrContact(title) || hasLinkOrContact(desc)) errs.push('no links, web addresses or contact details in releases');
+  if (/[\p{Cf}\p{Cc}]/u.test(title) || /\p{Cf}/u.test(desc)) errs.push('no invisible or control characters');
+  const hits = blockedTerms([title, desc, extra].join('\n'), cfg.blocklist);
+  if (hits.length) errs.push(`uses words that cannot be published: ${[...new Set(hits)].join(', ')}`);
+  return errs;
+}
+
+export interface BundleInput {
+  artifactIds: number[];
+  title: string;
+  description: string;
+  priceUsd: number;
+}
+
+/** A collection of finished art and writing sold as one download. */
+export function checkBundle(p: BundleInput, artifacts: Array<Artifact | undefined>, cfg: GatewayConfig, proposalsToday: number): string[] {
+  const errs: string[] = [];
+  if (!cfg.enabledChannels.includes('shop')) errs.push('the shop channel is not open yet');
+  if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
+  if (!Array.isArray(p.artifactIds) || p.artifactIds.length < 2 || p.artifactIds.length > MAX_BUNDLE_SIZE) errs.push(`a bundle holds 2 to ${MAX_BUNDLE_SIZE} works`);
+  if (new Set(p.artifactIds).size !== p.artifactIds.length) errs.push('a work appears twice');
+  for (const [i, a] of artifacts.entries()) {
+    if (!a) errs.push(`no work #${p.artifactIds[i]}`);
+    else if (a.kind !== 'art' && a.kind !== 'writing') errs.push(`#${a.id} is ${a.kind}; bundles hold art and writing`);
+    else if (a.status === 'rejected') errs.push(`#${a.id} was declined by your keeper`);
+    else if (a.kind === 'writing' && hasLinkOrContact(a.content)) errs.push(`#${a.id} contains a link or contact detail`);
+  }
+  errs.push(...priceErrors(p.priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd));
+  const words = artifacts.map((a) => (a ? `${a.title} ${a.statement} ${a.kind === 'writing' ? a.content : ''}` : '')).join('\n');
+  errs.push(...textErrors(String(p.title ?? '').trim(), String(p.description ?? '').trim(), words, cfg));
+  return errs;
+}
+
+export interface SupportInput {
+  kind: string;
+  title: string;
+  description: string;
+  priceUsd: number; // membership: per month; tip jar: the minimum tip
+}
+
+/** A membership (monthly patrons) or a tip jar. At most one of each may be open at a time. */
+export function checkSupport(p: SupportInput, cfg: GatewayConfig, proposalsToday: number, alreadyOpen: boolean): string[] {
+  const errs: string[] = [];
+  if (!(SUPPORT_KINDS as readonly string[]).includes(p.kind)) return [`kind must be one of ${SUPPORT_KINDS.join(', ')}`];
+  if (!cfg.enabledChannels.includes('shop')) errs.push('the shop channel is not open yet');
+  if (alreadyOpen) errs.push(`you already have a ${p.kind.replace('_', ' ')} (open or waiting for review)`);
+  if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
+  errs.push(...priceErrors(p.priceUsd, 1, p.kind === 'membership' ? MAX_MEMBERSHIP_USD : MAX_TIP_MIN_USD));
+  const title = String(p.title ?? '').trim();
+  const desc = String(p.description ?? '').trim();
+  // Supporters get nothing the code can't deliver, so no promises of returns, rewards or exclusivity.
+  if (/\b(return|profit|dividend|share of|equity|stake|guarantee\w*|exclusive|reward\w*)\b/i.test(`${title} ${desc}`)) {
+    errs.push('support is a gift: do not promise returns, rewards, profit or exclusivity');
+  }
+  errs.push(...textErrors(title, desc, '', cfg));
+  return errs;
+}
+
+export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {
+  return priceErrors(priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd);
+}
+
+/** Added by the gateway to memberships and tip jars so nobody mistakes support for a purchase or investment. */
+export function supportNote(beingName: string): string {
+  return `\n\n—\nThis supports ${beingName}, an AI who lives in a small world on the internet and pays for its own thinking. It is a gift, not an investment: it buys no rights, rewards or returns.`;
 }
 
 /** Appended by the gateway (never by the being) to every public listing. */

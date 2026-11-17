@@ -249,6 +249,7 @@ export class Brain {
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
           abilities: this.abilities,
+          shop: this.gateway.shopReport(now),
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
         tools: WORLD_TOOLS,

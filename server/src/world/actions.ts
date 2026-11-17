@@ -172,13 +172,64 @@ export const WORLD_TOOLS: ToolDef[] = [
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['artifact_id', 'channel', 'title', 'description', 'price_usd'],
+      required: ['artifact_id', 'channel', 'title', 'description', 'price_usd', 'pay_what_you_want'],
       properties: {
         artifact_id: { type: 'integer' },
         channel: { type: 'string', enum: ['shop', 'github'] },
         title: str('public title'),
         description: str('public description, in your words'),
         price_usd: { type: 'number', description: 'price for shop (e.g. 1 to 50); 0 for github' },
+        pay_what_you_want: { type: 'boolean', description: 'shop only: the price becomes a minimum and buyers may pay more' },
+      },
+    },
+  },
+  {
+    name: 'check_shop',
+    description: 'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold.',
+    input_schema: { type: 'object', additionalProperties: false, properties: {} },
+  },
+  {
+    name: 'set_price',
+    description: 'Change the price of one of your live shop listings (a work or a bundle). At most once a day per listing. Prices must stay within the shop limits.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['listing_id', 'price_usd', 'pay_what_you_want'],
+      properties: {
+        listing_id: { type: 'integer', description: 'the listing number from check_shop' },
+        price_usd: { type: 'number' },
+        pay_what_you_want: { type: 'boolean', description: 'the price becomes a minimum and buyers may pay more' },
+      },
+    },
+  },
+  {
+    name: 'propose_bundle',
+    description: 'Propose selling several of your artworks and writings together as one collection (2 to 12 works). Works can be in other listings too. Reviewed by your keeper like any release.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['artifact_ids', 'title', 'description', 'price_usd'],
+      properties: {
+        artifact_ids: { type: 'array', items: { type: 'integer' } },
+        title: str('public title'),
+        description: str('public description, in your words'),
+        price_usd: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'propose_support',
+    description:
+      'Propose a way for people who like you to support your existence. "membership": a monthly gift (1 to 20 USD a month) from patrons. "tip_jar": a one-off gift, price is the minimum (1 to 10 USD). Support is a gift: you may thank people, but you must not promise rewards, returns or exclusivity. One of each at a time; reviewed by your keeper.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'title', 'description', 'price_usd'],
+      properties: {
+        kind: { type: 'string', enum: ['membership', 'tip_jar'] },
+        title: str('public title'),
+        description: str('in your words: who you are and what support means to you'),
+        price_usd: { type: 'number' },
       },
     },
   },
@@ -491,10 +542,47 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
           title: String(input.title ?? ''),
           description: String(input.description ?? ''),
           priceUsd: Number(input.price_usd ?? 0),
+          payWhatYouWant: input.pay_what_you_want === true,
         },
         now,
       );
       if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} proposes releasing "${String(input.title ?? '').slice(0, 80)}" via ${String(input.channel)}.` });
+      return r;
+    }
+    case 'check_shop': {
+      const lines = ctx.gateway.shopReport(now);
+      if (!lines.length) return okr('nothing of yours is for sale yet');
+      const ago = (t: number | null) => (t === null ? 'never sold' : `last sale ${Math.max(0, Math.round((now - t) / 86400_000))} days ago`);
+      return okr(
+        lines
+          .map(
+            (l) =>
+              `[listing ${l.listingId}] ${l.kind === 'work' ? '' : `${l.kind.replace('_', ' ')} `}"${l.title}": $${l.priceUsd.toFixed(2)}${l.payWhatYouWant ? '+' : ''}${l.kind === 'membership' ? '/month' : ''}, listed ${l.daysListed} days, ${l.sales} ${l.kind === 'membership' ? 'payments' : 'sold'}, earned $${l.revenueUsd.toFixed(2)}, ${ago(l.lastSaleAt)}`,
+          )
+          .join('\n'),
+      );
+    }
+    case 'set_price':
+      return ctx.gateway.reprice(Number(input.listing_id), Number(input.price_usd), input.pay_what_you_want === true, now);
+    case 'propose_bundle': {
+      const r = ctx.gateway.proposeBundle(
+        {
+          artifactIds: Array.isArray(input.artifact_ids) ? input.artifact_ids.map(Number) : [],
+          title: String(input.title ?? ''),
+          description: String(input.description ?? ''),
+          priceUsd: Number(input.price_usd ?? 0),
+        },
+        now,
+      );
+      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} proposes a collection: "${String(input.title ?? '').slice(0, 80)}".` });
+      return r;
+    }
+    case 'propose_support': {
+      const r = ctx.gateway.proposeSupport(
+        { kind: String(input.kind ?? ''), title: String(input.title ?? ''), description: String(input.description ?? ''), priceUsd: Number(input.price_usd ?? 0) },
+        now,
+      );
+      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} asks to open a ${String(input.kind).replace('_', ' ')}: "${String(input.title ?? '').slice(0, 80)}".` });
       return r;
     }
     case 'build': {

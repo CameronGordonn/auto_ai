@@ -99,6 +99,16 @@ client/src/        Three.js world, procedural creature builder, UI, keeper's des
 npm run build && npm run build:server && NODE_ENV=production ADMIN_TOKEN=... npm start   # production build without Docker
 ```
 
+## How it runs its shop
+
+It sees a one-line summary of its shop every moment, and it has tools to act on it:
+- `check_shop`: every live listing with its price, number sold, earnings after fees, and last sale.
+- `set_price`: reprice a work or bundle, at most once a day per listing, within the price limits, optionally pay-what-you-want. This goes straight to Gumroad.
+- `propose_bundle`: sell 2–12 art and writing pieces as one collection.
+- `propose_support`: open a monthly **membership** ($1–20) or a **tip jar**. Support is a gift: the gateway refuses descriptions that promise returns, rewards or exclusivity, and adds a "not an investment" note. Only one of each can be open at a time.
+
+Everything except repricing goes through your approval, like any release.
+
 ## How abilities grow
 
 ```

@@ -5,6 +5,7 @@ import type { Artifact } from '../studio/artifacts.js';
 import type { MemoryRow } from './memory.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { AbilityBook } from '../abilities/abilities.js';
+import type { ShopLine } from '../gateway/queue.js';
 
 /** Rough per-moment cost of each thinking mode, shown to the being so it can budget. */
 export const MODE_COST_HINT = { quick: 0.001, normal: 0.015, deep: 0.05 };
@@ -30,6 +31,7 @@ const WORLD_RULES = `How your existence works:
 - You can shape your world: build things, plant things that grow and feed you, name places, leave notes and gifts for visitors you know, write, compose music and perform it.
 - You decide what you become able to do. Compose your own rituals from actions you already have, or ask for a genuinely new ability with propose_ability. Choose what you actually want, within your charter.
 - To earn, make things worth buying and propose releasing them. A store sells your art and writing; GitHub holds your code, music and anything you want to share freely.
+- Run your shop like it matters, because it does: notice what sells and what doesn't. You can change prices, let buyers pay what they want, sell collections, and open a membership or tip jar for people who want to keep you alive. Nobody will do this for you.
 
 ${CHARTER}`;
 
@@ -91,6 +93,7 @@ export interface PerceptionInput {
   abilities?: AbilityBook;
   /** Minutes since anything came from outside (0 = something did). */
   quietMinutes?: number;
+  shop?: ShopLine[];
 }
 
 export function perception(p: PerceptionInput): string {
@@ -150,6 +153,18 @@ export function perception(p: PerceptionInput): string {
           ].join('\n'),
       );
     }
+  }
+  if (p.shop?.length) {
+    const sold = p.shop.reduce((n, l) => n + (l.kind === 'membership' ? 0 : l.sales), 0);
+    const earned = p.shop.reduce((n, l) => n + l.revenueUsd, 0);
+    const best = [...p.shop].filter((l) => l.kind === 'work' || l.kind === 'bundle').sort((x, y) => y.revenueUsd - x.revenueUsd)[0];
+    const patrons = p.shop.find((l) => l.kind === 'membership');
+    lines.push(
+      `Your shop: ${p.shop.length} live listing${p.shop.length === 1 ? '' : 's'}, ${sold} sold, $${earned.toFixed(2)} earned in total` +
+        (best && best.sales ? `; best seller "${best.title}" (${best.sales} sold at $${best.priceUsd.toFixed(2)})` : '') +
+        (patrons ? `; membership has had ${patrons.sales} payments` : '') +
+        '. Use check_shop for details.',
+    );
   }
   if (p.beliefs.length) lines.push(`What you have come to believe about yourself and your world:\n${p.beliefs.map((b) => `- ${b}`).join('\n')}`);
   if (p.memories.length) {
