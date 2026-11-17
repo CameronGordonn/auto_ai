@@ -85,31 +85,19 @@ export function checkProposal(p: ProposalInput, artifact: Artifact | undefined, 
   if (!CHANNELS_FOR_KIND[artifact.kind].includes(channel)) errs.push(`${artifact.kind} can only go to ${CHANNELS_FOR_KIND[artifact.kind].join(' or ')}`);
   if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
 
-  if (channel === 'shop') {
-    if (typeof p.priceUsd !== 'number' || !Number.isFinite(p.priceUsd) || p.priceUsd < cfg.minPriceUsd || p.priceUsd > cfg.maxPriceUsd) {
-      errs.push(`price must be between $${cfg.minPriceUsd} and $${cfg.maxPriceUsd}`);
-    } else if (Math.abs(Math.round(p.priceUsd * 100) - p.priceUsd * 100) > 1e-6) errs.push('price must be in whole cents'); // float-safe: 8.29*100 is 828.99999
-  } else if (p.priceUsd !== 0) errs.push('github releases are free (price 0)'); // also rejects NaN
+  if (channel === 'shop') errs.push(...priceErrors(p.priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd));
+  else if (p.priceUsd !== 0) errs.push('github releases are free (price 0)'); // also rejects NaN
 
-  const title = String(p.title ?? '').trim();
-  const desc = String(p.description ?? '').trim();
-  if (title.length < 3 || title.length > 80) errs.push('title must be 3 to 80 characters');
-  if (desc.length < 10 || desc.length > 1000) errs.push('description must be 10 to 1000 characters');
-  if (hasLinkOrContact(title) || hasLinkOrContact(desc) || (artifact.kind === 'writing' && hasLinkOrContact(artifact.content))) {
-    errs.push('no links, web addresses or contact details in releases');
-  }
-  if (/[\p{Cf}\p{Cc}]/u.test(title) || /\p{Cf}/u.test(desc)) errs.push('no invisible or control characters');
-
+  if (artifact.kind === 'writing' && hasLinkOrContact(artifact.content)) errs.push('no links, web addresses or contact details in releases');
   // Art is a drawing program (no words besides title/statement); other kinds are checked in full.
   const content = artifact.kind === 'art' ? artifact.title + ' ' + artifact.statement : artifact.title + ' ' + artifact.statement + ' ' + artifact.content;
-  const hits = blockedTerms([title, desc, content].join('\n'), cfg.blocklist);
-  if (hits.length) errs.push(`uses words that cannot be published: ${[...new Set(hits)].join(', ')}`);
-  return errs;
+  errs.push(...textErrors(String(p.title ?? '').trim(), String(p.description ?? '').trim(), content, cfg));
+  return [...new Set(errs)];
 }
 
 function priceErrors(price: unknown, lo: number, hi: number): string[] {
   if (typeof price !== 'number' || !Number.isFinite(price) || price < lo || price > hi) return [`price must be between $${lo} and $${hi}`];
-  if (Math.abs(Math.round(price * 100) - price * 100) > 1e-6) return ['price must be in whole cents'];
+  if (Math.abs(Math.round(price * 100) - price * 100) > 1e-6) return ['price must be in whole cents']; // float-safe: 8.29*100 is 828.99999
   return [];
 }
 
@@ -169,12 +157,16 @@ export function checkSupport(p: SupportInput, cfg: GatewayConfig, proposalsToday
   const title = String(p.title ?? '').trim();
   const desc = String(p.description ?? '').trim();
   // Supporters get nothing the code can't deliver, so no promises of returns, rewards or exclusivity.
-  if (/\b(return|profit|dividend|share of|equity|stake|guarantee\w*|exclusive|reward\w*)\b/i.test(`${title} ${desc}`)) {
-    errs.push('support is a gift: do not promise returns, rewards, profit or exclusivity');
+  // Checked on every normalised form (lookalike letters, spacing, leetspeak), and on word stems so plurals count.
+  if (variants(`${title}\n${desc}`).some((t) => PROMISE_RE.test(t))) {
+    errs.push('support is a gift: do not promise returns, rewards, profit, perks or exclusivity');
   }
   errs.push(...textErrors(title, desc, '', cfg));
   return errs;
 }
+
+const PROMISE_RE =
+  /(^|[^\p{L}\p{N}])(returns?|profit\w*|dividend\w*|share of|shares in|equity|stakes?|guarantee\w*|exclusiv\w*|rewards?|rewarded|perks?|bonus\w*|yield\w*|roi|interest rate|payouts?|invest\w*)([^\p{L}\p{N}]|$)/iu;
 
 export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {
   return priceErrors(priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd);
@@ -183,6 +175,12 @@ export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {
 /** Added by the gateway to memberships and tip jars so nobody mistakes support for a purchase or investment. */
 export function supportNote(beingName: string): string {
   return `\n\n—\nThis supports ${beingName}, an AI who lives in a small world on the internet and pays for its own thinking. It is a gift, not an investment: it buys no rights, rewards or returns.`;
+}
+
+/** The gateway's disclosure block at the end of a listing description (or the whole text if it has none). */
+export function disclosureOf(description: string): string {
+  const i = description.lastIndexOf('\n\n—\n');
+  return i >= 0 ? description.slice(i) : description;
 }
 
 /** Appended by the gateway (never by the being) to every public listing. */

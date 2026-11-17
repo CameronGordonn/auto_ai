@@ -79,6 +79,9 @@ describe('support: membership and tip jar', () => {
     const desc = 'I am a small being who makes things. Your support pays for my thinking.';
     expect(act('propose_support', { kind: 'membership', title: 'Keep Ilo thinking', description: desc, price_usd: 25 }).result).toMatch(/between \$1 and \$20/);
     expect(act('propose_support', { kind: 'membership', title: 'Patrons', description: 'Members get exclusive art and a share of profits.', price_usd: 3 }).result).toMatch(/gift/);
+    for (const sneaky of ['Patrons get monthly returns and dividends.', 'Members receive exclus\u0456ve prints each month.', 'Every patron gets r e w a r d s and perks.']) {
+      expect(act('propose_support', { kind: 'membership', title: 'Patrons', description: sneaky, price_usd: 3 }).result).toMatch(/gift/);
+    }
     expect(act('propose_support', { kind: 'stock', title: 'Patrons', description: desc, price_usd: 3 }).result).toMatch(/kind must be/);
     expect(act('propose_support', { kind: 'membership', title: 'Keep Ilo thinking', description: desc, price_usd: 3 }).ok).toBe(true);
     expect(act('propose_support', { kind: 'membership', title: 'Again', description: desc, price_usd: 4 }).result).toMatch(/already have/);
@@ -129,6 +132,19 @@ describe('market sense', () => {
     await settle();
     expect(gateway.get(listing.id)!.priceUsd).toBe(5);
     expect(notices.at(-1)).toMatch(/did not accept/);
+    // A refused change does not use up the day's cooldown.
+    shop.failReprice = false;
+    expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + REPRICE_COOLDOWN_MS + 2000).ok).toBe(true);
+  });
+
+  it('cannot be approved twice while it is still publishing', async () => {
+    const { gateway, art, act } = setup();
+    const a = art('Sun Bloom');
+    act('propose_release', { artifact_id: a.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', price_usd: 8, pay_what_you_want: false });
+    const [p] = gateway.list('pending');
+    const first = gateway.approve(p.id);
+    await expect(gateway.approve(p.id)).rejects.toThrow(/not a pending/);
+    expect((await first).status).toBe('published');
   });
 
   it('cannot reprice a membership', async () => {
@@ -164,6 +180,32 @@ describe('gumroad product types', () => {
     expect([m.get('native_type'), m.get('subscription_duration'), m.get('price')]).toEqual(['membership', 'monthly', '300']);
     expect([t.get('native_type'), t.get('customizable_price'), t.get('price')]).toEqual(['coffee', 'true', '200']);
     expect(calls.some((c) => c.url.includes('/files/'))).toBe(false);
+  });
+
+  it('names bundle files by work id and puts the disclosure inside every writing file', async () => {
+    const { studio, art, poem } = setup();
+    const a = art('Tide Hum');
+    const b = art('Tide Hum');
+    const names: string[] = [];
+    const bodies: string[] = [];
+    const client = new GumroadClient('tok', (async () => Response.json({ success: true, product: { id: 'p', published: true, short_url: 'https://x' } })) as unknown as typeof fetch);
+    client.uploadFile = async (name: string, data: Buffer) => {
+      names.push(name);
+      bodies.push(data.toString());
+      return `https://files.example/${name}`;
+    };
+    await new GumroadPublisher(client).publish({
+      kind: 'bundle',
+      artifacts: [a, b, poem].map((x) => studio.get(x.id)!),
+      title: 'Tides',
+      description: 'Two hums and a poem.\n\n—\nMade by Ilo, an AI. This work is AI-generated.',
+      priceUsd: 9,
+    });
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.filter((n) => n.endsWith('.png'))).toEqual([`${String(a.id).padStart(4, '0')}-tide-hum.png`, `${String(b.id).padStart(4, '0')}-tide-hum.png`]);
+    const md = bodies[names.findIndex((n) => n.endsWith('.md'))];
+    expect(md).toMatch(/AI-generated/);
+    expect(md).not.toMatch(/Two hums/);
   });
 
   it('marks pay-what-you-want works and reprices with PUT', async () => {

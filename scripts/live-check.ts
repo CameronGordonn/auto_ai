@@ -91,7 +91,7 @@ console.log('  mode     hint shown to the being   warm cache   cold cache');
 for (const mode of ['quick', 'normal', 'deep'] as const) {
   console.log(`  ${mode.padEnd(8)} ${fmt(MODE_COST_HINT[mode]).padEnd(25)} ${fmt(estimateCall('moment', mode, true)).padEnd(12)} ${fmt(estimateCall('moment', mode, false))}`);
 }
-console.log(`  birth (deep, once) ≈ ${fmt(estimateCall('birth', 'deep', false))}   reflection (deep) ≈ ${fmt(estimateCall('reflect', 'deep', false))}`);
+console.log(`  birth (deep, once) ≈ ${fmt(estimateCall('birth', 'deep', false))}   reflection (${process.env.REFLECT_MODE || 'normal'}) ≈ ${fmt(estimateCall('reflect', (process.env.REFLECT_MODE || 'normal') as 'normal', false))}`);
 const quickPerHour = (3600 / think) * estimateCall('moment', 'quick', true);
 console.log(`  awake all hour in quick mode ≈ ${fmt(quickPerHour)}/h; a $${cfg.startUsd} wallet lasts until it drops below $${cfg.hibernateBelowUsd}. Run \`npm run live:dry\` for full scenarios.\n`);
 

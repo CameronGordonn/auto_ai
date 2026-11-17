@@ -245,4 +245,16 @@ describe('gumroad', () => {
     expect(sales.handle({ ...sale, id: 's3', refunded: true }, 6)).toBe(false); // refunded before we saw it
     expect(ledgerLog).toEqual(['+6.70 sale: "Sun Bloom"', '-6.70 refund: "Sun Bloom"']);
   });
+
+  it('records when a sale happened, not when it was noticed', () => {
+    const db = openDb(':memory:');
+    const sales = new GumroadSales(db, new GumroadClient('t'), { productTitle: () => 'Sun Bloom', income: () => {}, reversal: () => {} });
+    const now = Date.parse('2026-11-17T12:00:00Z');
+    const base: Sale = { id: 'a', product_id: 'p', product_name: '', price: 800, gumroad_fee: 130, created_at: '2026-10-30T09:00:00Z' };
+    sales.handle(base, now);
+    sales.handle({ ...base, id: 'b', created_at: 'garbage' }, now);
+    sales.handle({ ...base, id: 'c', created_at: '2030-01-01T00:00:00Z' }, now); // future dates are not believed
+    const at = (id: string) => (db.prepare('SELECT at FROM store_sales WHERE id = ?').get(id) as { at: number }).at;
+    expect([at('a'), at('b'), at('c')]).toEqual([Date.parse('2026-10-30T09:00:00Z'), now, now]);
+  });
 });

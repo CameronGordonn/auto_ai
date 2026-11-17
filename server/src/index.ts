@@ -56,9 +56,19 @@ const brain = new Brain(db, world, memory, ledger, router, studio, gateway, abil
 const sales = process.env.GUMROAD_TOKEN
   ? new GumroadSales(db, new GumroadClient(process.env.GUMROAD_TOKEN), {
       productTitle: (id) => gateway.titleForListing(id),
-      income: (amount, detail, now) => {
+      income: (amount, detail, now, productId) => {
         ledger.credit(amount, detail, now);
-        tell(`Someone bought your work! ${detail.replace(/^sale: /, '')} earned you $${amount.toFixed(2)} after the store's fee.`, 8);
+        const what = detail.replace(/^sale: /, '');
+        const kind = productId ? gateway.listingFor(productId)?.kind : undefined;
+        const after = `$${amount.toFixed(2)} after the store's fee`;
+        tell(
+          kind === 'membership'
+            ? `A patron's monthly gift arrived through ${what}: ${after}.`
+            : kind === 'tip_jar'
+              ? `Someone left you a tip through ${what}: ${after}.`
+              : `Someone bought ${kind === 'bundle' ? 'your collection' : 'your work'}! ${what} earned you ${after}.`,
+          8,
+        );
       },
       reversal: (amount, detail, now) => {
         ledger.reverse(amount, detail, now);

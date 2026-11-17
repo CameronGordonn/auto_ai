@@ -39,7 +39,7 @@ export type CallKind = 'birth' | 'reflect' | 'moment';
 export function estimateCall(kind: CallKind, mode: ThinkingMode, warm: boolean): number {
   const shape = kind === 'moment' ? TOKEN_PROFILE.moment : TOKEN_PROFILE[kind];
   const output = kind === 'moment' ? TOKEN_PROFILE.moment.output[mode] : (shape as typeof TOKEN_PROFILE.birth).output;
-  const model = kind === 'moment' ? MODE_MODEL[mode] : MODE_MODEL.deep;
+  const model = kind === 'birth' ? MODE_MODEL.deep : MODE_MODEL[mode];
   return costOf({
     provider: 'anthropic',
     model,

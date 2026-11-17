@@ -39,7 +39,7 @@ const DEFAULT_OPTS: BrainOptions = {
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
 const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift']);
 
-const BIRTH_TOOL: ToolDef = {
+export const BIRTH_TOOL: ToolDef = {
   name: 'be_born',
   description: 'Come into existence as the being you have chosen to be.',
   input_schema: {
@@ -54,7 +54,7 @@ const BIRTH_TOOL: ToolDef = {
   },
 };
 
-const REFLECT_TOOL: ToolDef = {
+export const REFLECT_TOOL: ToolDef = {
   name: 'reflect',
   description: 'Record what you have come to understand from recent experience.',
   input_schema: {

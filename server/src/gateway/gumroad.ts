@@ -7,6 +7,8 @@
 import type { DB } from '../db.js';
 import { exportFiles } from '../studio/export.js';
 import type { Publisher, PublishInput } from './github.js';
+import { disclosureOf } from './policy.js';
+import { ensureStoreSales } from './queue.js';
 
 const API = 'https://api.gumroad.com/v2';
 
@@ -85,7 +87,12 @@ export class GumroadPublisher implements Publisher {
     for (const w of works) if (w.kind !== 'art' && w.kind !== 'writing') throw new Error(`${w.kind} is not sold in the shop`);
 
     const fileUrls: string[] = [];
-    for (const w of works) for (const f of exportFiles(w, kind === 'bundle' ? '' : description)) fileUrls.push(await this.client.uploadFile(f.name, f.data));
+    // Every file a buyer downloads carries the AI-made disclosure; bundle files are prefixed by work id so names never clash.
+    for (const w of works) {
+      for (const f of exportFiles(w, kind === 'bundle' ? disclosureOf(description) : description)) {
+        fileUrls.push(await this.client.uploadFile(kind === 'bundle' ? `${String(w.id).padStart(4, '0')}-${f.name}` : f.name, f.data));
+      }
+    }
 
     const base: Array<[string, string]> = [
       ['name', title],
@@ -157,7 +164,7 @@ export interface Sale {
 export interface SaleSink {
   /** product id → our proposal (only our own listings count). */
   productTitle(productId: string): string | null;
-  income(amountUsd: number, detail: string, now: number): void;
+  income(amountUsd: number, detail: string, now: number, productId?: string): void;
   reversal(amountUsd: number, detail: string, now: number): void;
 }
 
@@ -192,9 +199,7 @@ export class GumroadSales {
     private client: GumroadClient,
     private sink: SaleSink,
   ) {
-    db.exec(`CREATE TABLE IF NOT EXISTS store_sales (
-      id TEXT PRIMARY KEY, at INTEGER NOT NULL, product_id TEXT NOT NULL, net_usd REAL NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
-    )`);
+    ensureStoreSales(db);
   }
 
   async poll(now = Date.now()): Promise<number> {
@@ -223,15 +228,18 @@ export class GumroadSales {
     const reversed = s.refunded === true || s.chargedback === true;
     const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as { net_usd: number; reversed: number } | undefined;
     if (!known) {
+      // Record when the sale happened (not when we noticed it), so "last sold" stays true after downtime or a backfill.
+      const soldAt = Date.parse(s.created_at);
+      const at = Number.isFinite(soldAt) && soldAt <= now ? soldAt : now;
       const net = Math.max(0, (Number(s.price) - Number(s.gumroad_fee || 0)) / 100);
       if (!Number.isFinite(net) || net > MAX_SALE_USD) {
         console.warn(`[gumroad] sale ${s.id} looks wrong ($${net}); not credited, check it by hand`);
-        this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, 0, 1)').run(s.id, now, s.product_id);
+        this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, 0, 1)').run(s.id, at, s.product_id);
         return false;
       }
-      this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)').run(s.id, now, s.product_id, net, reversed ? 1 : 0);
+      this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)').run(s.id, at, s.product_id, net, reversed ? 1 : 0);
       if (reversed || net <= 0) return false; // refunded before we ever saw it: nothing to credit
-      this.sink.income(net, `sale: "${title}"`, now);
+      this.sink.income(net, `sale: "${title}"`, now, s.product_id);
       return true;
     }
     if (reversed && !known.reversed) {

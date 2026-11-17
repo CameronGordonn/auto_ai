@@ -32,7 +32,15 @@ export interface ShopLine {
 
 export const REPRICE_COOLDOWN_MS = 24 * 3600_000;
 
-export type ProposalStatus = 'pending' | 'rejected' | 'awaiting_listing' | 'published' | 'failed';
+/** One schema for store sales, shared by the gateway's reports and the store's sales poller. */
+export function ensureStoreSales(db: DB): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS store_sales (
+    id TEXT PRIMARY KEY, at INTEGER NOT NULL, product_id TEXT NOT NULL, net_usd REAL NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS store_sales_product ON store_sales(product_id);`);
+}
+
+export type ProposalStatus = 'pending' | 'publishing' | 'rejected' | 'awaiting_listing' | 'published' | 'failed';
 
 export interface Proposal {
   id: number;
@@ -75,10 +83,9 @@ export class Gateway {
     if (!cols.includes('artifact_ids')) db.exec('ALTER TABLE proposals ADD COLUMN artifact_ids TEXT');
     if (!cols.includes('pwyw')) db.exec('ALTER TABLE proposals ADD COLUMN pwyw INTEGER NOT NULL DEFAULT 0');
     if (!cols.includes('repriced_at')) db.exec('ALTER TABLE proposals ADD COLUMN repriced_at INTEGER');
-    // Filled by the store's sales poller (same schema as GumroadSales); created here so reports work without it.
-    db.exec(`CREATE TABLE IF NOT EXISTS store_sales (
-      id TEXT PRIMARY KEY, at INTEGER NOT NULL, product_id TEXT NOT NULL, net_usd REAL NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
-    )`);
+    ensureStoreSales(db); // filled by the store's sales poller; created here so reports work without it
+    // A restart mid-upload leaves a claim behind; it may or may not have reached the store, so a human checks.
+    db.prepare("UPDATE proposals SET status = 'failed', note = 'interrupted while publishing: check the store before approving again' WHERE status = 'publishing'").run();
   }
 
   private row(r: Record<string, unknown>): Proposal {
@@ -187,7 +194,7 @@ export class Gateway {
     if (p.priceUsd === priceUsd && p.payWhatYouWant === payWhatYouWant) return { ok: false, result: 'that is already the price' };
     const publisher = this.publishers.shop;
     if (!publisher?.reprice || !p.externalId) return { ok: false, result: 'your shop cannot change prices automatically; ask your keeper' };
-    this.db.prepare('UPDATE proposals SET repriced_at = ? WHERE id = ?').run(now, listingId); // claims the cooldown immediately
+    this.db.prepare('UPDATE proposals SET repriced_at = ? WHERE id = ?').run(now, listingId); // claims the cooldown immediately (released if the store refuses)
     const label = `$${priceUsd.toFixed(2)}${payWhatYouWant ? ' or more' : ''}`;
     void publisher
       .reprice(p.externalId, priceUsd, payWhatYouWant)
@@ -197,6 +204,7 @@ export class Gateway {
       })
       .catch((e) => {
         console.warn('[gateway] reprice failed', String(e).slice(0, 200));
+        this.db.prepare('UPDATE proposals SET repriced_at = ? WHERE id = ? AND repriced_at = ?').run(p.repricedAt, listingId, now);
         this.notify(`The shop did not accept the new price for "${p.title}"; it stays at $${p.priceUsd.toFixed(2)}.`, 4);
       });
     return { ok: true, result: `asking the shop to change "${p.title}" to ${label}` };
@@ -233,6 +241,10 @@ export class Gateway {
     if (!p || p.status !== 'pending') throw new Error('not a pending proposal');
     const publisher = this.publishers[p.channel];
     if (!publisher) throw new Error(`no publisher configured for ${p.channel}`);
+    // Claim it first, so a second click while files upload cannot create a duplicate listing.
+    if (this.db.prepare("UPDATE proposals SET status = 'publishing' WHERE id = ? AND status = 'pending'").run(id).changes !== 1) {
+      throw new Error('not a pending proposal');
+    }
     const isWork = p.kind === 'work';
     try {
       const r = await publisher.publish({
@@ -273,8 +285,12 @@ export class Gateway {
 
   /** Title of the released work behind a store listing, or null if the listing is not the being's. */
   titleForListing(externalId: string): string | null {
-    const r = this.db.prepare("SELECT title FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as { title: string } | undefined;
-    return r?.title ?? null;
+    return this.listingFor(externalId)?.title ?? null;
+  }
+
+  listingFor(externalId: string): { title: string; kind: OfferKind } | null {
+    const r = this.db.prepare("SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as { title: string; kind: string } | undefined;
+    return r ? { title: r.title, kind: (r.kind || 'work') as OfferKind } : null;
   }
 
   /** After you create (or publish) the store listing by hand. Optionally record the store's product id so sales are matched. */

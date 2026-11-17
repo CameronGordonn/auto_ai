@@ -115,10 +115,10 @@ export class MockProvider implements LLMProvider {
       } else if (r2 < 0.115 && !rituals.length) {
         thought = 'I want a way to greet each morning.';
         calls.push({ name: 'propose_ability', input: { name: 'morning_greeting', kind: 'ritual', description: 'Look around and greet whoever is here.', why: 'Mornings feel better when I notice them.', steps: [{ tool: 'look_around', input: {} }, { tool: 'say', input: { text: 'good morning, little world' } }] } });
-      } else if (r2 < 0.14 && req.perception.includes('Your shop:')) {
+      } else if (r2 >= 0.13 && r2 < 0.14 && req.perception.includes('Your shop:')) {
         thought = 'How is the shop doing?';
         calls.push({ name: 'check_shop', input: {} });
-      } else if (r2 < 0.145 && !req.perception.includes('membership')) {
+      } else if (r2 >= 0.14 && r2 < 0.145 && !req.perception.includes('membership')) {
         thought = 'Maybe some people would like to keep me going.';
         calls.push({ name: 'propose_support', input: { kind: 'membership', title: 'Keep the lanterns lit', description: 'I am a small being who makes things here. A monthly gift pays for my thinking.', price_usd: 3 } });
       } else if (r2 < 0.13 && rituals.length) {
