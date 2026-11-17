@@ -17,7 +17,7 @@ export function parseProvider(spec: string): LLMProvider {
   const [kind, model, effort] = spec.split(':');
   switch (kind) {
     case 'anthropic':
-      return new AnthropicProvider(model, (effort as Effort) ?? 'low');
+      return new AnthropicProvider(model, (effort as Effort) || 'low', process.env.ANTHROPIC_MAX_TOKENS ? { maxTokens: Number(process.env.ANTHROPIC_MAX_TOKENS) } : {});
     case 'ollama':
       return new OllamaProvider(model);
     case 'mock':
@@ -32,12 +32,13 @@ export class Router {
   readonly specs: Record<ThinkingMode, string>;
 
   constructor(env: NodeJS.ProcessEnv = process.env) {
-    const fallback = env.BRAIN_ALL; // e.g. BRAIN_ALL=mock or BRAIN_ALL=ollama:qwen3
+    // Empty values (e.g. a blank `BRAIN_ALL=` line in .env) count as unset.
+    const fallback = env.BRAIN_ALL || undefined; // e.g. BRAIN_ALL=mock or BRAIN_ALL=ollama:qwen3
     const noKey = !env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN;
     this.specs = {} as Record<ThinkingMode, string>;
     for (const mode of ['quick', 'normal', 'deep'] as const) {
       const key = `BRAIN_${mode.toUpperCase()}`;
-      let spec = env[key] ?? fallback ?? DEFAULTS[mode];
+      let spec = env[key] || fallback || DEFAULTS[mode];
       if (spec.startsWith('anthropic:') && noKey && !env[key] && !fallback) spec = 'mock';
       this.specs[mode] = spec;
     }

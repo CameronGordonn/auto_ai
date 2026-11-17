@@ -20,6 +20,11 @@ export interface Usage {
   outputTokens: number; // includes thinking tokens
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /**
+   * Per-attempt usage when one request ran more than one model (server-side refusal fallback).
+   * When present, the top-level counts are the sums of these and each part is priced at its own model.
+   */
+  parts?: Array<{ model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>;
 }
 
 export interface DecideRequest {
@@ -35,6 +40,8 @@ export interface Decision {
   thought: string; // the being's inner monologue for this tick (shown publicly)
   calls: ToolCall[];
   usage: Usage;
+  /** Provider stop reason when known (e.g. end_turn, tool_use, max_tokens, refusal). */
+  stopReason?: string;
 }
 
 export interface LLMProvider {

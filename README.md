@@ -23,12 +23,41 @@ npm run dev                   # server on :8787, client on http://localhost:5173
 - Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (set `ADMIN_TOKEN`)
 - Body-system gallery (dev tool): http://localhost:5173/forms.html
 
-To give it a real mind, set `ANTHROPIC_API_KEY` (or `BRAIN_ALL=ollama:<model>`). For a first test, start with a tiny wallet: `WALLET_START_USD=1 LOG_COSTS=1`.
+To give it a real mind, set `ANTHROPIC_API_KEY` (or `BRAIN_ALL=ollama:<model>`). For the first paid run, follow **First live run** below.
 
 ```bash
 npm test          # vitest: world rules, body specs, memory, ledger caps, art renderer, gateway policy
 npm run typecheck
 ```
+
+## First live run
+
+Every moment costs real money, so the first run uses a $1 wallet and a fresh database.
+
+1. **Set a spend limit** for the key's workspace in the Anthropic Console as a backstop, then put the key in `.env`: `ANTHROPIC_API_KEY=sk-ant-...`. The key stays on the server and never reaches the being.
+2. **Check without spending anything:**
+   ```bash
+   npm run live:dry      # offline: what $1 buys under different thinking habits
+   WALLET_START_USD=1 DB_PATH=data/live-test.db npm run live:check
+   ```
+   `live:check` makes no API calls. It must end with "Ready for a live run". It warns if the database already has a being or a wallet: `WALLET_START_USD` only applies to a new database, which is why the test uses its own `DB_PATH`.
+3. **Start it:** `WALLET_START_USD=1 DB_PATH=data/live-test.db LOG_COSTS=1 npm run server:once`, and `npm run client` to watch the world. The first call is the birth, one deep (Opus) call of roughly $0.08.
+4. **Watch the money** in a second terminal: `DB_PATH=data/live-test.db npm run live:watch`. It shows balance, spend by model and by mode, tokens, cache hit rate, and projected burn per day.
+5. **After about an hour**, compare `live:watch`'s total with the Usage page in the Anthropic Console. The console lags a few minutes.
+
+**What good looks like:**
+- The two totals agree within a few percent.
+- The cache hit is above about 70% of prompt tokens once it settles. Each moment re-reads a ~9K-token prefix, which should come from cache.
+- Quick moments cost well under $0.001.
+- Most moments end in actions rather than `stop=max_tokens` in the log.
+- It hibernates cleanly when the balance drops below `HIBERNATE_BELOW_USD`, overshooting by at most one call.
+
+If its occasional deep or normal moments are expensive, that's expected: a model it rarely uses has a cold cache, so the first call pays a cache write. Reflections are deep calls, around $0.05 each, and can be the largest share of a small wallet.
+
+Live-run knobs:
+- `ANTHROPIC_MAX_RETRIES` (default 1): a retry after a timeout can pay twice.
+- `ANTHROPIC_TIMEOUT_S` (default 180).
+- `ANTHROPIC_MAX_TOKENS`: overrides the per-effort output budget of 3K / 6K / 12K.
 
 ## How it fits together
 
