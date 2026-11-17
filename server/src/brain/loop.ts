@@ -21,6 +21,10 @@ export interface BrainOptions {
   maxActionsPerMoment: number;
   reflectImportanceThreshold: number;
   recallK: number;
+  /** When nothing is happening, the gap between moments doubles up to this. Keep it under 5 min so the prompt cache stays warm. */
+  idleMaxIntervalMs: number;
+  /** Thinking mode used for reflection. Deep reflections were ~80% of spend in the dry run. */
+  reflectMode: ThinkingMode;
 }
 
 const DEFAULT_OPTS: BrainOptions = {
@@ -28,7 +32,12 @@ const DEFAULT_OPTS: BrainOptions = {
   maxActionsPerMoment: 5,
   reflectImportanceThreshold: 40,
   recallK: 8,
+  idleMaxIntervalMs: Number(process.env.IDLE_MAX_INTERVAL_S ?? 270) * 1000,
+  reflectMode: (['quick', 'normal', 'deep'] as const).find((m) => m === process.env.REFLECT_MODE) ?? 'normal',
 };
+
+/** Events that mean "something in the world needs attention" (not the being's own doings). */
+const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift']);
 
 const BIRTH_TOOL: ToolDef = {
   name: 'be_born',
@@ -72,6 +81,11 @@ const MAX_BELIEFS = 12;
 export class Brain {
   private busy = false;
   private nextThinkAt = 0;
+  private lastThoughtAt = 0;
+  /** Consecutive moments in which nothing came from outside. */
+  private quietStreak = 0;
+  /** Set when a visitor or the world does something, so an idle being notices promptly. */
+  private nudged = false;
   private lastResults: string[] = [];
   private state: BrainState;
   private opts: BrainOptions;
@@ -88,6 +102,9 @@ export class Brain {
     opts: Partial<BrainOptions> = {},
   ) {
     this.opts = { ...DEFAULT_OPTS, ...opts };
+    world.on((m) => {
+      if (m.kind === 'event' && m.event.actor !== 'agent' && WAKING_EVENTS.has(m.event.type)) this.nudged = true;
+    });
     this.state = kvGet<BrainState>(db, 'brain') ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
   }
 
@@ -113,6 +130,8 @@ export class Brain {
       return;
     }
     if (a.mode === 'sleeping') return;
+    // Something happened while it was idling: think as soon as the normal interval allows.
+    if (this.nudged && a.mode === 'awake') this.nextThinkAt = Math.min(this.nextThinkAt, this.lastThoughtAt + this.opts.thinkIntervalMs);
     if (a.mode === 'awake' && (a.travel || now < this.nextThinkAt)) return;
 
     const gate = this.ledger.canThink(now);
@@ -200,6 +219,10 @@ export class Brain {
   private async think(now: number): Promise<void> {
     const a = this.world.agent;
     const newEvents = recentEvents(this.db, 30, this.state.lastEventId).filter((e) => VISIBLE_EVENT_TYPES.has(e.type));
+    const outside = newEvents.some((e) => e.actor !== 'agent' && WAKING_EVENTS.has(e.type));
+    this.quietStreak = outside ? 0 : this.quietStreak + 1;
+    this.nudged = false;
+    this.lastThoughtAt = now;
     const lastId = recentEvents(this.db, 1).at(-1)?.id ?? this.state.lastEventId;
 
     // Visitor contact becomes memory.
@@ -226,6 +249,7 @@ export class Brain {
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
           abilities: this.abilities,
+          quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
         tools: WORLD_TOOLS,
         mode,
@@ -246,7 +270,9 @@ export class Brain {
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
     }
-    this.nextThinkAt = now + this.opts.thinkIntervalMs;
+    // Idle backoff: 1×, 2×, 4×… the base interval while nothing comes from outside, capped.
+    const gap = Math.min(this.opts.idleMaxIntervalMs, this.opts.thinkIntervalMs * 2 ** Math.max(0, this.quietStreak - 1));
+    this.nextThinkAt = now + Math.max(this.opts.thinkIntervalMs, gap);
     this.saveState();
 
     // Reflect when enough has happened, or when settling down to sleep after an eventful stretch.
@@ -269,7 +295,7 @@ export class Brain {
           (this.state.beliefs.length ? `\n\nWhat you believed until now:\n${this.state.beliefs.map((b) => `- ${b}`).join('\n')}` : '') +
           '\n\nWhat have you learned? Call reflect.',
         tools: [REFLECT_TOOL],
-        mode: 'deep',
+        mode: this.opts.reflectMode,
       },
       now,
     );

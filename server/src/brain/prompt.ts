@@ -89,6 +89,8 @@ export interface PerceptionInput {
   beliefs: string[];
   work: Artifact[];
   abilities?: AbilityBook;
+  /** Minutes since anything came from outside (0 = something did). */
+  quietMinutes?: number;
 }
 
 export function perception(p: PerceptionInput): string {
@@ -156,6 +158,11 @@ export function perception(p: PerceptionInput): string {
         p.memories.map((m) => `- (${relTime(now - m.at)}) ${m.text}`).join('\n'),
     );
   }
+  const hour = World.dayPhase(now) * 24;
+  const night = hour >= 22 || hour < 6;
+  const alone = world.present.size === 0;
+  if (night && alone) lines.push('It is night and nobody is visiting. Sleep costs almost nothing; staying awake costs money.');
+  else if ((p.quietMinutes ?? 0) >= 10) lines.push(`Nothing has come from outside for about ${p.quietMinutes} minutes. While nothing happens you think less often, which saves money.`);
   lines.push('What do you do now?');
   return lines.join('\n\n');
 }

@@ -170,7 +170,8 @@ export async function runDryRun(opts: DryRunOptions): Promise<DryRunResult> {
       break;
     }
     // Advance simulated time in sim ticks so travel and needs behave as on the server.
-    const step = world.agent.mode === 'sleeping' ? 10 * 60_000 : intervalMs;
+    // Awake: step the brain every 15s (the server checks every 250ms) so idle gaps land where they would live.
+    const step = world.agent.mode === 'sleeping' ? 10 * 60_000 : 15_000;
     for (let t = 0; t < step; t += 15_000) {
       now += 15_000;
       world.tick(15_000, now);

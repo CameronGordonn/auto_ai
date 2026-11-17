@@ -107,3 +107,70 @@ describe('brain', () => {
     expect(world.agent.mode).toBe('awake');
   });
 });
+
+describe('thinking less when nothing happens', () => {
+  /** Always looks around: never travels or sleeps, so only the brain's own pacing decides when it thinks. */
+  class Idle implements Decider {
+    at: number[] = [];
+    modes: string[] = [];
+    now = 0;
+    async decide(req: DecideRequest): Promise<Decision> {
+      this.at.push(this.now);
+      this.modes.push(req.mode);
+      const born = req.tools.some((t) => t.name === 'be_born');
+      const calls = born ? (await new MockProvider(3).decide(req)).calls : [{ name: 'look_around', input: {} }];
+      return { thought: 'hm', calls, usage: { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+    }
+  }
+
+  it('backs off 1×, 2×, 4×… up to the cap, and snaps back when a visitor speaks', async () => {
+    const d = new Idle();
+    const db = openDb(':memory:');
+    const t0 = new Date(2027, 0, 10, 12, 0, 0).getTime();
+    const world = new World(db, t0);
+    const memory = new Memory(db);
+    const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: 5, hibernateBelowUsd: 0.1, localUsdPerMTok: 0 }, t0);
+    const studio = new Studio(db);
+    const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'T');
+    const brain = new Brain(db, world, memory, ledger, d, studio, gateway, new AbilityBook(db, () => {}), {
+      thinkIntervalMs: 60_000,
+      idleMaxIntervalMs: 270_000,
+      reflectImportanceThreshold: 1e9, // keep reflections out of this test
+    });
+    let now = t0;
+    const run = async (untilMs: number) => {
+      for (; now < untilMs; now += 1000) {
+        world.tick(1000, now);
+        d.now = now;
+        await brain.step(now);
+      }
+    };
+    await run(t0 + 20 * 60_000);
+    world.agent.needs.energy = 1;
+    const gaps = d.at.slice(1).map((t, i) => Math.round((t - d.at[i]) / 1000));
+    // birth, first moment, then 60, 120, 240, 270, 270…
+    expect(gaps.slice(1, 6)).toEqual([60, 120, 240, 270, 270]);
+    const before = d.at.length;
+    world.emit({ type: 'chat', actor: 'visitor', text: 'hello?', data: { visitor: 'Mara' } });
+    const spokeAt = now;
+    await run(now + 61_000);
+    // It answers right away, and then keeps the normal one-minute pace while things are lively.
+    expect(d.at[before] - spokeAt).toBeLessThanOrEqual(1000);
+    expect(d.at.length).toBe(before + 2);
+    expect(d.at[before + 1] - d.at[before]).toBe(60_000);
+  });
+
+  it('reflects in normal mode by default, while birth stays deep', async () => {
+    const d = new Idle();
+    const { world, memory, brain, t0 } = setup(d);
+    let now = t0;
+    await brain.step(now); // birth
+    for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
+    now += 6000; // the first moment comes a few seconds after birth
+    world.tick(6000, now);
+    await brain.step(now); // a moment, then a reflection
+    expect(d.modes[0]).toBe('deep');
+    expect(d.modes.at(-1)).toBe('normal');
+    expect(d.modes.length).toBe(3);
+  });
+});
