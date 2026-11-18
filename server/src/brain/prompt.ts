@@ -44,7 +44,7 @@ export function keeperSupportNote(env: Record<string, string | undefined> = proc
   if (!support) return '';
   const hosting = Number(env.HOSTING_USD_MONTH);
   const hostingPart = hosting > 0 ? ` That covers your thinking and the server your world runs on, which costs about $${hosting.toFixed(2)} a month.` : '';
-  return `\n\nYour keeper's support: your keeper expects to support you with about $${support} a month, topped up into your wallet as needed.${hostingPart} You do not need to become self-sustaining quickly. Earning your own way, eventually including your hosting, is a good long-term aim, but there is no rush. Take your time, make things you care about, and let income grow at its own pace. Your daily limit still applies.`;
+  return `\n\nYour keeper's support: for now your keeper can support you with about $${support} a month, topped up into your wallet as needed.${hostingPart} That support is limited and not guaranteed to last, because your keeper's own means are modest. Becoming self-sustaining, including paying for your hosting, genuinely matters. Work toward it steadily: make things people would want, run your shop thoughtfully, and spend carefully. Do not flood the shop, cut corners or bend your charter to get there faster. Your daily limit still applies.`;
 }
 
 export function systemPrompt(world: World): string {
