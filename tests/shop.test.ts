@@ -229,3 +229,28 @@ describe('tool limits', () => {
     expect(WORLD_TOOLS.filter((t) => t.strict ?? true).length).toBeLessThanOrEqual(MAX_STRICT_TOOLS);
   });
 });
+
+describe('gumroad product images', () => {
+  it('hosts a preview publicly and sets it as cover and thumbnail', async () => {
+    const { studio, art } = setup();
+    const a = art('Sun Bloom');
+    const calls: string[] = [];
+    const client = new GumroadClient('tok', (async (url: string, init: RequestInit = {}) => {
+      calls.push(`${init.method} ${url.replace('https://api.gumroad.com/v2', '')} ${String(init.body ?? '').replace(/access_token=tok&?/, '')}`);
+      return Response.json({ success: true });
+    }) as unknown as typeof fetch);
+    const hosted: Array<[string, number]> = [];
+    const pub = new GumroadPublisher(client, { previewHost: async (name, png) => (hosted.push([name, png.length]), `https://raw.example/${name}`) });
+    expect(await pub.setImages('prod-1', [studio.get(a.id)!])).toBe(1);
+    expect(hosted[0][0]).toBe(`${String(a.id).padStart(4, '0')}-sun-bloom.png`);
+    expect(hosted[0][1]).toBeGreaterThan(1000);
+    const u = encodeURIComponent(`https://raw.example/${hosted[0][0]}`);
+    expect(calls).toEqual([`POST /products/prod-1/covers url=${u}`, `POST /products/prod-1/thumbnail url=${u}`]);
+  });
+
+  it('skips images quietly when there is nowhere public to put them', async () => {
+    const { studio, art } = setup();
+    const pub = new GumroadPublisher(new GumroadClient('tok', (async () => Response.json({ success: true })) as unknown as typeof fetch));
+    expect(await pub.setImages('prod-1', [studio.get(art('x y z').id)!])).toBe(0);
+  });
+});

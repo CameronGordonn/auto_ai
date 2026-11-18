@@ -5,12 +5,16 @@
 // Income: instead of exposing a public webhook (Gumroad's "ping" is not signed), the server polls
 // the sales API with the same token. Only sales of products this gateway created are credited.
 import type { DB } from '../db.js';
-import { exportFiles } from '../studio/export.js';
+import type { Artifact } from '../studio/artifacts.js';
+import { exportFiles, slug, svgToPng } from '../studio/export.js';
 import type { Publisher, PublishInput } from './github.js';
 import { disclosureOf } from './policy.js';
 import { ensureStoreSales } from './queue.js';
 
 const API = 'https://api.gumroad.com/v2';
+
+/** Stores an image somewhere public and returns its URL. */
+export type PreviewHost = (name: string, png: Buffer) => Promise<string>;
 
 type Json = Record<string, unknown>;
 
@@ -71,12 +75,37 @@ const toHtml = (text: string) => text.split(/\n{2,}/).map((p) => `<p>${esc(p).re
 export class GumroadPublisher implements Publisher {
   constructor(
     private client: GumroadClient,
-    private opts: { coverBaseUrl?: string } = {},
+    private opts: { coverBaseUrl?: string; previewHost?: PreviewHost } = {},
   ) {}
 
-  static fromEnv(env = process.env): GumroadPublisher | null {
+  static fromEnv(env = process.env, previewHost?: PreviewHost): GumroadPublisher | null {
     if (!env.GUMROAD_TOKEN) return null;
-    return new GumroadPublisher(new GumroadClient(env.GUMROAD_TOKEN), { coverBaseUrl: env.PUBLIC_BASE_URL });
+    return new GumroadPublisher(new GumroadClient(env.GUMROAD_TOKEN), { coverBaseUrl: env.PUBLIC_BASE_URL, previewHost });
+  }
+
+  /**
+   * Show the art on the product page: a cover per artwork (up to 3) and a square thumbnail. Gumroad only
+   * fetches images from a public URL, so the preview comes from the world's public address if it has one,
+   * otherwise from the preview host (the public GitHub repo). Failures are logged, never fatal.
+   */
+  async setImages(productId: string, works: Artifact[]): Promise<number> {
+    const art = works.filter((w) => w.kind === 'art').slice(0, 3);
+    let added = 0;
+    for (const [i, w] of art.entries()) {
+      try {
+        let url: string | null = null;
+        if (this.opts.coverBaseUrl) url = `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${w.id}/art.png`;
+        else if (this.opts.previewHost) url = await this.opts.previewHost(`${String(w.id).padStart(4, '0')}-${slug(w.title)}.png`, svgToPng(w.content, 1200));
+        if (!url) return added;
+        const pid = encodeURIComponent(productId);
+        await this.client.call('POST', `/products/${pid}/covers`, [['url', url]]);
+        if (i === 0) await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', url]]);
+        added++;
+      } catch (e) {
+        console.warn('[gumroad] product image failed', String(e).slice(0, 300));
+      }
+    }
+    return added;
   }
 
   async publish({ kind = 'work', artifact, artifacts = [], title, description, priceUsd, payWhatYouWant }: PublishInput) {
@@ -125,13 +154,7 @@ export class GumroadPublisher implements Publisher {
     const created = await this.client.call('POST', '/products', params);
     const product = created.product as Json;
     const id = String(product.id);
-    // Covers must be fetched from a public URL, so this only works once the world is online.
-    const coverArt = works.find((w) => w.kind === 'art');
-    if (coverArt && this.opts.coverBaseUrl) {
-      await this.client
-        .call('POST', `/products/${encodeURIComponent(id)}/covers`, [['url', `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${coverArt.id}/art.png`]])
-        .catch((e) => console.warn('[gumroad] cover failed', String(e)));
-    }
+    await this.setImages(id, works);
     const live = product.published === true;
     return {
       url: live ? String(product.short_url) : null,

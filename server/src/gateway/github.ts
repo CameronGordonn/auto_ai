@@ -42,18 +42,47 @@ export class GitHubPublisher implements Publisher {
     return new GitHubPublisher(env.GITHUB_TOKEN, env.GITHUB_REPO, env.GITHUB_BRANCH ?? 'main');
   }
 
+  private headers() {
+    return {
+      authorization: `Bearer ${this.token}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      'content-type': 'application/json',
+    };
+  }
+
   private async put(path: string, content: string | Buffer, message: string): Promise<void> {
-    const res = await this.fetchImpl(`https://api.github.com/repos/${this.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, {
-      method: 'PUT',
-      headers: {
-        authorization: `Bearer ${this.token}`,
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ message, content: Buffer.from(content).toString('base64'), branch: this.branch }),
-    });
+    const url = `https://api.github.com/repos/${this.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+    const send = (sha?: string) =>
+      this.fetchImpl(url, {
+        method: 'PUT',
+        headers: this.headers(),
+        body: JSON.stringify({ message, content: Buffer.from(content).toString('base64'), branch: this.branch, ...(sha ? { sha } : {}) }),
+      });
+    let res = await send();
+    if (res.status === 422) {
+      // The file exists already: replacing it needs its current sha.
+      const cur = await this.fetchImpl(`${url}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
+      const sha = cur.ok ? ((await cur.json()) as { sha?: string }).sha : undefined;
+      if (sha) res = await send(sha);
+    }
     if (!res.ok) throw new Error(`github ${res.status} on ${path}: ${(await res.text()).slice(0, 300)}`);
+  }
+
+  /**
+   * Put a preview image in the public repo and return its public address, for stores that only fetch
+   * images by URL (Gumroad covers). Waits until the address actually serves the file.
+   */
+  async hostPreview(name: string, png: Buffer): Promise<string> {
+    const path = `previews/${name}`;
+    await this.put(path, png, `Preview: ${name}`);
+    const url = `https://raw.githubusercontent.com/${this.repo}/${this.branch}/${path}`;
+    for (let i = 0; i < 15; i++) {
+      const r = await this.fetchImpl(url, { method: 'HEAD' }).catch(() => null);
+      if (r?.ok) break;
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    return url;
   }
 
   async publish({ kind = 'work', artifact, title, description }: PublishInput) {

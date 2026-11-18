@@ -35,7 +35,7 @@ const memory = new Memory(db);
 const ledger = new Ledger(db, configFromEnv());
 const studio = new Studio(db);
 const github = GitHubPublisher.fromEnv();
-const gumroad = GumroadPublisher.fromEnv();
+const gumroad = GumroadPublisher.fromEnv(process.env, github ? (name, png) => github.hostPreview(name, png) : undefined);
 const tell = (text: string, importance: number) => {
   world.emit({ type: 'system', actor: 'world', text });
   memory.add('event', text, importance);
@@ -183,6 +183,15 @@ const server = createServer(async (req, res) => {
         world.emit({ type: 'system', actor: 'world', text: `${world.agent.identity.name || 'The being'} received $${amount.toFixed(2)} (${note}).` });
         memory.add('event', `I received $${amount.toFixed(2)}: ${note}`, 7);
         return json(res, 200, { balance: ledger.balance() });
+      }
+      const img = path.match(/^\/api\/admin\/proposals\/(\d+)\/images$/);
+      if (req.method === 'POST' && img) {
+        // Add the art's preview as cover + thumbnail to an existing Gumroad listing (e.g. one made before this existed).
+        const p = gateway.get(Number(img[1]));
+        if (!p || p.channel !== 'shop' || !p.externalId) throw new ClientError('not a shop listing with a store id', 400);
+        if (!gumroad) throw new ClientError('Gumroad is not configured', 400);
+        const works = p.artifactIds.map((i) => studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
+        return json(res, 200, { added: await gumroad.setImages(p.externalId, works) });
       }
       const m = path.match(/^\/api\/admin\/proposals\/(\d+)\/(approve|reject|listed)$/);
       if (req.method === 'POST' && m) {
