@@ -237,6 +237,17 @@ async function renderWallet(all: Proposal[]) {
   $('tipjar').hidden = !!open;
 }
 
+$('tell').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api<{ woke: boolean }>('/api/admin/tell', { text: ($('tell-text') as HTMLInputElement).value, wake: ($('tell-wake') as HTMLInputElement).checked });
+    alert(r.woke ? 'Sent. It is waking up to hear it.' : 'Sent.');
+    ($('tell-text') as HTMLInputElement).value = '';
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
+
 $('tipjar').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!confirm('Create the tip jar on Gumroad now?')) return;

@@ -16,6 +16,7 @@ import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from './net/http.js';
 import { clientIp, RateLimiter } from './net/limits.js';
+import { cleanInput } from './safety/text.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
 import { thankYouCardPng } from './studio/thankyou.js';
@@ -228,6 +229,17 @@ const server = createServer(async (req, res) => {
         world.emit({ type: 'system', actor: 'world', text: kind === 'support' ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).` : `${who} received $${amount.toFixed(2)} (${note}).` });
         memory.add('event', kind === 'support' ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}` : `I received $${amount.toFixed(2)}: ${note}`, 7);
         return json(res, 200, { balance: ledger.balance() });
+      }
+      // The keeper speaks to the being (and can wake it). Like anything it hears, it decides what to do with it.
+      if (req.method === 'POST' && path === '/api/admin/tell') {
+        const body = await readBody(req);
+        const text = cleanInput(body.text, 600);
+        if (text.length < 2) return json(res, 400, { error: 'say something' });
+        const a = world.agent;
+        const woke = body.wake === true && a.mode === 'sleeping';
+        if (woke) a.sleepUntil = 0; // wakes on the next tick
+        tell(`Your keeper says: "${text}"`, 7);
+        return json(res, 200, { delivered: true, woke, mode: a.mode });
       }
       if (req.method === 'GET' && path === '/api/admin/wallet') return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
       // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
