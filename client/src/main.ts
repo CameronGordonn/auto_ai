@@ -344,6 +344,21 @@ const priceText = (l: Listing) =>
   l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} / month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0}+` : `$${l.priceUsd ?? '?'}`;
 
 /** What's for sale, for the Support popover and the Studio's Buy links. */
+/** Its own social accounts, so people can follow it outside the island. */
+async function loadFollowLinks() {
+  let accounts: Array<{ platform: string; handle: string; url: string }> = [];
+  try {
+    accounts = (await (await fetch('/api/social')).json()).accounts ?? [];
+  } catch {
+    /* keep hidden */
+  }
+  const links = accounts.filter((a) => safeUrl(a.url));
+  $('follow-links').hidden = !links.length;
+  $('follow-links').innerHTML = links.length
+    ? `Follow it: ${links.map((a) => `<a href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(' · ')}`
+    : '';
+}
+
 async function loadListings() {
   try {
     const all: Listing[] = await (await fetch('/api/releases')).json();
@@ -351,15 +366,25 @@ async function loadListings() {
   } catch {
     return;
   }
-  const support = listings.filter((l) => l.kind === 'membership' || l.kind === 'tip_jar');
+  const tip = listings.find((l) => l.kind === 'tip_jar');
+  const support = listings.filter((l) => l.kind === 'membership');
   const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
   const row = (l: Listing) =>
-    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">${l.kind === 'membership' ? '♥ ' : l.kind === 'tip_jar' ? '☕ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">${l.kind === 'membership' ? '♥ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+  const donate = $('donate') as HTMLAnchorElement;
+  donate.hidden = !tip;
+  if (tip) {
+    donate.href = safeUrl(tip.url)!;
+    donate.textContent = `☕ Donate${(tip.priceUsd ?? 0) > 1 ? ` · from $${tip.priceUsd}` : ''}`;
+  }
   $('support-list').innerHTML = [...support, ...things.slice(-8).reverse()].map(row).join('');
   const first = safeUrl(listings[0]?.url ?? null);
-  $('support').hidden = !first;
-  $('welcome-support').hidden = !first;
+  $('shop-link').hidden = !first;
   if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
+  await loadFollowLinks();
+  const any = !!first || !$('follow-links').hidden;
+  $('support').hidden = !any;
+  $('welcome-support').hidden = !any;
   if (activeTab === 'studio') refreshStudio();
 }
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));

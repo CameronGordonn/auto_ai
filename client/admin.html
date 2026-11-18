@@ -22,13 +22,16 @@
       button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
       section { margin-top: 26px; }
       #login { display: flex; gap: 6px; max-width: 420px; }
+      .warn { color: #b3261e; font-weight: 600; }
+      .post { border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 13px; display: flex; gap: 10px; align-items: flex-start; }
+      .post > div { flex: 1; white-space: pre-wrap; }
       @media (max-width: 600px) { .card { grid-template-columns: 1fr; } }
     </style>
   </head>
   <body>
     <main>
       <h1>Keeper's desk</h1>
-      <p class="sub">Every release from the world waits here for your approval. The being can't contact anyone or move money.</p>
+      <p class="sub">Shop releases wait here for your approval. Social posts go out on their own within fixed rules; you can pause them or take any down. The being can't move money or see any password.</p>
       <form id="login"><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
         <section><h2>Waiting for review</h2><div id="pending"></div></section>
@@ -39,9 +42,32 @@
           <div id="abilities"></div>
         </section>
         <section>
-          <h2>Record income</h2>
-          <div class="row" style="margin-bottom:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button><span id="poll-result" class="meta"></span></div>
-          <form id="credit" class="row"><input id="amount" type="number" min="0.01" max="500" step="0.01" placeholder="Amount (USD)" /><input id="note" placeholder="e.g. sale of #12, or a tip" /><button class="go">Credit wallet</button></form>
+          <h2>Wallet</h2>
+          <p id="wallet-line" class="meta"></p>
+          <form id="credit" class="row">
+            <select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select>
+            <input id="amount" type="number" min="0.01" max="500" step="0.01" placeholder="Amount (USD)" />
+            <input id="note" placeholder="Note (optional)" />
+            <button class="go">Add to wallet</button>
+          </form>
+          <p class="meta">Top-ups count toward its balance but not toward what it has earned. Tip: match the remaining credit in the Anthropic console.</p>
+          <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button><span id="poll-result" class="meta"></span></div>
+        </section>
+        <section>
+          <h2>Tip jar</h2>
+          <p id="tipjar-state" class="meta"></p>
+          <form id="tipjar" class="row" hidden>
+            <input id="tj-title" maxlength="80" value="Keep Murmel thinking" placeholder="Title" />
+            <input id="tj-desc" maxlength="1000" style="flex:1;min-width:260px" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." placeholder="Description" />
+            <input id="tj-min" type="number" min="1" max="10" step="1" value="1" style="width:70px" title="Minimum tip (USD)" />
+            <button class="go">Open tip jar</button>
+          </form>
+        </section>
+        <section>
+          <h2>Social</h2>
+          <div id="social-accounts" class="meta"></div>
+          <div class="row" style="margin:8px 0"><button id="social-pause" type="button"></button></div>
+          <div id="social-posts"></div>
         </section>
         <section><h2>History</h2><div id="history" class="meta"></div></section>
       </div>

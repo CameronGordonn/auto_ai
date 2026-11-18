@@ -60,7 +60,8 @@ export function costOf(u: Usage, localUsdPerMTok = 0): number {
   return anthropicCost(u.model, u);
 }
 
-export type LedgerKind = 'start' | 'compute' | 'income' | 'refund' | 'adjust';
+/** income = money the being earned (sales, gifts from strangers); support = its keeper's top-ups. */
+export type LedgerKind = 'start' | 'compute' | 'income' | 'refund' | 'adjust' | 'support';
 
 export interface LedgerEntry {
   id: number;
@@ -119,6 +120,17 @@ export class Ledger {
   credit(amount: number, detail: string, now = Date.now()): void {
     if (!(amount > 0)) throw new Error('credit must be positive');
     this.record('income', amount, detail, now);
+  }
+
+  /** The keeper topping up the wallet. Counts toward the balance, not toward what the being earned. */
+  support(amount: number, detail: string, now = Date.now()): void {
+    if (!(amount > 0)) throw new Error('support must be positive');
+    this.record('support', amount, detail, now);
+  }
+
+  /** When the keeper last topped up, if ever. */
+  lastSupport(): { at: number; amount: number } | null {
+    return (this.db.prepare("SELECT at, amount FROM ledger WHERE kind = 'support' ORDER BY at DESC LIMIT 1").get() as { at: number; amount: number } | undefined) ?? null;
   }
 
   /** A refund or chargeback of earlier income. */

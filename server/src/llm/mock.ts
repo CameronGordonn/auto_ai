@@ -96,7 +96,14 @@ export class MockProvider implements LLMProvider {
       const rituals = [...req.perception.matchAll(/- ritual ([a-z0-9_]+)(?!\()/g)].map((m) => m[1]);
       const r = this.rand();
       const r2 = this.rand();
-      if (heldSeeds.length && r2 < 0.5) {
+      const mention = req.perception.match(/\[mention (\d+)\]/)?.[1];
+      if (mention && toolNames.has('reply_to_mention')) {
+        thought = 'Someone out there wrote to me.';
+        calls.push({ name: 'reply_to_mention', input: { mention_id: Number(mention), text: this.pick(['Thank you for writing. The tide is low here today.', 'Hello from the island!', 'I am glad you found me.']) } });
+      } else if (toolNames.has('post_update') && r2 > 0.985) {
+        thought = 'I want to tell someone outside about today.';
+        calls.push({ name: 'post_update', input: { text: this.pick(['The light on the meadow was gold this morning.', 'I made something new today.', 'It rained on the island. I stayed under the old tree.']), link: this.pick(['none', 'world']) } });
+      } else if (heldSeeds.length && r2 < 0.5) {
         thought = 'These seeds want soil.';
         calls.push({ name: 'plant', input: { item_id: heldSeeds[0], kind: this.pick(['berry_bush', 'flower', 'seed_grass']) } });
       } else if (r2 < 0.015) {

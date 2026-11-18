@@ -10,6 +10,7 @@ import { GitHubPublisher, ManualShopPublisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv } from './gateway/policy.js';
 import { Gateway } from './gateway/queue.js';
+import { BlueskyClient, MastodonClient, PLATFORM_LABEL, pngSize, SocialGateway } from './gateway/social/index.js';
 import { Router } from './llm/router.js';
 import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
@@ -52,6 +53,37 @@ const abilities = new AbilityBook(db, tell);
 const router = new Router();
 const brain = new Brain(db, world, memory, ledger, router, studio, gateway, abilities);
 
+// Its own social accounts (created by the keeper; credentials stay in the clients). Posts pass the rules
+// in gateway/social/policy.ts and go out automatically; the keeper can pause or take posts down.
+const publicBase = (process.env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const socialClients = [BlueskyClient.fromEnv(), MastodonClient.fromEnv()].filter((c) => c !== null);
+const social = new SocialGateway(db, socialClients, {
+  studio,
+  notify: tell,
+  blocklist: gateway.cfg.blocklist,
+  linkFor: (target, artifactId) =>
+    target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
+  image: (a) => {
+    let png = svgToPng(a.content, 1200);
+    if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
+    return { png, ...pngSize(png), alt: `${a.title}. ${a.statement}`.slice(0, 900) + ' (An AI-made artwork.)' };
+  },
+});
+brain.social = social;
+const pollSocial = async () => {
+  const { delivered, skipped } = await social.poll();
+  for (const m of [...delivered].reverse()) {
+    const where = PLATFORM_LABEL[m.platform];
+    const verb = m.kind === 'reply' ? 'replied' : m.kind === 'quote' ? 'quoted it' : 'mentioned it';
+    world.emit({ type: 'social', actor: 'visitor', text: `@${m.author} on ${where} ${verb}: ${m.text}`, data: { mentionId: m.id, platform: where, author: m.author, said: m.text, kind: m.kind } });
+  }
+  if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
+};
+if (socialClients.length) {
+  setTimeout(() => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))), 20_000);
+  setInterval(() => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))), Number(process.env.SOCIAL_POLL_MINUTES ?? 10) * 60_000);
+}
+
 // Store income: poll Gumroad's sales API (no public webhook needed). Only the being's own listings count.
 const sales = process.env.GUMROAD_TOKEN
   ? new GumroadSales(db, new GumroadClient(process.env.GUMROAD_TOKEN), {
@@ -84,6 +116,7 @@ if (sales) {
 
 console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.normal} deep=${router.specs.deep}`);
 console.log(`[server] wallet: $${ledger.balance().toFixed(2)} (daily cap $${ledger.cfg.dailyCapUsd})`);
+console.log(`[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`);
 console.log(`[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${process.env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`);
 
 const json = (res: ServerResponse, status: number, body: unknown) => sendJson(res, status, body);
@@ -121,6 +154,7 @@ const server = createServer(async (req, res) => {
       if (path === '/api/releases') return json(res, 200, gateway.list('published').map(({ externalId: _e, ...p }) => p));
       if (path === '/api/charter') return json(res, 200, { charter: CHARTER });
       if (path === '/api/abilities') return json(res, 200, abilities.list(100));
+      if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts() });
       if (path === '/api/visitors') return json(res, 200, { present: world.present.size, known: world.visitors.size });
       let m = path.match(/^\/api\/artifacts\/(\d+)\/art\.svg$/);
       if (m) {
@@ -173,16 +207,42 @@ const server = createServer(async (req, res) => {
         const body = await readBody(req);
         return json(res, 200, abilities.decide(Number(am[1]), am[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)));
       }
-      // Phase-1 income: a manual top-up (e.g. after a sale or tip). Store webhooks come later.
+      // Money into the wallet: the keeper's monthly support (default), or income the store could not report.
       if (req.method === 'POST' && path === '/api/admin/credit') {
         const body = await readBody(req);
         const amount = Number(body.amount);
         if (!(amount > 0 && amount <= 500)) return json(res, 400, { error: 'amount must be between 0 and 500' });
-        const note = String(body.note ?? 'manual top-up').slice(0, 200);
-        ledger.credit(amount, note);
-        world.emit({ type: 'system', actor: 'world', text: `${world.agent.identity.name || 'The being'} received $${amount.toFixed(2)} (${note}).` });
-        memory.add('event', `I received $${amount.toFixed(2)}: ${note}`, 7);
+        const kind = body.kind === 'income' ? 'income' : 'support';
+        const note = String(body.note ?? '').trim().slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
+        if (kind === 'support') ledger.support(amount, note);
+        else ledger.credit(amount, note);
+        const who = world.agent.identity.name || 'The being';
+        world.emit({ type: 'system', actor: 'world', text: kind === 'support' ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).` : `${who} received $${amount.toFixed(2)} (${note}).` });
+        memory.add('event', kind === 'support' ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}` : `I received $${amount.toFixed(2)}: ${note}`, 7);
         return json(res, 200, { balance: ledger.balance() });
+      }
+      if (req.method === 'GET' && path === '/api/admin/wallet') return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
+      // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
+      if (req.method === 'POST' && path === '/api/admin/support') {
+        const body = await readBody(req);
+        const r = gateway.proposeSupport(
+          { kind: String(body.kind ?? 'tip_jar'), title: String(body.title ?? ''), description: String(body.description ?? ''), priceUsd: Number(body.price_usd ?? 1) },
+          Date.now(),
+          { byKeeper: true },
+        );
+        if (!r.ok || r.id === undefined) return json(res, 400, { error: r.result });
+        return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
+      }
+      if (req.method === 'GET' && path === '/api/admin/social') return json(res, 200, { ...social.status(), posts: social.recent(60) });
+      if (req.method === 'POST' && path === '/api/admin/social/pause') {
+        const body = await readBody(req);
+        social.setPaused(body.paused === true);
+        return json(res, 200, social.status());
+      }
+      const sp = path.match(/^\/api\/admin\/social\/posts\/(\d+)\/delete$/);
+      if (req.method === 'POST' && sp) {
+        const body = await readBody(req);
+        return json(res, 200, await social.remove(Number(sp[1]), String(body.note ?? '').slice(0, 300)));
       }
       const img = path.match(/^\/api\/admin\/proposals\/(\d+)\/images$/);
       if (req.method === 'POST' && img) {

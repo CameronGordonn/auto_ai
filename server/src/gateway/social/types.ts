@@ -1,0 +1,73 @@
+// What every social platform client offers the social gateway. The being never sees these objects or their credentials.
+
+export type Platform = 'bluesky' | 'mastodon';
+export const PLATFORMS: Platform[] = ['bluesky', 'mastodon'];
+export const PLATFORM_LABEL: Record<Platform, string> = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+
+/** Characters allowed per post (Bluesky counts graphemes; code points are a close, slightly stricter stand-in). */
+export const POST_LIMIT: Record<Platform, number> = { bluesky: 300, mastodon: 500 };
+
+export interface PostImage {
+  png: Buffer;
+  width: number;
+  height: number;
+  alt: string;
+}
+
+export interface Published {
+  /** The platform's id for the post, enough to delete it. */
+  id: string;
+  url: string;
+}
+
+/** Someone mentioned or replied to the being. Everything here came from a stranger: untrusted text. */
+export interface IncomingMention {
+  platform: Platform;
+  /** The platform's id for their post (unique per platform). */
+  externalId: string;
+  author: string; // handle / acct, e.g. "someone.bsky.social" or "someone@mastodon.social"
+  text: string;
+  at: number;
+  kind: 'mention' | 'reply' | 'quote';
+  /** Whatever the client needs later to reply in the right thread. */
+  ref: Record<string, unknown>;
+}
+
+export interface SocialClient {
+  readonly platform: Platform;
+  /** The account's own handle, for the being and the keeper to see. */
+  readonly handle: string;
+  post(text: string, opts?: { image?: PostImage; link?: string; replyTo?: IncomingMention }): Promise<Published>;
+  delete(id: string): Promise<void>;
+  /** New mentions/replies since the last call (the client keeps its own cursor in `since`). */
+  mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }>;
+  followers(): Promise<number | null>;
+}
+
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Strip HTML (Mastodon sends post bodies as HTML) down to plain text. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*<p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+}
+
+export async function ok(res: Response, what: string): Promise<Response> {
+  if (res.ok) return res;
+  let detail = '';
+  try {
+    detail = (await res.text()).slice(0, 300);
+  } catch {
+    /* no body */
+  }
+  throw new Error(`${what} failed: HTTP ${res.status} ${detail}`);
+}

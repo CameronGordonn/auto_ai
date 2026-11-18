@@ -124,8 +124,9 @@ describe('keeper support note', async () => {
   });
   it('states the support, that it is limited, and that earning matters', () => {
     const n = keeperSupportNote({ KEEPER_SUPPORT_USD_MONTH: '20-25', HOSTING_USD_MONTH: '2.15' });
-    expect(n).toContain('about $20-25 a month');
-    expect(n).toContain('$2.15 a month');
+    expect(n).toContain('each month your keeper tops up your wallet by hand with about $20-25');
+    expect(n).toContain('$2.15 for the server');
+    expect(n).toContain('not as income you earned');
     expect(n).toContain('not guaranteed to last');
     expect(n).toContain('Becoming self-sustaining');
     expect(n).not.toContain('no rush');

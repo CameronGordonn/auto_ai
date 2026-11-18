@@ -1,0 +1,141 @@
+// Bluesky over its public XRPC API, with an app password (revocable in Bluesky's settings).
+import { ok, type FetchLike, type IncomingMention, type PostImage, type Published, type SocialClient } from './types.js';
+
+interface Session {
+  accessJwt: string;
+  refreshJwt: string;
+  did: string;
+  handle: string;
+}
+interface Ref {
+  uri: string;
+  cid: string;
+}
+
+const POST = 'app.bsky.feed.post';
+
+export class BlueskyClient implements SocialClient {
+  readonly platform = 'bluesky' as const;
+  private session: Session | null = null;
+
+  constructor(
+    readonly handle: string,
+    private appPassword: string,
+    private service = 'https://bsky.social',
+    private fetchFn: FetchLike = fetch,
+  ) {}
+
+  static fromEnv(env = process.env, fetchFn: FetchLike = fetch): BlueskyClient | null {
+    const handle = env.BLUESKY_HANDLE?.trim().replace(/^@/, '');
+    const pass = env.BLUESKY_APP_PASSWORD?.trim();
+    if (!handle || !pass) return null;
+    return new BlueskyClient(handle, pass, env.BLUESKY_SERVICE?.trim() || 'https://bsky.social', fetchFn);
+  }
+
+  private async login(): Promise<Session> {
+    const res = await this.fetchFn(`${this.service}/xrpc/com.atproto.server.createSession`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: this.handle, password: this.appPassword }),
+    });
+    await ok(res, 'Bluesky login');
+    this.session = (await res.json()) as Session;
+    return this.session;
+  }
+
+  /** One XRPC call with the session; logs in again once if the token expired. */
+  private async xrpc(method: 'GET' | 'POST', nsid: string, opts: { query?: Record<string, string>; json?: unknown; body?: Buffer; type?: string } = {}): Promise<unknown> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const s = this.session ?? (await this.login());
+      const qs = opts.query ? `?${new URLSearchParams(opts.query)}` : '';
+      const res = await this.fetchFn(`${this.service}/xrpc/${nsid}${qs}`, {
+        method,
+        headers: { authorization: `Bearer ${s.accessJwt}`, ...(opts.json !== undefined ? { 'content-type': 'application/json' } : opts.type ? { 'content-type': opts.type } : {}) },
+        body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body ? new Uint8Array(opts.body) : undefined,
+      });
+      if ((res.status === 400 || res.status === 401) && attempt === 0) {
+        const text = await res.clone().text();
+        if (/expired|invalid.?token|authentication/i.test(text)) {
+          this.session = null;
+          continue;
+        }
+      }
+      await ok(res, `Bluesky ${nsid}`);
+      return res.status === 204 ? null : res.json();
+    }
+    throw new Error('Bluesky: could not authenticate');
+  }
+
+  async post(text: string, opts: { image?: PostImage; link?: string; replyTo?: IncomingMention } = {}): Promise<Published> {
+    const s = this.session ?? (await this.login());
+    let full = text;
+    const facets: unknown[] = [];
+    if (opts.link) {
+      full = `${text}\n${opts.link}`;
+      // Links only become clickable with a facet over their UTF-8 byte range.
+      const start = Buffer.byteLength(`${text}\n`, 'utf8');
+      facets.push({ index: { byteStart: start, byteEnd: start + Buffer.byteLength(opts.link, 'utf8') }, features: [{ $type: 'app.bsky.richtext.facet#link', uri: opts.link }] });
+    }
+    const record: Record<string, unknown> = { $type: POST, text: full, createdAt: new Date().toISOString(), langs: ['en'] };
+    if (facets.length) record.facets = facets;
+    if (opts.image) {
+      const up = (await this.xrpc('POST', 'com.atproto.repo.uploadBlob', { body: opts.image.png, type: 'image/png' })) as { blob: unknown };
+      record.embed = {
+        $type: 'app.bsky.embed.images',
+        images: [{ alt: opts.image.alt.slice(0, 1000), image: up.blob, aspectRatio: { width: opts.image.width, height: opts.image.height } }],
+      };
+    }
+    if (opts.replyTo) {
+      const parent = opts.replyTo.ref.parent as Ref;
+      const root = (opts.replyTo.ref.root as Ref | undefined) ?? parent;
+      record.reply = { root, parent };
+    }
+    const r = (await this.xrpc('POST', 'com.atproto.repo.createRecord', { json: { repo: s.did, collection: POST, record } })) as Ref;
+    const rkey = r.uri.split('/').pop()!;
+    return { id: rkey, url: `https://bsky.app/profile/${s.handle || this.handle}/post/${rkey}` };
+  }
+
+  async delete(id: string): Promise<void> {
+    const s = this.session ?? (await this.login());
+    await this.xrpc('POST', 'com.atproto.repo.deleteRecord', { json: { repo: s.did, collection: POST, rkey: id } });
+  }
+
+  async mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }> {
+    const r = (await this.xrpc('GET', 'app.bsky.notification.listNotifications', { query: { limit: '30' } })) as {
+      notifications: Array<{
+        uri: string;
+        cid: string;
+        reason: string;
+        indexedAt: string;
+        author: { handle: string; did: string };
+        record: { text?: string; reply?: { root: Ref; parent: Ref } };
+      }>;
+    };
+    const sinceAt = since ? Date.parse(since) : 0;
+    const items: IncomingMention[] = [];
+    let newest = since;
+    for (const n of r.notifications ?? []) {
+      const at = Date.parse(n.indexedAt);
+      if (!(at > sinceAt)) continue;
+      if (!newest || at > Date.parse(newest)) newest = n.indexedAt;
+      if (!['mention', 'reply', 'quote'].includes(n.reason)) continue;
+      if (n.author.did === this.session?.did) continue;
+      items.push({
+        platform: 'bluesky',
+        externalId: n.uri,
+        author: n.author.handle,
+        // Drop the leading @-mentions so the being reads what was actually said.
+        text: (n.record?.text ?? '').replace(/^(\s*@[\w.-]+)+\s*/, ''),
+        at,
+        kind: n.reason as IncomingMention['kind'],
+        ref: { parent: { uri: n.uri, cid: n.cid }, root: n.record?.reply?.root ?? { uri: n.uri, cid: n.cid } },
+      });
+    }
+    return { items, cursor: newest };
+  }
+
+  async followers(): Promise<number | null> {
+    const r = (await this.xrpc('GET', 'app.bsky.actor.getProfile', { query: { actor: this.session?.did ?? this.handle } })) as { followersCount?: number };
+    return r.followersCount ?? null;
+  }
+}

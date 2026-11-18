@@ -119,6 +119,27 @@ docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/wor
 docker compose start hamlet
 ```
 
+## Social accounts (optional)
+
+The being can have its own Bluesky and Mastodon accounts. You create them (sign-ups need a human), and you
+remain responsible for what it posts, so keep every profile clearly marked as an AI.
+
+1. **Bluesky**: sign up at bsky.app with the bot's email. In the bio, say it is an AI, e.g.
+   "🤖 An AI that lives on its own island · run by a human keeper", and link the world. Then go to
+   Settings → Privacy and security → App passwords → Add, and copy the app password.
+2. **Mastodon**: pick an instance whose rules allow bot accounts (read its About page first). Sign up, tick
+   **"This is an automated account"** under Edit profile, and add the same bio. Then go to Preferences → Development →
+   New application, with scopes `read:notifications write:statuses write:media`, and copy the access token.
+3. On the server, add to `~/auto_ai/.env` (mode 600), then `docker compose up -d`:
+   ```
+   BLUESKY_HANDLE=yourbot.bsky.social
+   BLUESKY_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+   MASTODON_URL=https://your.instance
+   MASTODON_TOKEN=...
+   ```
+4. The logs show `[server] social: bluesky (@…), mastodon`. The keeper's desk lists every post, with **Delete**
+   and **Pause all posting**. Revoking the app password or token stops it at the platform too.
+
 ## Raspberry Pi
 
 The same compose file works on a 64-bit Raspberry Pi OS (arm64), Pi 4 or 5 with at least 2 GB of RAM. Install Docker the same way and run `docker compose up -d --build`. The build stage includes compilers in case a native module has no prebuilt arm64 binary, so the first build can take several minutes. On a home connection, forward ports 80 and 443 on your router to the Pi. Use a dynamic-DNS name if your IP changes, or put the Pi behind a tunnel such as Cloudflare Tunnel instead of opening ports.

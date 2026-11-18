@@ -192,6 +192,7 @@ export type WorldEventType =
   | 'ritual'
   | 'offering'
   | 'chat'
+  | 'social' // someone outside the world mentioned or replied to the being on a social platform
   | 'system';
 
 export interface WorldEvent {

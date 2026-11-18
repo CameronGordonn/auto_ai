@@ -4,10 +4,11 @@ import type { ThinkingMode, WorldEvent } from '../../../shared/types.js';
 import { kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
+import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
-import { executeAction, WORLD_TOOLS } from '../world/actions.js';
+import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
@@ -37,7 +38,7 @@ const DEFAULT_OPTS: BrainOptions = {
 };
 
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
-const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift']);
+const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift', 'social']);
 
 export const BIRTH_TOOL: ToolDef = {
   name: 'be_born',
@@ -75,10 +76,12 @@ interface BrainState {
   beliefs: string[]; // distilled insights + tastes, newest last
 }
 
-const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system']);
+const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system', 'social']);
 const MAX_BELIEFS = 12;
 
 export class Brain {
+  /** The being's own social accounts, if its keeper set them up. */
+  social?: SocialGateway;
   private busy = false;
   private nextThinkAt = 0;
   private lastThoughtAt = 0;
@@ -229,6 +232,7 @@ export class Brain {
     for (const e of newEvents) {
       if (e.type === 'chat') this.memory.add('visitor', `${e.data?.visitor ?? 'A visitor'} said to me: ${e.text}`, 5, e.at);
       if (e.type === 'offering') this.memory.add('visitor', e.text, 6, e.at);
+      if (e.type === 'social') this.memory.add('visitor', `On ${e.data?.platform ?? 'social media'}, @${e.data?.author ?? 'someone'} wrote to me: ${e.data?.said ?? e.text}`, 5, e.at);
     }
 
     const here = this.world.loc(a.locationId);
@@ -238,7 +242,7 @@ export class Brain {
     const mode: ThinkingMode = a.thinkingMode;
     const d = await this.call(
       {
-        system: systemPrompt(this.world),
+        system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
         perception: perception({
           world: this.world,
           now,
@@ -250,9 +254,10 @@ export class Brain {
           work: this.studio.list(6),
           abilities: this.abilities,
           shop: this.gateway.shopReport(now),
+          social: this.social?.summary(now),
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
-        tools: WORLD_TOOLS,
+        tools: this.social?.platforms.length ? WORLD_TOOLS : WORLD_TOOLS.filter((t) => !SOCIAL_TOOLS.has(t.name)),
         mode,
       },
       now,
@@ -267,7 +272,7 @@ export class Brain {
     this.lastResults = [];
     let wentToSleep = false;
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
-      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, now }, call);
+      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, now }, call);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
     }
@@ -289,7 +294,7 @@ export class Brain {
     if (!recent.length) return;
     const d = await this.call(
       {
-        system: systemPrompt(this.world),
+        system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
         perception:
           'You pause to reflect. These are your experiences since you last reflected:\n' +
           recent.map((m) => `- ${m.text}`).join('\n') +

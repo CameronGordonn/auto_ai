@@ -165,7 +165,7 @@ export function checkSupport(p: SupportInput, cfg: GatewayConfig, proposalsToday
   return errs;
 }
 
-const PROMISE_RE =
+export const PROMISE_RE =
   /(^|[^\p{L}\p{N}])(returns?|profit\w*|dividend\w*|share of|shares in|equity|stakes?|guarantee\w*|exclusiv\w*|rewards?|rewarded|perks?|bonus\w*|yield\w*|roi|interest rate|payouts?|invest\w*)([^\p{L}\p{N}]|$)/iu;
 
 export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {

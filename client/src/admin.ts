@@ -147,6 +147,8 @@ async function render() {
   const open = abilities.filter((a) => ['pending', 'accepted'].includes(a.status));
   const rest = abilities.filter((a) => !['pending', 'accepted'].includes(a.status));
   $('abilities').innerHTML = (open.length ? open.map(abilityCard).join('') : '<p class="meta">Nothing waiting.</p>') + (rest.length ? `<details><summary class="meta">${rest.length} decided</summary>${rest.map(abilityCard).join('')}</details>` : '');
+  await renderWallet(all);
+  await renderSocial();
   $('history').innerHTML = all
     .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
     .map((p) => `<div>#${p.id} ${esc(p.title)}: <b>${esc(p.status)}</b>${p.url ? ` · <a href="${esc(p.url)}" rel="noopener" target="_blank">link</a>` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</div>`)
@@ -201,13 +203,117 @@ $('login').addEventListener('submit', async (e) => {
 
 $('credit').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const amount = Number(($('amount') as HTMLInputElement).value);
+  const kind = ($('credit-kind') as HTMLSelectElement).value;
+  if (!confirm(`Add $${amount.toFixed(2)} to its wallet as ${kind === 'support' ? 'monthly support' : 'income'}?`)) return;
   try {
-    const r = await api<{ balance: number }>('/api/admin/credit', { amount: Number(($('amount') as HTMLInputElement).value), note: ($('note') as HTMLInputElement).value });
+    const r = await api<{ balance: number }>('/api/admin/credit', { amount, kind, note: ($('note') as HTMLInputElement).value });
     alert(`Wallet balance is now $${r.balance.toFixed(2)}`);
     ($('amount') as HTMLInputElement).value = '';
     ($('note') as HTMLInputElement).value = '';
+    await render();
   } catch (err) {
     alert((err as Error).message);
+  }
+});
+
+interface WalletInfo {
+  balance: number;
+  lastSupport: { at: number; amount: number } | null;
+  status: { spentToday: number; dailyCap: number; burnPerDay: number; incomeLast7d: number };
+}
+
+async function renderWallet(all: Proposal[]) {
+  const w = await api<WalletInfo>('/api/admin/wallet');
+  const days = w.lastSupport ? Math.floor((Date.now() - w.lastSupport.at) / 86400_000) : null;
+  const due = days === null || days >= 30;
+  $('wallet-line').innerHTML =
+    `Balance <b>$${w.balance.toFixed(2)}</b> · spending about $${w.status.burnPerDay.toFixed(2)}/day (limit $${w.status.dailyCap.toFixed(2)}) · earned $${w.status.incomeLast7d.toFixed(2)} this week · ` +
+    `<span class="${due ? 'warn' : ''}">${w.lastSupport ? `last top-up $${w.lastSupport.amount.toFixed(2)}, ${days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`}` : 'no top-up recorded yet'}${due ? ' · a monthly top-up is due' : ''}</span>`;
+  const open = all.find((p) => p.kind === 'tip_jar' && ['pending', 'awaiting_listing', 'published', 'publishing'].includes(p.status));
+  $('tipjar-state').innerHTML = open
+    ? `Its tip jar "${esc(open.title)}" is <b>${esc(open.status.replace('_', ' '))}</b>${open.url ? ` · <a href="${esc(open.url)}" target="_blank" rel="noopener">open it</a>` : ''}. Visitors see a ☕ Donate button.`
+    : 'No tip jar yet. Opening one creates a pay-what-you-want "coffee" product on Gumroad and shows a ☕ Donate button to visitors.';
+  $('tipjar').hidden = !!open;
+}
+
+$('tipjar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!confirm('Create the tip jar on Gumroad now?')) return;
+  try {
+    const p = await api<Proposal>('/api/admin/support', {
+      kind: 'tip_jar',
+      title: ($('tj-title') as HTMLInputElement).value,
+      description: ($('tj-desc') as HTMLInputElement).value,
+      price_usd: Number(($('tj-min') as HTMLInputElement).value),
+    });
+    alert(p.status === 'failed' ? `The store refused: ${p.note}` : `Tip jar is ${p.status.replace('_', ' ')}${p.url ? `: ${p.url}` : ''}`);
+    await render();
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
+
+interface SocialPost {
+  id: number;
+  at: number;
+  platform: string;
+  kind: 'post' | 'reply';
+  text: string;
+  status: string;
+  url: string | null;
+  note: string;
+}
+interface SocialInfo {
+  paused: boolean;
+  accounts: Array<{ platform: string; handle: string; followers: number | null }>;
+  posts: SocialPost[];
+}
+
+let socialPaused = false;
+async function renderSocial() {
+  const s = await api<SocialInfo>('/api/admin/social');
+  socialPaused = s.paused;
+  $('social-accounts').innerHTML = s.accounts.length
+    ? s.accounts.map((a) => `${esc(a.platform)} <b>@${esc(a.handle || '…')}</b> · ${a.followers ?? '?'} followers`).join(' &nbsp;·&nbsp; ')
+    : 'No accounts configured. Add BLUESKY_HANDLE + BLUESKY_APP_PASSWORD and/or MASTODON_URL + MASTODON_TOKEN to the server .env, then restart.';
+  const pause = $<HTMLButtonElement>('social-pause');
+  pause.textContent = s.paused ? '▶ Let it post again' : '⏸ Pause all posting';
+  pause.className = s.paused ? 'go' : '';
+  pause.hidden = !s.accounts.length;
+  $('social-posts').innerHTML = s.posts.length
+    ? s.posts
+        .map(
+          (p) =>
+            `<div class="post" data-post="${p.id}"><span class="meta">${new Date(p.at).toLocaleString()}<br>${esc(p.platform)} ${p.kind}<br><b>${esc(p.status)}</b></span><div>${esc(p.text)}${p.note ? `\n<span class="meta">${esc(p.note)}</span>` : ''}</div>` +
+            `${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">view</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete</button>' : ''}</div>`,
+        )
+        .join('')
+    : '<p class="meta">Nothing posted yet.</p>';
+}
+
+$('social-pause').addEventListener('click', async () => {
+  try {
+    await api('/api/admin/social/pause', { paused: !socialPaused });
+    await renderSocial();
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
+
+document.addEventListener('click', async (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-delete-post]') as HTMLButtonElement | null;
+  if (!btn) return;
+  const id = (btn.closest('[data-post]') as HTMLElement).dataset.post;
+  const note = prompt('Delete this post from the platform? Optional note to the being:', '');
+  if (note === null) return;
+  btn.disabled = true;
+  try {
+    await api(`/api/admin/social/posts/${id}/delete`, { note });
+    await renderSocial();
+  } catch (err) {
+    alert((err as Error).message);
+    btn.disabled = false;
   }
 });
 

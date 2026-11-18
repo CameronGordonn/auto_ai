@@ -148,12 +148,12 @@ export class Gateway {
     return this.queued(Number(info.lastInsertRowid), channel, now);
   }
 
-  private queued(id: number, channel: Channel, now: number): { ok: boolean; result: string } {
-    if (this.cfg.autoApprove.includes(channel)) {
+  private queued(id: number, channel: Channel, now: number, autoApprove = this.cfg.autoApprove.includes(channel)): { ok: boolean; result: string; id: number } {
+    if (autoApprove) {
       void this.approve(id, 'auto-approved', now).catch((e) => console.error('[gateway] auto-approve failed', e));
-      return { ok: true, result: `proposal #${id} passed the gateway and is being released` };
+      return { ok: true, result: `proposal #${id} passed the gateway and is being released`, id };
     }
-    return { ok: true, result: `proposal #${id} is waiting for review by your keeper` };
+    return { ok: true, result: `proposal #${id} is waiting for review by your keeper`, id };
   }
 
   /** A collection of finished works sold as one download. The works themselves keep their status. */
@@ -168,7 +168,7 @@ export class Gateway {
   }
 
   /** A membership (monthly patrons) or a tip jar. */
-  proposeSupport(input: SupportInput, now = Date.now()): { ok: boolean; result: string } {
+  proposeSupport(input: SupportInput, now = Date.now(), opts: { byKeeper?: boolean } = {}): { ok: boolean; result: string; id?: number } {
     const open = this.db
       .prepare("SELECT 1 FROM proposals WHERE kind = ? AND status IN ('pending', 'awaiting_listing', 'published')")
       .get(String(input.kind));
@@ -177,7 +177,8 @@ export class Gateway {
     const info = this.db
       .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
       .run(now, 'shop', input.title.trim(), input.description.trim() + supportNote(this.beingName()), input.priceUsd, 'pending', input.kind, '[]');
-    return this.queued(Number(info.lastInsertRowid), 'shop', now);
+    // The keeper's own proposals are approved by the keeper's endpoint itself.
+    return this.queued(Number(info.lastInsertRowid), 'shop', now, opts.byKeeper ? false : undefined);
   }
 
   /**
@@ -291,6 +292,23 @@ export class Gateway {
   listingFor(externalId: string): { title: string; kind: OfferKind } | null {
     const r = this.db.prepare("SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as { title: string; kind: string } | undefined;
     return r ? { title: r.title, kind: (r.kind || 'work') as OfferKind } : null;
+  }
+
+  /** For social posts: the work's own listing if it has one, otherwise the shop's front page. */
+  shopLink(artifactId?: number): string | null {
+    const rows = this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
+    if (artifactId !== undefined) {
+      const own = rows.find((p) => p.kind === 'work' && p.artifactId === artifactId) ?? rows.find((p) => p.kind === 'bundle' && p.artifactIds.includes(artifactId));
+      if (own) return own.url;
+    }
+    const any = rows[0];
+    return any ? new URL(any.url!).origin : null;
+  }
+
+  /** The open tip jar, else the membership. */
+  supportLink(): string | null {
+    const rows = this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
+    return (rows.find((p) => p.kind === 'tip_jar') ?? rows.find((p) => p.kind === 'membership'))?.url ?? null;
   }
 
   /** After you create (or publish) the store listing by hand. Optionally record the store's product id so sales are matched. */
