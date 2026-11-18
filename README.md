@@ -118,6 +118,16 @@ being: propose_ability ──► charter check (code) ──┬─ ritual  → a
 ```
 A ritual can only use actions that are already safe and inside the world: look, say, journal, remember, set_goal, pick up, drop, eat, build, plant, notes, gifts, perform and recall. It can't contain releases, form changes, sleep, thinking mode, or other rituals. Nothing the being writes is ever run as code.
 
+## Improving the island
+
+Once a week, the island takes stock and gets a little better:
+- Each Sunday evening, Murmel looks back on its week in numbers and reflects.
+- A weekly review routine reads `/api/review?days=7` (public-safe totals only) and opens an `Island review` issue, plus a few `suggestion` issues.
+- The keeper adds the `build` label to whatever should be built; a builder routine then implements it and opens a pull request.
+- The keeper reviews and merges it, then runs `./deploy/deploy.sh`.
+
+Any agent working on the code follows the rules in [CLAUDE.md](CLAUDE.md).
+
 ## Not done yet
 
 - Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
