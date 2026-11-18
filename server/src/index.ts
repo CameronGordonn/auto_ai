@@ -18,6 +18,7 @@ import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from '
 import { clientIp, RateLimiter } from './net/limits.js';
 import { cleanInput } from './safety/text.js';
 import { Alerts } from './notify/alerts.js';
+import { coverPng } from './studio/cover.js';
 import { buildFeed, titleFrom, type FeedItem } from './net/feed.js';
 import { buildDigest, dayBounds, dayOf } from './world/digest.js';
 import { Studio } from './studio/artifacts.js';
@@ -261,6 +262,22 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
         return res.end(png);
       }
+      m = path.match(/^\/api\/artifacts\/(\d+)\/cover(-square)?\.png$/);
+      if (m) {
+        // The generated cover of a writing or music work (store listings fetch it by URL).
+        const a = studio.get(Number(m[1]));
+        if (!a || (a.kind !== 'writing' && a.kind !== 'music') || a.status === 'draft') return json(res, 404, { error: 'not found' });
+        const key = -(a.id * 2 + (m[2] ? 1 : 0)); // negative keys: covers share the art cache
+        let png = pngCache.get(key);
+        if (!png) {
+          if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
+          png = coverPng(a, world.agent.identity.name || 'the being', !!m[2], m[2] ? 800 : 1200);
+          pngCache.set(key, png);
+          if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
+        }
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(png);
+      }
       m = path.match(/^\/api\/artifacts\/(\d+)\/(text|score)$/);
       if (m) {
         const a = studio.get(Number(m[1]));
@@ -354,7 +371,7 @@ const server = createServer(async (req, res) => {
         if (!p || p.channel !== 'shop' || !p.externalId) throw new ClientError('not a shop listing with a store id', 400);
         if (!gumroad) throw new ClientError('Gumroad is not configured', 400);
         const works = p.artifactIds.map((i) => studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
-        return json(res, 200, { added: await gumroad.setImages(p.externalId, works) });
+        return json(res, 200, { added: await gumroad.setImages(p.externalId, works, world.agent.identity.name || 'the being') });
       }
       const m = path.match(/^\/api\/admin\/proposals\/(\d+)\/(approve|reject|listed)$/);
       if (req.method === 'POST' && m) {

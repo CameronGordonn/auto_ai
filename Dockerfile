@@ -27,6 +27,8 @@ COPY --from=build --chown=node:node /app/build ./build
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./
 COPY --chown=node:node deploy/backup.mjs ./deploy/backup.mjs
+# The bundled font (OFL) for PDFs and covers: the image has no system fonts.
+COPY --chown=node:node server/assets ./server/assets
 RUN mkdir -p /app/data /app/backups && chown node:node /app/data /app/backups
 USER node
 VOLUME ["/app/data"]

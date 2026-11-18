@@ -75,7 +75,7 @@ export interface WalletStatus {
   balance: number;
   spentToday: number;
   dailyCap: number;
-  burnPerDay: number; // average compute spend over the last 3 days
+  burnPerDay: number; // average compute spend over the last 3 days (or since the wallet began, if younger; at least 6 h)
   incomeLast7d: number;
   hibernating: boolean;
   capReached: boolean;
@@ -155,11 +155,18 @@ export class Ledger {
       balance,
       spentToday,
       dailyCap: this.cfg.dailyCapUsd,
-      burnPerDay: this.spentSince(now - 3 * 86400_000) / 3,
+      burnPerDay: this.burnPerDay(now),
       incomeLast7d: income,
       hibernating: balance < this.cfg.hibernateBelowUsd,
       capReached: spentToday >= this.cfg.dailyCapUsd,
     };
+  }
+
+  /** Spend per day, averaged over the last 3 days, or over the wallet's whole life if it is younger (at least 6 h). */
+  burnPerDay(now = Date.now()): number {
+    const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
+    const days = Math.min(3, Math.max(0.25, (now - first) / 86400_000));
+    return this.spentSince(now - days * 86400_000) / days;
   }
 
   /** Whether the being may think right now. */

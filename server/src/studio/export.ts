@@ -1,6 +1,9 @@
 // Turns a stored artifact into downloadable files for a store or repo.
 import { Resvg } from '@resvg/resvg-js';
 import type { Artifact, CodeFile } from './artifacts.js';
+import { coverPng } from './cover.js';
+import { writingPdf } from './pdf.js';
+import { scoreToWav } from './synth.js';
 
 export interface ExportFile {
   name: string;
@@ -21,7 +24,11 @@ export function writingMarkdown(a: Artifact, disclosure = ''): string {
   return `# ${a.title}\n\n${a.content}\n\n---\n\n${a.statement}${disclosure ? `\n\n${disclosure.trim()}` : ''}\n`;
 }
 
-export function exportFiles(a: Artifact, disclosure = ''): ExportFile[] {
+/**
+ * The files a buyer (or the public repo) gets:
+ * art → PNG + SVG · writing → typeset PDF + plain text + cover · music → WAV + score + cover · code → its files.
+ */
+export async function exportFiles(a: Artifact, disclosure = '', beingName = 'the being'): Promise<ExportFile[]> {
   const base = slug(a.title);
   switch (a.kind) {
     case 'art':
@@ -30,9 +37,19 @@ export function exportFiles(a: Artifact, disclosure = ''): ExportFile[] {
         { name: `${base}.svg`, data: Buffer.from(a.content), contentType: 'image/svg+xml' },
       ];
     case 'writing':
-      return [{ name: `${base}.md`, data: Buffer.from(writingMarkdown(a, disclosure)), contentType: 'text/markdown' }];
-    case 'music':
-      return [{ name: `${base}.score.json`, data: Buffer.from(a.content), contentType: 'application/json' }];
+      return [
+        { name: `${base}.pdf`, data: await writingPdf(a, beingName, disclosure), contentType: 'application/pdf' },
+        { name: `${base}.md`, data: Buffer.from(writingMarkdown(a, disclosure)), contentType: 'text/markdown' },
+        { name: `${base}-cover.png`, data: coverPng(a, beingName), contentType: 'image/png' },
+      ];
+    case 'music': {
+      const wav = scoreToWav(a.content);
+      return [
+        ...(wav ? [{ name: `${base}.wav`, data: wav, contentType: 'audio/wav' }] : []),
+        { name: `${base}.score.json`, data: Buffer.from(a.content), contentType: 'application/json' },
+        { name: `${base}-cover.png`, data: coverPng(a, beingName), contentType: 'image/png' },
+      ];
+    }
     case 'code':
       return (JSON.parse(a.content) as CodeFile[]).map((f) => ({ name: f.path, data: Buffer.from(f.content), contentType: 'text/plain' }));
   }

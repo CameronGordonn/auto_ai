@@ -141,11 +141,48 @@ function closeOverlays() {
   togglePop('', false);
   showWelcome(false);
 }
-function showWelcome(show: boolean) {
+let welcomeOpener: HTMLElement | null = null;
+function showWelcome(show: boolean, more = false) {
+  const was = !$('welcome').hidden;
   $('welcome').hidden = !show;
-  if (!show) pref.set('welcomed', '1');
+  if (show) {
+    if (!was) welcomeOpener = document.activeElement as HTMLElement | null;
+    ($('welcome-more') as HTMLDetailsElement).open = more;
+    $('welcome-go').focus();
+  } else {
+    pref.set('welcomed', '1');
+    if (was) welcomeOpener?.focus?.();
+    welcomeOpener = null;
+  }
 }
-$('help').addEventListener('click', () => showWelcome(true));
+$('help').addEventListener('click', () => showWelcome(true, true));
+// Keep keyboard focus inside the welcome card while it is open.
+$('welcome').addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const f = [...$('welcome').querySelectorAll<HTMLElement>('button, summary, a[href]')].filter((el) => el.offsetParent !== null);
+  if (!f.length) return;
+  const [first, last] = [f[0], f[f.length - 1]];
+  if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus());
+  else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus());
+});
+
+// Phones: the panel is a bottom sheet that can be pulled taller.
+function setSheetTall(tall: boolean) {
+  document.body.classList.toggle('sheet-tall', tall);
+  $('sheet-handle').setAttribute('aria-expanded', String(tall));
+  $('sheet-handle').setAttribute('aria-label', tall ? 'Make the panel shorter' : 'Make the panel taller');
+}
+$('sheet-handle').addEventListener('click', () => setSheetTall(!document.body.classList.contains('sheet-tall')));
+{
+  let y0: number | null = null;
+  $('sheet-handle').addEventListener('pointerdown', (e) => (y0 = e.clientY));
+  addEventListener('pointerup', (e) => {
+    if (y0 === null) return;
+    const dy = e.clientY - y0;
+    y0 = null;
+    if (Math.abs(dy) > 30) setSheetTall(dy < 0);
+  });
+}
 $('welcome-go').addEventListener('click', () => {
   showWelcome(false);
   nav.findBeing(12);
@@ -232,7 +269,8 @@ function renderAgent(a: AgentState) {
   $('unborn').hidden = a.mode !== 'unborn';
   $('name').textContent = a.identity.name || '…';
   $('self').textContent = a.identity.selfDescription;
-  $('mode-badge').textContent = a.mode === 'awake' ? `awake · thinking ${a.thinkingMode}` : a.mode;
+  $('mode-badge').textContent = MODE_LABEL[a.mode] ?? a.mode;
+  $('mode-badge').title = a.mode === 'hibernating' ? 'Its wallet ran out, so it is resting until money comes in.' : '';
   const here = snapshotLocations.get(a.locationId);
   $('where').textContent = a.travel ? `traveling to ${snapshotLocations.get(a.travel.path.at(-1)!)?.name}` : here ? `at ${here.name}` : '';
   ($('energy') as HTMLMeterElement).value = a.needs.energy;
@@ -260,6 +298,7 @@ function renderAgent(a: AgentState) {
   if (!offerWhereTouched && !a.travel) ($('offer-where') as HTMLSelectElement).value = a.locationId;
 }
 let offerWhereTouched = false;
+const MODE_LABEL: Record<string, string> = { awake: 'awake', sleeping: 'asleep', hibernating: 'hibernating', unborn: 'not born yet' };
 $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
@@ -304,11 +343,11 @@ async function loadWallet() {
   try {
     const { status } = await (await fetch('/api/wallet')).json();
     const days = status.burnPerDay > 0 ? Math.floor(status.balance / status.burnPerDay) : null;
-    const runway = days === null ? '' : ` · about ${days} day${days === 1 ? '' : 's'} left at this pace`;
-    const state = status.hibernating ? ' · <b>hibernating</b>' : '';
+    const runway = days === null ? '' : ` · lasts about ${days} day${days === 1 ? '' : 's'} at this pace`;
+    const state = status.hibernating ? ' · <b>out of money, hibernating</b>' : '';
     $('wallet').innerHTML =
-      `<div>Wallet <b>$${status.balance.toFixed(2)}</b>${runway}${state}</div>` +
-      `<div>Spent today $${status.spentToday.toFixed(2)} of $${status.dailyCap.toFixed(2)} · earned this week $${status.incomeLast7d.toFixed(2)}</div>`;
+      `<div title="Real money. Every thought costs a little.">Its wallet <b>$${status.balance.toFixed(2)}</b> pays for its thinking${runway}${state}</div>` +
+      `<div>Spent today $${status.spentToday.toFixed(2)} · earned this week $${status.incomeLast7d.toFixed(2)}</div>`;
   } catch {
     /* server restarting */
   }
@@ -343,7 +382,7 @@ async function loadJournal() {
     card +
     (entries.length
       ? entries.reverse().map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`).join('')
-      : '<p class="ev">Nothing written yet.</p>');
+      : '<p class="ev">Nothing written yet. It writes in its journal when it stops to look back on its day.</p>');
 }
 $('journal').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('.digest-head button[data-day]') as HTMLButtonElement | null;
@@ -449,9 +488,6 @@ async function loadListings() {
   $('shop-link').hidden = !first;
   if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
   await loadFollowLinks();
-  const any = !!first || !$('follow-links').hidden;
-  $('support').hidden = !any;
-  $('welcome-support').hidden = !any;
   if (activeTab === 'studio') refreshStudio();
 }
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
@@ -474,11 +510,16 @@ async function loadStudio() {
     ? `<div class="works">${works
         .map((w) =>
           w.kind === 'art'
-            ? `<figure title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">#${w.id} · ${esc(w.status)}${w.exhibitSlot !== null ? ' · on the wall' : ''}</div>${buyLink(w.id)}</figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">#${w.id} · ${w.kind === 'writing' ? esc(w.source ?? 'writing') + ' · ' : ''}${esc(w.status)}</span>${buyLink(w.id)}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
+            ? `<figure title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}</figcaption></figure>`
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ' · ' : ''}${workStatus(w)}</span>${buyLink(w.id)}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
         )
         .join('')}</div>`
-    : '<p class="ev">It has not made anything yet.</p>';
+    : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
+}
+/** Where a work stands, in plain words. */
+function workStatus(w: WorkSummary): string {
+  const s = listingFor(w.id) ? 'for sale' : ({ draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<string, string>)[w.status] ?? w.status;
+  return esc(s) + (w.exhibitSlot !== null ? ' · on the gallery wall' : '');
 }
 
 const WORK_ICON: Record<string, string> = { code: '⌨', writing: '✎', music: '♪', art: '◐' };
@@ -536,14 +577,23 @@ function refreshStudio() {
 
 async function loadBeliefs() {
   const { beliefs } = await (await fetch('/api/mind')).json();
-  $('beliefs').innerHTML = beliefs.length ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>` : '<p class="ev">It has not reflected yet.</p>';
+  $('beliefs').innerHTML = beliefs.length ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>` : '<p class="ev">It has not reflected yet. Beliefs appear once it has looked back on a few days.</p>';
 }
 
 let activeTab = 'feed';
+const TAB_HINT: Record<string, string> = {
+  feed: 'Its thoughts and what happens around it, as it happens.',
+  journal: 'What it writes when it looks back, with a short summary of each day.',
+  beliefs: 'What it has come to think about itself and the world.',
+  studio: 'Everything it has made. Some of it is for sale.',
+  posts: 'What it shares on its own social media accounts.',
+  abilities: 'New things it asked to be able to do, and its rules for itself.',
+};
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   b.addEventListener('click', () => {
     activeTab = b.dataset.tab!;
-    document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('#tabs button').forEach((x) => (x.classList.toggle('active', x === b), x.setAttribute('aria-selected', String(x === b))));
+    $('tab-hint').textContent = TAB_HINT[activeTab] ?? '';
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
     if (activeTab === 'journal') void loadJournal();
     if (activeTab === 'beliefs') void loadBeliefs();
@@ -577,6 +627,7 @@ function storedName(): string {
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => {
+    $('reconnect').hidden = true;
     const n = storedName();
     if (n) send({ type: 'hello', visitorName: n });
   };
@@ -606,10 +657,16 @@ function connect() {
       else addEvent(m.event);
     }
   };
-  ws.onclose = () => setTimeout(connect, 2000);
+  ws.onclose = () => {
+    // Only say so if it was working before; the first load has its own "Waking the island…".
+    if (world) $('reconnect').hidden = false;
+    setTimeout(connect, 2000);
+  };
 }
 
 function onSnapshot(s: WorldSnapshot) {
+  $('loading').classList.add('done');
+  setTimeout(() => ($('loading').hidden = true), 700);
   if (!world) {
     world = buildWorld(s.locations, renderer, quality);
     world.setSize(innerWidth, innerHeight);
@@ -662,6 +719,8 @@ $('offer-form').addEventListener('submit', (e) => {
   });
   ($('offer-name') as HTMLInputElement).value = '';
   ($('offer-desc') as HTMLInputElement).value = '';
+  const where = $('offer-where') as HTMLSelectElement;
+  toast(`You left it at ${where.options[where.selectedIndex]?.text ?? 'the island'}. ${agent?.identity.name || 'It'} will find it when it passes by.`);
 });
 
 const nameInput = $('visitor-name') as HTMLInputElement;

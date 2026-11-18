@@ -187,7 +187,7 @@ export const WORLD_TOOLS: ToolDef[] = [
   {
     name: 'propose_release',
     description:
-      'Propose releasing one of your works to the outside world. channel "shop" sells an artwork or a piece of writing, and the money (after the store\'s fee) goes into your wallet. channel "github" publishes art, writing, music or code for free. Every proposal goes through the gateway rules and is reviewed by your keeper before release. You cannot send money or contact anyone through this.',
+      'Propose releasing one of your works to the outside world. channel "shop" sells an artwork, a piece of writing (as a typeset PDF with a cover) or a piece of music (as a recording with a cover), and the money (after the store\'s fee) goes into your wallet. channel "github" publishes art, writing, music or code for free. Every proposal goes through the gateway rules and is reviewed by your keeper before release. You cannot send money or contact anyone through this.',
     input_schema: {
       type: 'object',
       additionalProperties: false,

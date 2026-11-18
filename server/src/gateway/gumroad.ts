@@ -7,7 +7,9 @@
 import type { DB } from '../db.js';
 import { thankYouCardPng, thankYouNote } from '../studio/thankyou.js';
 import type { Artifact } from '../studio/artifacts.js';
+import { coverPng } from '../studio/cover.js';
 import { exportFiles, slug, svgToPng } from '../studio/export.js';
+import { collectionPdf } from '../studio/pdf.js';
 import type { Publisher, PublishInput } from './github.js';
 import { disclosureOf } from './policy.js';
 import { ensureStoreSales } from './queue.js';
@@ -89,18 +91,28 @@ export class GumroadPublisher implements Publisher {
    * fetches images from a public URL, so the preview comes from the world's public address if it has one,
    * otherwise from the preview host (the public GitHub repo). Failures are logged, never fatal.
    */
-  async setImages(productId: string, works: Artifact[]): Promise<number> {
-    const art = works.filter((w) => w.kind === 'art').slice(0, 3);
+  async setImages(productId: string, works: Artifact[], beingName = 'the being'): Promise<number> {
+    // Artworks are their own covers; writing and music get a generated one. Art first, up to 3.
+    const shown = [...works.filter((w) => w.kind === 'art'), ...works.filter((w) => w.kind === 'writing' || w.kind === 'music')].slice(0, 3);
     let added = 0;
-    for (const [i, w] of art.entries()) {
+    for (const [i, w] of shown.entries()) {
       try {
+        const art = w.kind === 'art';
         let url: string | null = null;
-        if (this.opts.coverBaseUrl) url = `${this.opts.coverBaseUrl.replace(/\/$/, '')}/api/artifacts/${w.id}/art.png`;
-        else if (this.opts.previewHost) url = await this.opts.previewHost(`${String(w.id).padStart(4, '0')}-${slug(w.title)}.png`, svgToPng(w.content, 1200));
-        if (!url) return added;
+        let thumb: string | null = null;
+        const base = this.opts.coverBaseUrl?.replace(/\/+$/, '');
+        if (base) {
+          url = `${base}/api/artifacts/${w.id}/${art ? 'art' : 'cover'}.png`;
+          thumb = art ? url : `${base}/api/artifacts/${w.id}/cover-square.png`; // thumbnails must be square
+        } else if (this.opts.previewHost) {
+          const name = `${String(w.id).padStart(4, '0')}-${slug(w.title)}`;
+          url = await this.opts.previewHost(`${name}.png`, art ? svgToPng(w.content, 1200) : coverPng(w, beingName));
+          thumb = art ? url : await this.opts.previewHost(`${name}-square.png`, coverPng(w, beingName, true));
+        }
+        if (!url || !thumb) return added;
         const pid = encodeURIComponent(productId);
         await this.client.call('POST', `/products/${pid}/covers`, [['url', url]]);
-        if (i === 0) await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', url]]);
+        if (i === 0) await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', thumb]]);
         added++;
       } catch (e) {
         console.warn('[gumroad] product image failed', String(e).slice(0, 300));
@@ -127,15 +139,20 @@ export class GumroadPublisher implements Publisher {
     if (!(cents >= 100)) throw new Error('shop price must be at least $1');
     const works = kind === 'work' ? (artifact ? [artifact] : []) : kind === 'bundle' ? artifacts : [];
     if ((kind === 'work' || kind === 'bundle') && !works.length) throw new Error('nothing to sell');
-    for (const w of works) if (w.kind !== 'art' && w.kind !== 'writing') throw new Error(`${w.kind} is not sold in the shop`);
+    for (const w of works) {
+      const sellable = w.kind === 'art' || w.kind === 'writing' || (w.kind === 'music' && kind === 'work');
+      if (!sellable) throw new Error(`${w.kind} is not sold in the shop${w.kind === 'music' ? ' as part of a collection' : ''}`);
+    }
 
     const fileUrls: string[] = [];
     // Every file a buyer downloads carries the AI-made disclosure; bundle files are prefixed by work id so names never clash.
     for (const w of works) {
-      for (const f of exportFiles(w, kind === 'bundle' ? disclosureOf(description) : description)) {
+      for (const f of await exportFiles(w, kind === 'bundle' ? disclosureOf(description) : description, beingName)) {
         fileUrls.push(await this.client.uploadFile(kind === 'bundle' ? `${String(w.id).padStart(4, '0')}-${f.name}` : f.name, f.data));
       }
     }
+    // A collection also comes as one zine to read straight through.
+    if (kind === 'bundle') fileUrls.unshift(await this.client.uploadFile(`${slug(title)}.pdf`, await collectionPdf(title, works, beingName, disclosureOf(description))));
 
     const base: Array<[string, string]> = [
       ['name', title],
@@ -164,15 +181,17 @@ export class GumroadPublisher implements Publisher {
     } else {
       const summary =
         kind === 'bundle'
-          ? `A collection of ${works.length} works (images as PNG + SVG, writing as text). Made by an AI being, not a person.`
+          ? `A collection of ${works.length} works as one PDF zine, plus each piece on its own (images as PNG + SVG, writing as PDF and text). Made by an AI being, not a person.`
           : works[0].kind === 'art'
             ? 'A 3000×3000 PNG and the original SVG. Made by an AI being, not a person.'
-            : 'A piece of writing. Made by an AI being, not a person.';
+            : works[0].kind === 'music'
+              ? 'A WAV recording, the score it plays from, and its cover. Made by an AI being, not a person.'
+              : 'A typeset PDF, the plain text, and its cover. Made by an AI being, not a person.';
       params = [
         ['native_type', 'digital'],
         ...base,
         ['custom_summary', summary],
-        ['tags[]', works.some((w) => w.kind === 'art') ? 'generative-art' : 'writing'],
+        ['tags[]', works.some((w) => w.kind === 'art') ? 'generative-art' : works[0].kind === 'music' ? 'music' : 'writing'],
         ...(payWhatYouWant ? ([['customizable_price', 'true'], ['suggested_price_cents', String(cents * 2)]] as Array<[string, string]>) : []),
         ...fileUrls.map((u): [string, string] => ['files[][url]', u]),
       ];
@@ -180,7 +199,7 @@ export class GumroadPublisher implements Publisher {
     const created = await this.client.call('POST', '/products', params);
     const product = created.product as Json;
     const id = String(product.id);
-    await this.setImages(id, works);
+    await this.setImages(id, works, beingName);
     if (kind === 'tip_jar') await this.setCardImage(id);
     const live = product.published === true;
     return {

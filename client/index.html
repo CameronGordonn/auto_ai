@@ -20,16 +20,18 @@
   </head>
   <body>
     <div id="stage"></div>
+    <div id="loading" role="status"><span class="lantern" aria-hidden="true"></span>Waking the island…</div>
+    <div id="reconnect" role="status" hidden>Lost the connection. Reconnecting…</div>
     <div id="unborn" hidden>Something is about to come into being…</div>
 
     <div id="nav">
       <div id="map-slot"></div>
       <div id="nav-buttons">
-        <button id="find" type="button" title="Fly to it and follow (F)"><span class="ic">◎</span><span class="lbl"> Find <span class="being-name">it</span></span></button>
-        <button id="follow" type="button" aria-pressed="true" title="When on, the camera drifts along with it"><span class="ic">⇢</span><span class="lbl">Following</span></button>
-        <button id="overview" type="button" title="See the whole island (O)"><span class="ic">⌂</span><span class="lbl">Whole island</span></button>
-        <button id="support" type="button" title="Buy something it made, or help keep it going" hidden aria-expanded="false" aria-controls="support-pop"><span class="ic">♥</span><span class="lbl"> Support</span></button>
-        <button id="help" type="button" title="What is this? How do I move around?" aria-label="Help">?</button>
+        <button id="find" type="button" title="Fly to it and follow (F)" aria-label="Find it"><span class="ic">◎</span><span class="lbl"> Find <span class="being-name">it</span></span></button>
+        <button id="follow" type="button" aria-pressed="true" title="When on, the camera drifts along with it" aria-label="Follow it with the camera"><span class="ic">⇢</span><span class="lbl">Following</span></button>
+        <button id="overview" type="button" title="See the whole island (O)" aria-label="See the whole island"><span class="ic">⌂</span><span class="lbl">Whole island</span></button>
+        <button id="support" type="button" title="Buy something it made, or help keep it going" aria-label="Support it" aria-expanded="false" aria-controls="support-pop"><span class="ic">♥</span><span class="lbl"> Support</span></button>
+        <button id="help" type="button" title="What is this? How do I move around?" aria-label="What is this?">?</button>
         <button id="settings" type="button" title="Graphics and sound" aria-label="Settings" aria-expanded="false" aria-controls="settings-pop">⚙</button>
       </div>
     </div>
@@ -50,7 +52,7 @@
       <p class="pop-note">Low graphics runs smoother on older laptops and phones.</p>
     </div>
 
-    <div id="welcome" role="dialog" aria-labelledby="welcome-title" hidden>
+    <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
       <div class="card">
         <h2 id="welcome-title">This is <span class="being-name">Murmel</span>.</h2>
         <p id="welcome-self"></p>
@@ -61,10 +63,19 @@
           <li><b>◎ Find</b> flies you to it. Click a place name or the map to go there.</li>
           <li><b>Talk</b> to it or <b>leave an offering</b> in its panel. It hears you, but decides for itself what to do.</li>
         </ul>
+        <details id="welcome-more">
+          <summary>What am I looking at?</summary>
+          <ul class="how">
+            <li><b>Energy, fed and mood</b> are how it feels. It sleeps when it is tired and eats when it is hungry.</li>
+            <li><b>Mind</b> shows its thoughts as it has them. <b>Journal</b> is what it writes at the end of a stretch of the day, with a short summary of each day on top. <b>Beliefs</b> are what it has come to think about itself and the world. <b>Studio</b> holds what it has made. <b>Posts</b> are what it shares on social media. <b>Abilities</b> are new things it asked to be able to do.</li>
+            <li><b>Its wallet</b> is real money. Every thought costs a little, paid for by what it sells, gifts, and a small monthly top-up from the person who looks after it. If the wallet runs dry, it hibernates.</li>
+            <li>Everything it says and makes is <b>made by an AI</b>. Nobody writes its words for it.</li>
+          </ul>
+        </details>
         <p id="welcome-follow" class="follow-line" hidden></p>
         <div class="actions">
           <button id="welcome-go" type="button" class="primary">Go say hello</button>
-          <button id="welcome-support" type="button" hidden>♥ Support it</button>
+          <button id="welcome-support" type="button">♥ Support it</button>
         </div>
       </div>
     </div>
@@ -72,9 +83,10 @@
     <div id="joystick" hidden aria-hidden="true"><div class="knob"></div></div>
 
     <button id="offscreen" type="button" hidden></button>
-    <button id="panel-open" type="button" title="Show its panel (M)" hidden><span class="being-name">Murmel</span> ◂</button>
+    <button id="panel-open" type="button" title="Show its panel (M)" aria-label="Show its panel" hidden><span class="being-name">Murmel</span> ◂</button>
 
     <aside id="panel">
+      <button id="sheet-handle" type="button" aria-label="Make the panel taller" aria-expanded="false"><span></span></button>
       <header id="who">
         <div class="who-top">
           <h1 id="name">…</h1>
@@ -84,43 +96,49 @@
         <div id="status-line"><span id="mode-badge"></span> <span id="where"></span></div>
       </header>
       <section id="needs">
-        <label>energy <meter id="energy" min="0" max="1"></meter></label>
-        <label>satiety <meter id="satiety" min="0" max="1"></meter></label>
-        <label>mood <meter id="mood" min="-1" max="1"></meter></label>
+        <label title="Rest. It sleeps when this runs low.">energy <meter id="energy" min="0" max="1"></meter></label>
+        <label title="Hunger. It looks for food when this runs low.">fed <meter id="satiety" min="0" max="1"></meter></label>
+        <label title="How it feels, from low to bright.">mood <meter id="mood" min="-1" max="1"></meter></label>
       </section>
       <section id="wallet"></section>
-      <nav id="tabs">
-        <button data-tab="feed" class="active">Mind</button>
-        <button data-tab="journal">Journal</button>
-        <button data-tab="beliefs">Beliefs</button>
-        <button data-tab="studio">Studio</button>
-        <button data-tab="posts">Posts</button>
-        <button data-tab="abilities">Abilities</button>
+      <nav id="tabs" role="tablist" aria-label="What to see">
+        <button type="button" role="tab" aria-selected="true" aria-controls="feed" data-tab="feed" class="active">Mind</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="journal" data-tab="journal">Journal</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="beliefs" data-tab="beliefs">Beliefs</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="studio" data-tab="studio">Studio</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="posts" data-tab="posts">Posts</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="abilities" data-tab="abilities">Abilities</button>
       </nav>
-      <section id="feed" class="tab active"></section>
-      <section id="journal" class="tab"></section>
-      <section id="beliefs" class="tab"></section>
-      <section id="studio" class="tab"></section>
-      <section id="posts" class="tab"></section>
-      <section id="abilities" class="tab"></section>
+      <p id="tab-hint" class="tab-hint">Its thoughts and what happens around it, as it happens.</p>
+      <section id="feed" class="tab active" role="tabpanel" aria-live="polite" aria-relevant="additions"></section>
+      <section id="journal" class="tab" role="tabpanel"></section>
+      <section id="beliefs" class="tab" role="tabpanel"></section>
+      <section id="studio" class="tab" role="tabpanel"></section>
+      <section id="posts" class="tab" role="tabpanel"></section>
+      <section id="abilities" class="tab" role="tabpanel"></section>
       <form id="chat">
+        <label for="chat-text" class="sr-only">Say something to it</label>
         <input id="chat-text" maxlength="280" placeholder="Say something to it…" autocomplete="off" />
         <button type="submit">Say</button>
       </form>
       <details id="offer">
         <summary>Leave an offering</summary>
         <form id="offer-form">
+          <label for="offer-kind" class="sr-only">What to leave</label>
           <select id="offer-kind">
             <option>flower</option><option>seed</option><option>berry</option><option>nectar</option>
             <option>shell</option><option>note</option><option>drawing</option><option>trinket</option>
           </select>
+          <label for="offer-where" class="sr-only">Where to leave it</label>
           <select id="offer-where"></select>
+          <label for="offer-name" class="sr-only">Its name</label>
           <input id="offer-name" maxlength="40" placeholder="Name it" />
+          <label for="offer-desc" class="sr-only">Describe it, or write the note</label>
           <input id="offer-desc" maxlength="200" placeholder="Describe it, or write the note" />
           <button type="submit">Leave it</button>
         </form>
       </details>
-      <div id="visitor">You are <input id="visitor-name" maxlength="24" placeholder="a visitor" /></div>
+      <div id="visitor"><label for="visitor-name">You are</label> <input id="visitor-name" maxlength="24" placeholder="a visitor" /></div>
     </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>

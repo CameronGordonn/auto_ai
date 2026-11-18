@@ -210,7 +210,9 @@ describe('gumroad product types', () => {
       priceUsd: 9,
     });
     expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((n) => n.endsWith('.png'))).toEqual([`${String(a.id).padStart(4, '0')}-tide-hum.png`, `${String(b.id).padStart(4, '0')}-tide-hum.png`]);
+    expect(names.filter((n) => n.endsWith('tide-hum.png'))).toEqual([`${String(a.id).padStart(4, '0')}-tide-hum.png`, `${String(b.id).padStart(4, '0')}-tide-hum.png`]);
+    expect(names).toContain('tides.pdf'); // the whole collection as one zine
+    expect(names.filter((n) => n.endsWith('.pdf'))).toHaveLength(2); // the zine + the poem's own PDF
     const md = bodies[names.findIndex((n) => n.endsWith('.md'))];
     expect(md).toMatch(/AI-generated/);
     expect(md).not.toMatch(/Two hums/);

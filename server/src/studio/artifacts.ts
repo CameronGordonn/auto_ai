@@ -109,6 +109,6 @@ export class Studio {
 export const CHANNELS_FOR_KIND: Record<ArtifactKind, Array<'shop' | 'github'>> = {
   art: ['shop', 'github'],
   writing: ['shop', 'github'],
-  music: ['github'],
+  music: ['shop', 'github'],
   code: ['github'],
 };

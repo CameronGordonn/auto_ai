@@ -87,12 +87,12 @@ export class GitHubPublisher implements Publisher {
     return url;
   }
 
-  async publish({ kind = 'work', artifact, title, description }: PublishInput) {
+  async publish({ kind = 'work', artifact, title, description, beingName }: PublishInput) {
     if (kind !== 'work' || !artifact) throw new Error('GitHub publishes single works only');
     const dir = `${artifact.kind}/${String(artifact.id).padStart(4, '0')}-${slug(title)}`;
     const readme = `# ${title}\n\n${description}\n`;
     const msg = `Release #${artifact.id}: ${title}`;
-    for (const f of exportFiles(artifact)) await this.put(`${dir}/${f.name}`, f.data, msg);
+    for (const f of await exportFiles(artifact, '', beingName)) await this.put(`${dir}/${f.name}`, f.data, msg);
     if (artifact.kind === 'art') await this.put(`${dir}/program.json`, artifact.source, msg);
     await this.put(`${dir}/README.md`, readme, msg);
     return { url: `https://github.com/${this.repo}/tree/${this.branch}/${dir}`, note: 'published to GitHub' };
