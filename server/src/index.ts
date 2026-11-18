@@ -19,6 +19,8 @@ import { clientIp, RateLimiter } from './net/limits.js';
 import { cleanInput } from './safety/text.js';
 import { Alerts } from './notify/alerts.js';
 import { coverPng } from './studio/cover.js';
+import { Metrics, isClickKey } from './world/metrics.js';
+import { buildReview, weekInNumbers } from './world/review.js';
 import { buildFeed, titleFrom, type FeedItem } from './net/feed.js';
 import { buildDigest, dayBounds, dayOf } from './world/digest.js';
 import { Studio } from './studio/artifacts.js';
@@ -42,6 +44,7 @@ const world = new World(db);
 const memory = new Memory(db);
 const ledger = new Ledger(db, configFromEnv());
 const studio = new Studio(db);
+const metrics = new Metrics(db);
 const github = GitHubPublisher.fromEnv();
 const gumroad = GumroadPublisher.fromEnv(process.env, github ? (name, png) => github.hostPreview(name, png) : undefined);
 const tell = (text: string, importance: number) => {
@@ -158,6 +161,32 @@ const apiLimiter = new RateLimiter(Number(process.env.API_RATE_PER_MIN ?? 240), 
 const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
 const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
 const adminFailures = new RateLimiter(10, 15 * 60_000); // wrong admin tokens per IP before a lockout
+const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
+
+// The week in numbers (public-safe aggregates), for the weekly review routine and the being's look-back.
+const VERSION = (process.env.GIT_COMMIT ?? 'unknown').slice(0, 12);
+const review = (days = 7, now = Date.now()) =>
+  buildReview(
+    {
+      db,
+      beingName: world.agent.identity.name || 'The being',
+      wallet: ledger.status(now),
+      shop: gateway.shopReport(now),
+      metrics,
+      requests: abilities
+        .list(200)
+        .filter((a) => a.kind === 'request')
+        .map(({ id, name, description, why, status, note, at }) => ({ id, name, description, why, status, note, at })),
+      beliefs: brain.beliefs,
+      goal: world.agent.goal,
+      journal: memory.journal(40),
+      version: VERSION,
+    },
+    days,
+    now,
+  );
+let reviewCache: { key: string; at: number; body: unknown } | null = null;
+brain.weekInNumbers = () => weekInNumbers(review(7));
 
 function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
   if (adminFailures.blocked(ip)) return 'locked';
@@ -210,9 +239,23 @@ const server = createServer(async (req, res) => {
   let admin = false;
   try {
     if (path.startsWith('/api/') && !apiLimiter.hit(ip)) return json(res, 429, { error: 'slow down' });
+    if (req.method === 'POST' && path === '/api/click') {
+      // A browser reporting a click (Buy, Donate, read/play). Counted per day, never who.
+      const key = url.searchParams.get('k');
+      if (isClickKey(key) && clickLimiter.hit(ip)) metrics.bump(key);
+      res.writeHead(204);
+      return res.end();
+    }
     // ----- public, read-only -----
     if (req.method === 'GET') {
       if (path === '/api/journal') return json(res, 200, memory.journal(50));
+      if (path === '/api/review') {
+        const days = Math.max(1, Math.min(31, Number(url.searchParams.get('days') ?? 7) || 7));
+        const key = String(days);
+        if (!reviewCache || reviewCache.key !== key || Date.now() - reviewCache.at > 10 * 60_000) reviewCache = { key, at: Date.now(), body: review(days) };
+        res.setHeader('cache-control', 'public, max-age=600');
+        return json(res, 200, reviewCache.body);
+      }
       if (path === '/feed.xml') {
         res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=600' });
         return res.end(feedXml());
@@ -396,7 +439,7 @@ const server = createServer(async (req, res) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 15_000;
 
-const net = attachWebSocket(server, world);
+const net = attachWebSocket(server, world, (k) => metrics.bump(k));
 
 // Push changes to clients: events immediately, agent state throttled, items on change.
 let agentDirty = false;

@@ -82,6 +82,8 @@ const MAX_BELIEFS = 12;
 export class Brain {
   /** The being's own social accounts, if its keeper set them up. */
   social?: SocialGateway;
+  /** The week in numbers, for its Sunday-evening look-back (set by the server). */
+  weekInNumbers?: () => string;
   private busy = false;
   private nextThinkAt = 0;
   private lastThoughtAt = 0;
@@ -288,12 +290,36 @@ export class Brain {
     if (accumulated >= this.opts.reflectImportanceThreshold || (wentToSleep && accumulated >= 15)) {
       await this.reflect(now);
     }
+    await this.maybeLookBack(now);
   }
 
-  private async reflect(now: number): Promise<void> {
+  /**
+   * Once a week, on its first moment awake after Sunday 18:00, it sees its week in numbers (what it made,
+   * what visitors clicked, what sold, what it spent) and reflects on what worked. Its lessons become beliefs.
+   */
+  async maybeLookBack(now = Date.now()): Promise<boolean> {
+    if (!this.weekInNumbers || this.world.agent.mode !== 'awake') return false;
+    const last = kvGet<number>(this.db, 'last_lookback');
+    if (last === undefined) {
+      kvSet(this.db, 'last_lookback', now); // its first week starts now
+      return false;
+    }
+    if (last >= lastSundayEvening(now)) return false;
+    kvSet(this.db, 'last_lookback', now);
+    const numbers = this.weekInNumbers();
+    this.world.emit({ type: 'system', actor: 'world', text: `${this.world.agent.identity.name || 'The being'} looks back on its week.`, data: { lookback: true } });
+    this.memory.add('observation', `My week, in numbers:\n${numbers}`, 6, now);
+    await this.reflect(
+      now,
+      `It is the end of your week. Here is your week in numbers:\n${numbers}\n\nLook at what you made, what people noticed or bought, and what it cost you. What seemed to work, what did not, and what will you try differently next week? Put those lessons in your insights.`,
+    );
+    return true;
+  }
+
+  private async reflect(now: number, focus?: string): Promise<void> {
     if (!this.ledger.canThink(now).ok) return;
     const recent = this.memory.since(this.state.lastReflectionAt).slice(-60);
-    if (!recent.length) return;
+    if (!recent.length && !focus) return;
     const d = await this.call(
       {
         system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
@@ -301,6 +327,7 @@ export class Brain {
           'You pause to reflect. These are your experiences since you last reflected:\n' +
           recent.map((m) => `- ${m.text}`).join('\n') +
           (this.state.beliefs.length ? `\n\nWhat you believed until now:\n${this.state.beliefs.map((b) => `- ${b}`).join('\n')}` : '') +
+          (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect.',
         tools: [REFLECT_TOOL],
         mode: this.opts.reflectMode,
@@ -320,6 +347,15 @@ export class Brain {
     }
     this.saveState();
   }
+}
+
+/** The most recent Sunday 18:00 (local time) at or before now. */
+export function lastSundayEvening(now: number): number {
+  const d = new Date(now);
+  d.setHours(18, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay());
+  if (d.getTime() > now) d.setDate(d.getDate() - 7);
+  return d.getTime();
 }
 
 function dedupe(xs: string[]): string[] {

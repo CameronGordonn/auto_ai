@@ -42,7 +42,7 @@ export function cleanVisitorName(raw: unknown, beingName = ''): string {
   return name;
 }
 
-export function attachWebSocket(server: Server, world: World): { broadcast: (m: ServerMessage) => void; count: () => number } {
+export function attachWebSocket(server: Server, world: World, count?: (key: 'visits' | 'chat' | 'offering') => void): { broadcast: (m: ServerMessage) => void; count: () => number } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const visitors = new Set<Visitor>();
   // Rate limits are per IP so reconnecting doesn't reset them.
@@ -95,6 +95,7 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
     }
     const v: Visitor = { ws, ip, name: 'a visitor', lastChatAt: 0, lastOfferingAt: 0 };
     visitors.add(v);
+    count?.('visits');
     send(ws, { type: 'snapshot', snapshot: world.snapshot() });
 
     let burst = 0;
@@ -141,6 +142,7 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
         limits.chat = now;
         if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
+        count?.('chat');
       } else if (msg.type === 'offering') {
         if (typeof msg.locationId !== 'string' || !world.locations.has(msg.locationId)) return;
         const kind = OFFERING_KINDS.find((k) => k === msg.kind);
@@ -169,6 +171,7 @@ export function attachWebSocket(server: Server, world: World): { broadcast: (m: 
           text: `${v.name} left a ${kind} ("${name}") at ${world.loc(msg.locationId).name}.`,
           data: { itemId: id, locationId: msg.locationId, visitor: v.name },
         });
+        count?.('offering');
       }
     };
     ws.on('close', () => {

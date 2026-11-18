@@ -412,6 +412,7 @@ interface WorkSummary {
 }
 
 interface Listing {
+  id: number;
   kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
   channel: string;
   title: string;
@@ -484,7 +485,7 @@ async function loadListings() {
   const support = listings.filter((l) => l.kind === 'membership');
   const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
   const row = (l: Listing) =>
-    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">${l.kind === 'membership' ? '♥ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">${l.kind === 'membership' ? '♥ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
   const donate = $('donate') as HTMLAnchorElement;
   donate.hidden = !tip;
   if (tip) {
@@ -501,7 +502,7 @@ async function loadListings() {
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
 const buyLink = (id: number) => {
   const l = listingFor(id);
-  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">Buy · ${esc(priceText(l))}</a>` : '';
+  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy · ${esc(priceText(l))}</a>` : '';
 };
 
 async function loadStudio() {
@@ -530,6 +531,19 @@ function workStatus(w: WorkSummary): string {
   return esc(s) + (w.exhibitSlot !== null ? ' · on the gallery wall' : '');
 }
 
+/** Count a click on the server (per day, never who). Never blocks the click. */
+function report(key: string) {
+  try {
+    navigator.sendBeacon?.(`/api/click?k=${encodeURIComponent(key)}`);
+  } catch {
+    /* counting is best-effort */
+  }
+}
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest<HTMLElement>('[data-click]');
+  if (a?.dataset.click) report(a.dataset.click);
+});
+
 const WORK_ICON: Record<string, string> = { code: '⌨', writing: '✎', music: '♪', art: '◐' };
 /** Writing the visitor has opened stays open when the studio list refreshes. */
 const openWriting = new Map<number, string>();
@@ -539,6 +553,7 @@ $('studio').addEventListener('click', async (ev) => {
   const card = btn?.closest<HTMLElement>('[data-id]');
   if (!btn || !card) return;
   const id = card.dataset.id;
+  if (btn.classList.contains('play') || btn.classList.contains('read')) report(`work_open:${id}`);
   if (btn.classList.contains('play')) {
     await enableAudio();
     syncSoundButton();
@@ -605,7 +620,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
     if (activeTab === 'journal') void loadJournal();
     if (activeTab === 'beliefs') void loadBeliefs();
-    if (activeTab === 'studio') void loadStudio();
+    if (activeTab === 'studio') (void loadStudio(), report('studio_open'));
     if (activeTab === 'abilities') void loadAbilities();
     if (activeTab === 'posts') void loadFollowLinks();
   }),

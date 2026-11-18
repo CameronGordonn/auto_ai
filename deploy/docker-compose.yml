@@ -5,6 +5,8 @@ services:
   hamlet:
     build:
       context: ..
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     image: hamlet:latest
     restart: unless-stopped
     env_file: ../.env

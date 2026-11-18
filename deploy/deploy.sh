@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Deploy the current commit to the server: back up the world, upload the code, rebuild, restart, check.
+# Run from your own computer, in the repo:  ./deploy/deploy.sh
+# Uses DEPLOY_HOST (default hamlet@193.180.215.52). Uploads committed code only (git archive), never .env.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+HOST="${DEPLOY_HOST:-hamlet@193.180.215.52}"
+SITE="${DEPLOY_SITE:-https://murmel.vps.webdock.cloud}"
+COMMIT="$(git rev-parse --short=12 HEAD)"
+
+if ! git diff --quiet HEAD -- . ':!data' 2>/dev/null; then
+  echo "Note: you have uncommitted changes; only the committed version ($COMMIT) is deployed."
+fi
+
+echo "== backup"
+ssh -o BatchMode=yes "$HOST" 'cd ~/auto_ai/deploy && ./backup.sh 2>&1 | tail -1'
+
+echo "== upload $COMMIT"
+git archive --format=tar HEAD | ssh -o BatchMode=yes "$HOST" 'cd ~/auto_ai && tar -x -C .'
+
+echo "== build and restart"
+ssh -o BatchMode=yes "$HOST" "cd ~/auto_ai/deploy && GIT_COMMIT=$COMMIT docker compose build -q 2>&1 | tail -2 && docker compose up -d 2>&1 | tail -1"
+
+echo "== check"
+for i in $(seq 1 30); do
+  v="$(curl -fsS "$SITE/api/review?days=1" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)"
+  if [ "$v" = "$COMMIT" ]; then echo "live: $COMMIT"; exit 0; fi
+  sleep 3
+done
+echo "The site did not report version $COMMIT within 90 s (it says: ${v:-nothing}). Check: ssh $HOST 'cd ~/auto_ai/deploy && docker compose logs --tail 50 hamlet'" >&2
+exit 1
