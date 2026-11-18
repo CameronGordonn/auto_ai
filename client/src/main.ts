@@ -86,12 +86,8 @@ let shownHeading = 0;
 
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
-const followBtn = $<HTMLButtonElement>('follow');
-nav.onFollowChange((on) => {
-  followBtn.setAttribute('aria-pressed', String(on));
-  followBtn.querySelector('.lbl')!.textContent = on ? 'Following' : 'Follow';
-});
-followBtn.addEventListener('click', () => (nav.following ? nav.setFollowing(false) : nav.findBeing()));
+// ◎ finds it and follows it; it lights up while the camera is following.
+nav.onFollowChange((on) => $('find').setAttribute('aria-pressed', String(on)));
 $('find').addEventListener('click', () => nav.findBeing());
 $('overview').addEventListener('click', () => nav.overview());
 const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
@@ -124,7 +120,7 @@ setPanelOpen(pref.get('panel') !== 'closed');
 // ---------- popovers (support, settings) and the welcome card ----------
 const pops: Array<[button: string, pop: string]> = [
   ['support', 'support-pop'],
-  ['settings', 'settings-pop'],
+  ['menu', 'menu-pop'],
 ];
 function togglePop(popId: string, open?: boolean) {
   for (const [b, p] of pops) {
@@ -135,11 +131,14 @@ function togglePop(popId: string, open?: boolean) {
 }
 for (const [b, p] of pops) $(b).addEventListener('click', (e) => (e.stopPropagation(), togglePop(p)));
 document.addEventListener('pointerdown', (e) => {
-  if (!(e.target as HTMLElement).closest('.pop, #nav-buttons')) togglePop('', false);
+  const t = e.target as HTMLElement;
+  if (!t.closest('.pop, #nav-buttons, #support, #welcome-support')) togglePop('', false);
+  if (!t.closest('#map-slot')) minimap.setExpanded(false);
 });
 function closeOverlays() {
   togglePop('', false);
   showWelcome(false);
+  minimap.setExpanded(false);
 }
 let welcomeOpener: HTMLElement | null = null;
 function showWelcome(show: boolean, more = false) {
@@ -155,7 +154,7 @@ function showWelcome(show: boolean, more = false) {
     welcomeOpener = null;
   }
 }
-$('help').addEventListener('click', () => showWelcome(true, true));
+$('help').addEventListener('click', () => (togglePop('', false), showWelcome(true, true)));
 // Keep keyboard focus inside the welcome card while it is open.
 $('welcome').addEventListener('keydown', (e) => {
   if (e.key !== 'Tab') return;
@@ -226,8 +225,17 @@ marker.add(ring, beam);
 const minimap = new MiniMap({
   onPlace: (id) => flyToPlace(id),
   onBeing: () => nav.findBeing(),
+  onToggle: (open) => {
+    $('map-close').hidden = !open;
+    document.body.classList.toggle('map-open', open);
+  },
 });
-$('map-slot').appendChild(minimap.el);
+$('map-slot').prepend(minimap.el);
+$('map-close').addEventListener('click', () => minimap.setExpanded(false));
+const narrow = matchMedia('(max-width: 720px)');
+const sizeMap = () => (narrow.matches ? minimap.setSizes(76, 230) : minimap.setSizes(112, 260));
+narrow.addEventListener('change', sizeMap);
+sizeMap();
 
 function flyToPlace(id: string) {
   const anchor = world?.locationAnchors.get(id);

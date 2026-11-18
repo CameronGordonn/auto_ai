@@ -25,14 +25,13 @@
     <div id="unborn" hidden>Something is about to come into being…</div>
 
     <div id="nav">
-      <div id="map-slot"></div>
+      <div id="map-slot">
+        <button id="map-close" type="button" title="Make the map small (Esc)" aria-label="Make the map small" hidden>✕</button>
+      </div>
       <div id="nav-buttons">
-        <button id="find" type="button" title="Fly to it and follow (F)" aria-label="Find it"><span class="ic">◎</span><span class="lbl"> Find <span class="being-name">it</span></span></button>
-        <button id="follow" type="button" aria-pressed="true" title="When on, the camera drifts along with it" aria-label="Follow it with the camera"><span class="ic">⇢</span><span class="lbl">Following</span></button>
-        <button id="overview" type="button" title="See the whole island (O)" aria-label="See the whole island"><span class="ic">⌂</span><span class="lbl">Whole island</span></button>
-        <button id="support" type="button" title="Buy something it made, or help keep it going" aria-label="Support it" aria-expanded="false" aria-controls="support-pop"><span class="ic">♥</span><span class="lbl"> Support</span></button>
-        <button id="help" type="button" title="What is this? How do I move around?" aria-label="What is this?">?</button>
-        <button id="settings" type="button" title="Graphics and sound" aria-label="Settings" aria-expanded="false" aria-controls="settings-pop">⚙</button>
+        <button id="find" type="button" title="Find it and follow it (F)" aria-label="Find it and follow it" aria-pressed="true">◎</button>
+        <button id="overview" type="button" title="See the whole island (O)" aria-label="See the whole island">⌂</button>
+        <button id="menu" type="button" title="Help, graphics and sound" aria-label="Menu: help, graphics and sound" aria-expanded="false" aria-controls="menu-pop">⋯</button>
       </div>
     </div>
 
@@ -45,11 +44,11 @@
       <p id="follow-links" class="pop-note" hidden></p>
     </div>
 
-    <div id="settings-pop" class="pop" hidden>
-      <h2>Settings</h2>
+    <div id="menu-pop" class="pop" hidden>
+      <button id="help" type="button">What is this place?</button>
       <button id="quality" type="button" title="Switch graphics quality (reloads the page)">Graphics: High</button>
       <button id="sound" type="button">Sound: off</button>
-      <p class="pop-note">Low graphics runs smoother on older laptops and phones.</p>
+      <p class="pop-note">Low graphics runs smoother on older laptops and phones. Keys: <b>F</b> find it · <b>O</b> whole island · <b>M</b> panel.</p>
     </div>
 
     <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
@@ -60,7 +59,7 @@
         <ul class="how">
           <li class="desk"><b>Walk</b> with WASD or the arrow keys (Shift to run). <b>Drag</b> to look around, <b>scroll</b> to zoom.</li>
           <li class="touch"><b>Walk</b> with the joystick. <b>Drag</b> to look around, <b>pinch</b> to zoom.</li>
-          <li><b>◎ Find</b> flies you to it. Click a place name or the map to go there.</li>
+          <li><b>◎</b> finds it and follows it. Open the <b>map</b> in the corner, or click a place name, to go somewhere else.</li>
           <li><b>Talk</b> to it or <b>leave an offering</b> in its panel. It hears you, but decides for itself what to do.</li>
         </ul>
         <details id="welcome-more">
@@ -90,6 +89,7 @@
       <header id="who">
         <div class="who-top">
           <h1 id="name">…</h1>
+          <button id="support" type="button" title="Buy something it made, or help keep it going" aria-expanded="false" aria-controls="support-pop">♥ Support</button>
           <button id="panel-close" type="button" title="Hide this panel (M)" aria-label="Hide panel">▸</button>
         </div>
         <p id="self"></p>

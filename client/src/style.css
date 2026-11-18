@@ -141,28 +141,38 @@ button[type='submit'] { font: inherit; font-size: 13px; padding: 6px 12px; borde
 .tag-pill:hover { background: #1e1a16; }
 
 .toast {
-  position: fixed; left: 16px; top: 16px; max-width: min(420px, calc(100vw - 32px)); z-index: 5;
+  position: fixed; left: calc((100vw - 372px) / 2); top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px)); z-index: 5;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px;
 }
 
-/* Camera controls and the map, bottom left. */
-#nav { position: fixed; left: 16px; bottom: 16px; z-index: 2; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-#minimap { display: block; border-radius: 50%; box-shadow: 0 2px 12px #0004; }
-#nav-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
-#nav-buttons button {
-  font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(6px);
+/* The dock, top left: a small map that opens larger, and three round buttons. */
+#nav { position: fixed; left: 14px; top: 14px; z-index: 4; display: flex; gap: 8px; align-items: flex-start; }
+#map-slot { position: relative; }
+#minimap { display: block; border-radius: 50%; box-shadow: 0 2px 10px #0004; opacity: 0.72; transition: opacity 0.2s; }
+#minimap:hover, #minimap:focus-visible, #minimap.expanded { opacity: 1; }
+#map-close {
+  position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+  font: inherit; font-size: 13px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1px 6px #0003;
 }
-#nav-buttons button:hover { border-color: var(--accent); }
-#follow .ic, #overview .ic { display: none; }
-#support { color: #c0396b !important; border-color: #c0396b88 !important; font-weight: 600; }
-#help, #settings { width: 34px; padding: 6px 0 !important; text-align: center; }
-#find { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: 600; }
-#follow[aria-pressed='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
+#nav-buttons { display: flex; gap: 6px; }
+#nav-buttons button {
+  width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font: inherit; font-size: 17px; line-height: 1; padding: 0;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(6px); box-shadow: 0 1px 6px #0002;
+  display: grid; place-items: center; opacity: 0.85; transition: opacity 0.2s, border-color 0.2s;
+}
+#nav-buttons button:hover, #nav-buttons button:focus-visible { opacity: 1; border-color: var(--accent); }
+#find[aria-pressed='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); opacity: 1; }
+#menu { font-size: 20px !important; }
+#support {
+  flex: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+  background: transparent; color: #b3305f; border: 1px solid #c0396b88;
+}
+#support:hover, #support[aria-expanded='true'] { background: #c0396b; color: #fff; }
+#who h1 { flex: 1; min-width: 0; }
 
-/* Popovers above the nav: support and settings. */
+/* Popovers: the menu under the dock, Support beside the panel. */
 .pop {
-  position: fixed; left: 16px; bottom: 262px; z-index: 6; width: min(340px, calc(100vw - 32px));
+  position: fixed; left: 14px; top: 136px; z-index: 6; width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - 160px); overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
   backdrop-filter: blur(8px); box-shadow: 0 6px 24px #0004; font-size: 14px;
 }
@@ -195,12 +205,14 @@ button[type='submit'] { font: inherit; font-size: 13px; padding: 6px 12px; borde
 .digest blockquote { margin: 6px 0 2px; padding-left: 8px; border-left: 2px solid var(--accent); font-style: italic; color: var(--muted); }
 .digest-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .digest-head button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; padding: 0 8px; font: inherit; }
-#settings-pop button {
+#support-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
+body.map-open #menu-pop { top: 284px; }
+#menu-pop button {
   display: block; width: 100%; margin: 6px 0; text-align: left; cursor: pointer;
   font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px;
   background: transparent; color: var(--ink); border: 1px solid var(--line);
 }
-#settings-pop button:hover { border-color: var(--accent); }
+#menu-pop button:hover { border-color: var(--accent); }
 .buy { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 600; text-decoration: none; }
 .buy:hover { text-decoration: underline; }
 
@@ -238,8 +250,6 @@ body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
   background: #ffffffcc; box-shadow: 0 2px 8px #0005; pointer-events: none; transition: transform 0.08s;
 }
 #joystick.active .knob { transition: none; }
-body.touch #nav { bottom: auto; top: 12px; }
-body.touch .pop { bottom: auto; top: 250px; }
 
 /* Points the way when the being is off screen. */
 #offscreen {
@@ -250,15 +260,12 @@ body.touch .pop { bottom: auto; top: 250px; }
 #offscreen .arrow { display: inline-block; }
 
 @media (max-width: 720px) {
-  #nav { top: 8px; bottom: auto; left: 8px; flex-direction: row; align-items: flex-start; }
-  #minimap { width: 96px !important; height: 96px !important; }
-  #nav-buttons { flex-direction: column; flex-wrap: nowrap; }
-  #nav-buttons .lbl { display: none; }
-  #nav-buttons .ic, #follow .ic, #overview .ic { display: inline; }
-  #nav-buttons button { width: 38px; height: 38px; padding: 0 !important; font-size: 16px; text-align: center; }
-  .pop, body.touch .pop { top: 8px; bottom: auto; left: 160px; width: calc(100vw - 168px); max-height: 60vh; overflow-y: auto; }
-  .toast { top: auto; bottom: calc(46vh + 16px); left: 8px; }
-  body.panel-closed .toast { bottom: 156px; }
+  #nav { top: 8px; left: 8px; gap: 6px; }
+  #nav-buttons button { width: 38px; height: 38px; }
+  .pop, #support-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
+  body.map-open #menu-pop { top: 246px; }
+  .toast { top: auto; bottom: calc(46vh + 16px); left: 8px; transform: none; }
+  body.panel-closed .toast { bottom: 24px; }
   #panel { top: auto; left: 8px; right: 8px; width: auto; height: 46vh; bottom: 8px; padding: 10px; }
   body.panel-closed #panel { transform: translateY(calc(100% + 24px)); }
   #panel-open { top: auto; bottom: 16px; right: 12px; }
@@ -274,9 +281,7 @@ body.touch .pop { bottom: auto; top: 250px; }
   body.sheet-tall #joystick { display: none; }
   body.sheet-tall .toast { bottom: calc(85vh + 16px); }
 }
-@media (max-width: 420px) {
-  .pop, body.touch .pop { left: 56px; width: calc(100vw - 64px); top: 112px; }
-}
+
 
 #studio .works { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 #studio figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
