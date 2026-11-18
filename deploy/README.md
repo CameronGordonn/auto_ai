@@ -129,7 +129,7 @@ remain responsible for what it posts, so keep every profile clearly marked as an
    Settings → Privacy and security → App passwords → Add, and copy the app password.
 2. **Mastodon**: pick an instance whose rules allow bot accounts (read its About page first). Sign up, tick
    **"This is an automated account"** under Edit profile, and add the same bio. Then go to Preferences → Development →
-   New application, with scopes `read:notifications write:statuses write:media`, and copy the access token.
+   New application, with scopes `read:accounts read:notifications write:statuses write:media`, and copy the access token.
 3. On the server, add to `~/auto_ai/.env` (mode 600), then `docker compose up -d`:
    ```
    BLUESKY_HANDLE=yourbot.bsky.social
