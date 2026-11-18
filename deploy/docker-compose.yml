@@ -1,5 +1,6 @@
 # Run from this directory:  docker compose up -d
-# Reads ../.env (see deploy/README.md). DOMAIN must be set there or in the shell.
+# Reads ../.env (see deploy/README.md). DOMAIN must be set there, with deploy/.env a symlink to it
+# (compose only reads this folder's .env when filling in ${DOMAIN}), or in the shell.
 services:
   hamlet:
     build:

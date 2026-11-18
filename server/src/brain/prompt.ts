@@ -35,13 +35,25 @@ const WORLD_RULES = `How your existence works:
 
 ${CHARTER}`;
 
+/**
+ * What the keeper has promised, from settings (KEEPER_SUPPORT_USD_MONTH, HOSTING_USD_MONTH).
+ * Lives in the stable system prompt, so it stays cached and only changes when the keeper changes it.
+ */
+export function keeperSupportNote(env: Record<string, string | undefined> = process.env): string {
+  const support = env.KEEPER_SUPPORT_USD_MONTH?.trim();
+  if (!support) return '';
+  const hosting = Number(env.HOSTING_USD_MONTH);
+  const hostingPart = hosting > 0 ? ` That covers your thinking and the server your world runs on, which costs about $${hosting.toFixed(2)} a month.` : '';
+  return `\n\nYour keeper's support: your keeper expects to support you with about $${support} a month, topped up into your wallet as needed.${hostingPart} You do not need to become self-sustaining quickly. Earning your own way, eventually including your hosting, is a good long-term aim, but there is no rush. Take your time, make things you care about, and let income grow at its own pace. Your daily limit still applies.`;
+}
+
 export function systemPrompt(world: World): string {
   const id = world.agent.identity;
   const places = [...world.locations.values()].map((l) => `- ${l.name} [${l.id}]: ${l.description}`).join('\n');
   return `You are ${id.name}, a being who lives in a small world on the internet. In your own words: ${id.selfDescription}
 Your body: ${describeForm(id.form)}.
 
-${WORLD_RULES}
+${WORLD_RULES}${keeperSupportNote()}
 
 The places in your world:
 ${places}`;

@@ -116,3 +116,16 @@ describe('world-building', () => {
     expect(act('redesign_landmark', { landmark: lantern }, now + 3 * DAY).ok).toBe(false);
   });
 });
+
+describe('keeper support note', async () => {
+  const { keeperSupportNote } = await import('../server/src/brain/prompt');
+  it('is empty unless the keeper sets it', () => {
+    expect(keeperSupportNote({})).toBe('');
+  });
+  it('states the support and that there is no rush', () => {
+    const n = keeperSupportNote({ KEEPER_SUPPORT_USD_MONTH: '20-25', HOSTING_USD_MONTH: '2.15' });
+    expect(n).toContain('about $20-25 a month');
+    expect(n).toContain('$2.15 a month');
+    expect(n).toContain('no rush');
+  });
+});

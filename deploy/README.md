@@ -60,6 +60,7 @@ echo "DOMAIN=hamlet.example.com" >> .env
 echo "PUBLIC_BASE_URL=https://hamlet.example.com" >> .env
 nano .env       # add ANTHROPIC_API_KEY, GUMROAD_TOKEN, GITHUB_TOKEN/GITHUB_REPO, wallet settings
 chmod 600 .env
+ln -s ../.env deploy/.env   # docker compose reads DOMAIN from deploy/.env
 ```
 
 - `ADMIN_TOKEN` protects the keeper's desk (`/admin.html`). In production the server **refuses to start** if the token is missing or shorter than 24 characters. Save it in your password manager.
