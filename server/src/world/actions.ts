@@ -1,6 +1,7 @@
 // The being's ONLY way to affect anything: validated world actions.
 import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../shared/form.js';
-import { PLANT_KINDS, STRUCTURE_KINDS, type PlantKind, type StructureKind, type ThinkingMode } from '../../../shared/types.js';
+import { GROUND_KINDS, PLANT_KINDS, STRUCTURE_KINDS, type GroundKind, type PlantKind, type StructureKind, type ThinkingMode } from '../../../shared/types.js';
+import { LANDMARK_LIMITS, partsSchema, STRUCTURE_LIMITS, validateDesign } from './design.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { charterConcerns } from '../abilities/charter.js';
 import { hasLinkOrContact } from '../safety/text.js';
@@ -11,7 +12,22 @@ import { ART_PROGRAM_SCHEMA, renderArt } from '../studio/art.js';
 import { GALLERY_SLOTS, validateCodeFiles, WRITING_FORMS, type Studio } from '../studio/artifacts.js';
 import { SCORE_SCHEMA, validateScore } from '../studio/music.js';
 import { EDIBLE_KINDS } from './map.js';
-import { MAX_PLANTS_PER_LOCATION, MAX_STRUCTURES_PER_LOCATION, PLANT_GROWTH, type World } from './world.js';
+import {
+  COMPASS,
+  MAX_PATH_LENGTH,
+  MAX_PLACES,
+  MAX_PLANTS_PER_LOCATION,
+  MAX_STRUCTURES_PER_LOCATION,
+  PLANT_GROWTH,
+  type Compass,
+  type World,
+} from './world.js';
+
+export const FOUND_ENERGY_COST = 0.35;
+export const FOUND_COOLDOWN_MS = 48 * 3600_000;
+export const MAX_PATHS_PER_DAY = 2;
+export const MAX_NEIGHBORS = 5;
+export const REDESIGN_COOLDOWN_MS = 24 * 3600_000;
 
 export const FORM_CHANGE_COOLDOWN_MS = 24 * 3600 * 1000;
 export const FORM_CHANGE_ENERGY_COST = 0.4;
@@ -247,6 +263,45 @@ export const WORLD_TOOLS: ToolDef[] = [
         color: str('main color as #rrggbb'),
       },
     },
+  },
+  {
+    name: 'build_custom',
+    strict: false,
+    description: `Design and build something of your own at your current location, from simple shapes, like a sculptor or architect. Same limits as build (${MAX_BUILDS_PER_DAY} a day, ${MAX_STRUCTURES_PER_LOCATION} per place, ${BUILD_ENERGY_COST * 100}% energy). Up to ${STRUCTURE_LIMITS.maxParts} parts within ${STRUCTURE_LIMITS.extent} m of its center and ${STRUCTURE_LIMITS.maxHeight} m tall. A person is about 1.7 m tall; you are about 1 m.`,
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name', 'description', 'parts'],
+      properties: { name: str('what you call it, max 40 chars'), description: str('what it is, max 200 chars'), parts: partsSchema(STRUCTURE_LIMITS) },
+    },
+  },
+  {
+    name: 'found_place',
+    strict: false,
+    description: `Grow the world: found a new place on open ground ${COMPASS.join('/')} of where you are, joined to here by a path, with a centerpiece you design (up to ${LANDMARK_LIMITS.maxParts} parts, ${LANDMARK_LIMITS.extent} m from center, ${LANDMARK_LIMITS.maxHeight} m tall). Visitors will see it and you can travel there. Costs ${FOUND_ENERGY_COST * 100}% energy; at most one every ${FOUND_COOLDOWN_MS / 3600_000} hours; the island holds ${MAX_PLACES} places.`,
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name', 'description', 'direction', 'ground', 'landmark'],
+      properties: {
+        name: str('the place name, max 40 chars'),
+        description: str('what the place is like, max 200 chars'),
+        direction: { type: 'string', enum: [...COMPASS] },
+        ground: { type: 'string', enum: [...GROUND_KINDS], description: 'pond makes a shallow pool in the middle' },
+        landmark: partsSchema(LANDMARK_LIMITS),
+      },
+    },
+  },
+  {
+    name: 'redesign_landmark',
+    strict: false,
+    description: 'Rebuild the centerpiece of a place you founded, while you are there. Once a day per place.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['landmark'], properties: { landmark: partsSchema(LANDMARK_LIMITS) } },
+  },
+  {
+    name: 'lay_path',
+    description: `Lay a new path from where you are to a place up to ${MAX_PATH_LENGTH} m away that isn't joined yet. At most ${MAX_PATHS_PER_DAY} a day.`,
+    input_schema: { type: 'object', additionalProperties: false, required: ['to_location_id'], properties: { to_location_id: str('id of the place') } },
   },
   {
     name: 'dismantle',
@@ -623,6 +678,86 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.emit({ type: 'built', actor: 'agent', text: `${name} builds a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
       memory.add('event', `I built a ${kind.replace('_', ' ')} called "${bname}" at ${world.loc(a.locationId).name}.`, 6, now);
       return okr(`built ${kind} [${id}]`);
+    }
+    case 'build_custom': {
+      const bname = String(input.name ?? '').trim().slice(0, 40);
+      const description = String(input.description ?? '').trim().slice(0, 200);
+      if (!bname) return fail('give it a name');
+      if (NO_LINKS.test(bname + ' ' + description)) return fail('no links or addresses in the world');
+      const d = validateDesign(input.parts, STRUCTURE_LIMITS);
+      if (!d.ok) return fail(d.error);
+      if (world.structuresAt(a.locationId).length >= MAX_STRUCTURES_PER_LOCATION) return fail('there is no room left to build here');
+      const builtToday = [...world.structures.values()].filter((st) => now - st.builtAt < 86400_000).length;
+      if (builtToday >= MAX_BUILDS_PER_DAY) return fail('you have built enough today');
+      if (a.needs.energy < BUILD_ENERGY_COST) return fail('you are too tired to build');
+      const slot = world.freeSlot(a.locationId);
+      if (slot === null) return fail('there is no room left here');
+      const id = `s-${now.toString(36)}`;
+      const main = d.design.parts[0].color;
+      world.structures.set(id, { id, kind: 'custom', design: d.design, name: bname, description, color: main, locationId: a.locationId, slot, builtAt: now });
+      a.needs.energy -= BUILD_ENERGY_COST;
+      a.needs.mood = Math.min(1, a.needs.mood + 0.06);
+      world.agentChanged();
+      world.worldChanged();
+      world.emit({ type: 'built', actor: 'agent', text: `${name} builds something of its own design at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
+      memory.add('event', `I designed and built "${bname}" (${d.design.parts.length} parts) at ${world.loc(a.locationId).name}.`, 6, now);
+      return okr(`built "${bname}" [${id}] from ${d.design.parts.length} parts`);
+    }
+    case 'found_place': {
+      const pname = String(input.name ?? '').trim().slice(0, 40);
+      const description = String(input.description ?? '').trim().slice(0, 200);
+      const direction = String(input.direction ?? '') as Compass;
+      const ground = String(input.ground ?? '') as GroundKind;
+      if (pname.length < 3) return fail('give the place a name');
+      if (description.length < 10) return fail('describe the place');
+      if (NO_LINKS.test(pname + ' ' + description)) return fail('no links or addresses in the world');
+      if (!(COMPASS as readonly string[]).includes(direction)) return fail(`direction must be one of ${COMPASS.join(', ')}`);
+      if (!(GROUND_KINDS as readonly string[]).includes(ground)) return fail(`ground must be one of ${GROUND_KINDS.join(', ')}`);
+      if ([...world.locations.values()].some((l) => l.name.toLowerCase() === pname.toLowerCase())) return fail('a place already has that name');
+      if (world.locations.size >= MAX_PLACES) return fail('the island is full; redesign or rename places instead');
+      const last = Math.max(0, ...world.foundedPlaces().map((l) => l.foundedAt ?? 0));
+      if (now - last < FOUND_COOLDOWN_MS) return fail(`you founded a place recently; you can found another in ${Math.ceil((FOUND_COOLDOWN_MS - (now - last)) / 3600_000)} hours`);
+      if (a.travel) return fail('stop somewhere first');
+      if (a.needs.energy < FOUND_ENERGY_COST) return fail('you are too tired to found a place');
+      const d = validateDesign(input.landmark, LANDMARK_LIMITS);
+      if (!d.ok) return fail(`landmark: ${d.error}`);
+      const spot = world.findOpenSpot(a.locationId, direction);
+      if (!spot) return fail(`there is no open ground to the ${direction}; try another direction or another place`);
+      const id = `${pname.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'place'}-${now.toString(36).slice(-4)}`;
+      const from = world.loc(a.locationId).name;
+      world.foundPlace(a.locationId, { id, name: pname, description, position: [spot[0], 0, spot[1]], foundedAt: now, ground, landmark: d.design });
+      a.needs.energy -= FOUND_ENERGY_COST;
+      a.needs.mood = Math.min(1, a.needs.mood + 0.1);
+      world.agentChanged();
+      world.emit({ type: 'built', actor: 'agent', text: `${name} founds a new place to the ${direction} of ${from}: ${pname}.`, data: { locationId: id } });
+      memory.add('event', `I founded ${pname} [${id}] to the ${direction} of ${from}: ${description}`, 8, now);
+      return okr(`founded ${pname} [${id}]; a path leads there from ${from}`);
+    }
+    case 'redesign_landmark': {
+      const here = world.loc(a.locationId);
+      if (!here.foundedAt || a.travel) return fail('you can only redesign the centerpiece of a place you founded, while you are there');
+      const last = here.redesignedAt ?? here.foundedAt;
+      if (now - last < REDESIGN_COOLDOWN_MS) return fail('you changed this place recently; let it settle for a day');
+      const d = validateDesign(input.landmark, LANDMARK_LIMITS);
+      if (!d.ok) return fail(`landmark: ${d.error}`);
+      world.setLandmark(here.id, d.design, now);
+      world.emit({ type: 'built', actor: 'agent', text: `${name} rebuilds the centerpiece of ${here.name}.`, data: { locationId: here.id } });
+      return okr(`rebuilt the centerpiece of ${here.name} from ${d.design.parts.length} parts`);
+    }
+    case 'lay_path': {
+      const to = String(input.to_location_id ?? '');
+      const here = world.loc(a.locationId);
+      if (a.travel) return fail('stop somewhere first');
+      if (!world.locations.has(to) || to === here.id) return fail('no such place');
+      const there = world.loc(to);
+      if (here.neighbors.includes(to)) return fail('a path already joins them');
+      const dist = Math.hypot(here.position[0] - there.position[0], here.position[2] - there.position[2]);
+      if (dist > MAX_PATH_LENGTH) return fail(`${there.name} is too far (${Math.round(dist)} m; at most ${MAX_PATH_LENGTH})`);
+      if (here.neighbors.length >= MAX_NEIGHBORS || there.neighbors.length >= MAX_NEIGHBORS) return fail('one of these places already has as many paths as it can hold');
+      if (world.pathsLaidSince(now - 86400_000) >= MAX_PATHS_PER_DAY) return fail('you have laid enough paths today');
+      world.layPath(here.id, to, now);
+      world.emit({ type: 'built', actor: 'agent', text: `${name} lays a path from ${here.name} to ${there.name}.` });
+      return okr(`a path now joins ${here.name} and ${there.name}`);
     }
     case 'dismantle': {
       const st = world.structures.get(String(input.structure_id ?? ''));

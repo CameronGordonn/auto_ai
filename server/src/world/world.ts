@@ -15,6 +15,21 @@ import { SEED_FORM } from '../../../shared/form.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { LOCATIONS, initialItems } from './map.js';
 
+/** The island's usable radius (the client draws beach and sea beyond it). */
+export const ISLAND_RADIUS = 46;
+export const MAX_PLACES = 24;
+/** New places sit this far from where they're founded, and at least MIN_PLACE_GAP from any other place. */
+export const FOUND_DISTANCE: [number, number] = [14, 20];
+export const MIN_PLACE_GAP = 11;
+export const MAX_PATH_LENGTH = 26;
+export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
+export type Compass = (typeof COMPASS)[number];
+/** Compass → angle on the ground plane (north = -z, east = +x). */
+const COMPASS_ANGLE: Record<Compass, number> = {
+  north: -Math.PI / 2, northeast: -Math.PI / 4, east: 0, southeast: Math.PI / 4,
+  south: Math.PI / 2, southwest: (3 * Math.PI) / 4, west: Math.PI, northwest: (-3 * Math.PI) / 4,
+};
+
 /** World units per second for each way of moving. */
 export const SPEED: Record<Locomotion, number> = {
   fly: 6,
@@ -63,7 +78,14 @@ export class World {
     private db: DB,
     now = Date.now(),
   ) {
-    for (const l of LOCATIONS) this.locations.set(l.id, l);
+    for (const l of LOCATIONS) this.locations.set(l.id, { ...l, neighbors: [...l.neighbors] });
+    // Places and paths the being made.
+    for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) this.locations.set(l.id, { ...l, neighbors: [] });
+    for (const [x, y] of kvGet<Array<[string, string, number]>>(db, 'paths') ?? []) this.connect(x, y);
+    for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) {
+      const here = this.locations.get(l.id)!;
+      for (const n of l.neighbors) if (this.locations.has(n) && !here.neighbors.includes(n)) this.connect(l.id, n);
+    }
     const savedItems = kvGet<Item[]>(db, 'items');
     for (const it of savedItems ?? initialItems(now)) this.items.set(it.id, it);
     for (const st of kvGet<Structure[]>(db, 'structures') ?? []) this.structures.set(st.id, st);
@@ -180,6 +202,69 @@ export class World {
     return v;
   }
 
+  private connect(x: string, y: string): void {
+    const a = this.locations.get(x);
+    const b = this.locations.get(y);
+    if (!a || !b || x === y) return;
+    if (!a.neighbors.includes(y)) this.locations.set(x, { ...a, neighbors: [...a.neighbors, y] });
+    const b2 = this.locations.get(y)!;
+    if (!b2.neighbors.includes(x)) this.locations.set(y, { ...b2, neighbors: [...b2.neighbors, x] });
+  }
+
+  /** Open ground in a compass direction from a place, or null if there's none. */
+  findOpenSpot(fromId: string, direction: Compass): [number, number] | null {
+    const from = this.loc(fromId).position;
+    const base = COMPASS_ANGLE[direction];
+    for (const da of [0, 0.25, -0.25, 0.5, -0.5]) {
+      for (let d = FOUND_DISTANCE[0]; d <= FOUND_DISTANCE[1]; d += 2) {
+        const x = from[0] + Math.cos(base + da) * d;
+        const z = from[2] + Math.sin(base + da) * d;
+        if (Math.hypot(x, z) > ISLAND_RADIUS - 4) continue;
+        if ([...this.locations.values()].some((l) => Math.hypot(l.position[0] - x, l.position[2] - z) < MIN_PLACE_GAP)) continue;
+        return [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+      }
+    }
+    return null;
+  }
+
+  foundedPlaces(): Location[] {
+    return [...this.locations.values()].filter((l) => l.foundedAt);
+  }
+
+  /** Adds a new place, joined by a path to `fromId`. */
+  foundPlace(fromId: string, place: Omit<Location, 'neighbors' | 'kind'>): Location {
+    const loc: Location = { ...place, kind: 'clearing', neighbors: [] };
+    this.locations.set(loc.id, loc);
+    this.connect(fromId, loc.id);
+    this.persistPlaces();
+    this.worldChanged();
+    return this.loc(loc.id);
+  }
+
+  layPath(x: string, y: string, now = Date.now()): void {
+    this.connect(x, y);
+    const paths = kvGet<Array<[string, string, number]>>(this.db, 'paths') ?? [];
+    paths.push([x, y, now]);
+    kvSet(this.db, 'paths', paths);
+    this.worldChanged();
+  }
+
+  pathsLaidSince(t: number): number {
+    return (kvGet<Array<[string, string, number]>>(this.db, 'paths') ?? []).filter((p) => (p[2] ?? 0) >= t).length;
+  }
+
+  /** Replace a founded place's centerpiece. */
+  setLandmark(id: string, landmark: Location['landmark'], now = Date.now()): void {
+    const l = this.loc(id);
+    this.locations.set(id, { ...l, landmark, redesignedAt: now });
+    this.persistPlaces();
+    this.worldChanged();
+  }
+
+  private persistPlaces(): void {
+    kvSet(this.db, 'foundedPlaces', this.foundedPlaces());
+  }
+
   renamedAt(id: string): number | undefined {
     return kvGet<Record<string, number>>(this.db, 'placeRenamedAt')?.[id];
   }
@@ -187,6 +272,7 @@ export class World {
   renamePlace(id: string, name: string, now = Date.now()): void {
     const l = this.loc(id);
     this.locations.set(id, { ...l, name });
+    if (l.foundedAt) this.persistPlaces();
     const names = kvGet<Record<string, string>>(this.db, 'placeNames') ?? {};
     names[id] = name;
     kvSet(this.db, 'placeNames', names);

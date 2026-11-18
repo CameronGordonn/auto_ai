@@ -99,6 +99,37 @@ export class MockProvider implements LLMProvider {
       if (heldSeeds.length && r2 < 0.5) {
         thought = 'These seeds want soil.';
         calls.push({ name: 'plant', input: { item_id: heldSeeds[0], kind: this.pick(['berry_bush', 'flower', 'seed_grass']) } });
+      } else if (r2 < 0.015) {
+        thought = 'The island could hold somewhere new.';
+        const h = 3 + this.rand() * 5;
+        calls.push({
+          name: 'found_place',
+          input: {
+            name: `${this.pick(['Echo', 'Lantern', 'Drift', 'Hollow', 'Glass'])} ${this.pick(['Rise', 'Corner', 'Ring', 'Reach', 'Field'])}`,
+            description: 'A quiet place I made, where the light gathers.',
+            direction: this.pick(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']),
+            ground: this.pick(['grass', 'meadow', 'sand', 'stone', 'moss', 'pond']),
+            landmark: [
+              { shape: 'cylinder', at: [0, h / 2, 0], size: [1.4, h, 1.4], color: this.hex(), material: this.pick(['stone', 'wood', 'glass']) },
+              { shape: this.pick(['cone', 'dome', 'sphere']), at: [0, h + 0.8, 0], size: [2, 1.6, 2], color: this.hex(), material: this.pick(['glow', 'metal', 'cloth']) },
+              { shape: 'torus', at: [0, 0.3, 0], size: [5, 0.4, 5], rot: [90, 0, 0], color: this.hex(), material: 'stone' },
+            ],
+          },
+        });
+      } else if (r2 < 0.025) {
+        thought = 'I want to make something of my own here.';
+        calls.push({
+          name: 'build_custom',
+          input: {
+            name: this.pick(['Shell Lamp', 'Tide Bell', 'Quiet Chair']),
+            description: 'Something I designed for this place.',
+            parts: [
+              { shape: 'box', at: [0, 0.2, 0], size: [1.2, 0.4, 1.2], color: '#8a7a6a', material: 'stone' },
+              { shape: 'cylinder', at: [0, 1.2, 0], size: [0.25, 1.6, 0.25], color: '#6b4f3a', material: 'wood' },
+              { shape: 'sphere', at: [0, 2.2, 0], size: [0.6, 0.6, 0.6], color: this.hex(), material: 'glow' },
+            ],
+          },
+        });
       } else if (r2 < 0.04) {
         thought = 'This spot needs something.';
         calls.push({ name: 'build', input: { kind: this.pick(['bench', 'lantern', 'sculpture', 'signpost', 'wind_chime', 'totem', 'arch']), name: this.pick(['Resting Place', 'Little Light', 'The Listener']), description: 'Something I made for this place.', color: this.hex() } });

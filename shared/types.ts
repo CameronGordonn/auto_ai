@@ -57,7 +57,32 @@ export interface Location {
   description: string;
   position: Vec3;
   neighbors: string[];
-  kind: 'burrow' | 'water' | 'tower' | 'garden' | 'market' | 'library' | 'gallery' | 'steps' | 'observatory';
+  kind: 'burrow' | 'water' | 'tower' | 'garden' | 'market' | 'library' | 'gallery' | 'steps' | 'observatory' | 'clearing';
+  /** Places the being founded: when, what the ground is like, and the centerpiece it designed. */
+  foundedAt?: number;
+  redesignedAt?: number;
+  ground?: GroundKind;
+  landmark?: Design;
+}
+
+export const GROUND_KINDS = ['grass', 'meadow', 'sand', 'stone', 'moss', 'pond'] as const;
+export type GroundKind = (typeof GROUND_KINDS)[number];
+
+/** A shape-built 3D design, the way the being makes its own buildings and landmarks. */
+export const DESIGN_SHAPES = ['box', 'cylinder', 'cone', 'sphere', 'dome', 'torus', 'pyramid', 'capsule', 'arch'] as const;
+export type DesignShape = (typeof DESIGN_SHAPES)[number];
+export const DESIGN_MATERIALS = ['matte', 'wood', 'stone', 'glass', 'metal', 'glow', 'moss', 'water', 'cloth'] as const;
+export type DesignMaterial = (typeof DESIGN_MATERIALS)[number];
+export interface DesignPart {
+  shape: DesignShape;
+  at: Vec3; // center, in meters; y is height above the ground
+  size: Vec3; // width, height, depth
+  rot: Vec3; // degrees around x, y, z
+  color: string; // #rrggbb
+  material: DesignMaterial;
+}
+export interface Design {
+  parts: DesignPart[];
 }
 
 export type ItemOrigin = 'world' | 'visitor' | 'agent' | 'plant';
@@ -68,7 +93,9 @@ export type StructureKind = (typeof STRUCTURE_KINDS)[number];
 /** Something the being built. Persists in the world. */
 export interface Structure {
   id: string;
-  kind: StructureKind;
+  kind: StructureKind | 'custom';
+  /** Set for 'custom': the being's own design. */
+  design?: Design;
   name: string;
   description: string; // for signposts this is the sign's text
   color: string; // #rrggbb
