@@ -27,11 +27,13 @@ const PAGES: Record<string, string> = { '/': 'index.html', '/admin': 'admin.html
  * Pages carry %PUBLIC_BASE_URL% where link previews need an absolute address (og:url, og:image).
  * Filled from PUBLIC_BASE_URL; empty when it isn't set, which leaves site-relative paths.
  */
-export function fillPlaceholders(html: string, env: Record<string, string | undefined> = process.env): string {
+export function fillPlaceholders(html: string, env: Record<string, string | undefined> = process.env, meLinks: string[] = []): string {
   const base = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
   // Only an http(s) origin is ever written into the page.
   const safe = /^https?:\/\/[^\s"'<>]+$/.test(base) ? base : '';
-  return html.replaceAll('%PUBLIC_BASE_URL%', safe);
+  // <!--REL_ME-->: <link rel="me"> to the being's own profiles (lets Mastodon show the website as verified).
+  const me = meLinks.filter((u) => /^https:\/\/[^\s"'<>&]+$/.test(u)).map((u) => `<link rel="me" href="${u}" />`).join('');
+  return html.replaceAll('%PUBLIC_BASE_URL%', safe).replaceAll('<!--REL_ME-->', me);
 }
 
 export interface StaticServer {
@@ -40,7 +42,7 @@ export interface StaticServer {
   enabled: boolean;
 }
 
-export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist'): StaticServer {
+export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: () => string[]): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
 
@@ -68,7 +70,7 @@ export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist'): StaticServe
     const ext = extname(file).toLowerCase();
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
     if (ext === '.html') {
-      const body = Buffer.from(fillPlaceholders(readFileSync(file, 'utf8')));
+      const body = Buffer.from(fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []));
       res.writeHead(200, { 'content-type': TYPES[ext], 'content-length': body.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
       res.end(req.method === 'HEAD' ? undefined : body);
       return true;

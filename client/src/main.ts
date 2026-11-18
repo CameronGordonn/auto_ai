@@ -264,12 +264,13 @@ $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
 function addEvent(e: WorldEvent) {
-  if (e.type === 'action' && !e.text.startsWith('New goal') && !e.text.includes('wants a new ability') && !e.text.includes('leaves a note')) {
+  if (e.data?.social) setTimeout(() => void loadFollowLinks(), 8000); // its new post, once the platforms answer
+  if (e.type === 'action' && !e.data?.social && !e.text.startsWith('New goal') && !e.text.includes('wants a new ability') && !e.text.includes('leaves a note')) {
     if (e.data?.artifactId) refreshStudio();
     return; // keep the stream about the mind
   }
   const div = document.createElement('div');
-  div.className = `ev ${e.type}`;
+  div.className = `ev ${e.type}${e.data?.social ? ' social' : ''}`;
   const me = storedName().toLowerCase();
   if (me && String(e.data?.visitor ?? '').toLowerCase() === me && e.actor !== 'visitor') div.classList.add('for-me');
   const who = e.type === 'chat' ? `${esc(String(e.data?.visitor ?? 'visitor'))}: ` : e.type === 'said' ? `${esc(agent?.identity.name ?? '')}: ` : '';
@@ -344,19 +345,50 @@ const priceText = (l: Listing) =>
   l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} / month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0}+` : `$${l.priceUsd ?? '?'}`;
 
 /** What's for sale, for the Support popover and the Studio's Buy links. */
-/** Its own social accounts, so people can follow it outside the island. */
+interface SocialPost {
+  at: number;
+  text: string;
+  artifactId: number | null;
+  links: Array<{ platform: string; url: string }>;
+}
+
+/** Its own social accounts and posts: follow links (Support popover, welcome card) and the Posts tab. */
 async function loadFollowLinks() {
   let accounts: Array<{ platform: string; handle: string; url: string }> = [];
+  let posts: SocialPost[] = [];
   try {
-    accounts = (await (await fetch('/api/social')).json()).accounts ?? [];
+    const d = await (await fetch('/api/social')).json();
+    accounts = d.accounts ?? [];
+    posts = d.posts ?? [];
   } catch {
-    /* keep hidden */
+    return;
   }
   const links = accounts.filter((a) => safeUrl(a.url));
+  const anchors = (cls = '') =>
+    links.map((a) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(cls ? ' ' : ' · ');
+  const name = agent?.identity.name || 'it';
   $('follow-links').hidden = !links.length;
-  $('follow-links').innerHTML = links.length
-    ? `Follow it: ${links.map((a) => `<a href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(' · ')}`
-    : '';
+  $('follow-links').innerHTML = links.length ? `Follow it: ${anchors()}` : '';
+  $('welcome-follow').hidden = !links.length;
+  $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
+  const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
+  $('posts').innerHTML =
+    (links.length ? `<div class="follow-row">Follow ${esc(name)} ${anchors('follow-btn')}</div>` : '') +
+    (posts.length
+      ? posts
+          .map(
+            (p) =>
+              `<div class="ev social-post"><time>${when(p.at)}</time>${esc(p.text)}` +
+              (p.artifactId !== null ? `<img class="post-art" loading="lazy" alt="" src="/api/artifacts/${p.artifactId}/art.svg" />` : '') +
+              `<div class="post-links">${p.links
+                .filter((l) => safeUrl(l.url))
+                .map((l) => `<a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">on ${esc(l.platform)} ↗</a>`)
+                .join(' · ')}</div></div>`,
+          )
+          .join('')
+      : `<p class="ev">${links.length ? 'Nothing posted yet.' : 'It has no social accounts yet.'}</p>`);
+  // A work that isn't art has no picture: drop the empty image.
+  $('posts').querySelectorAll<HTMLImageElement>('img.post-art').forEach((img) => img.addEventListener('error', () => img.remove(), { once: true }));
 }
 
 async function loadListings() {
@@ -482,6 +514,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
     if (activeTab === 'beliefs') void loadBeliefs();
     if (activeTab === 'studio') void loadStudio();
     if (activeTab === 'abilities') void loadAbilities();
+    if (activeTab === 'posts') void loadFollowLinks();
   }),
 );
 

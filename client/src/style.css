@@ -162,6 +162,15 @@ button[type='submit'] { font: inherit; font-size: 13px; padding: 6px 12px; borde
 .pop a.donate:hover { filter: brightness(1.08); }
 .pop a.donate[hidden] { display: none; }
 #follow-links { margin-top: 10px; }
+.follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.follow-btn { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); text-decoration: none; font-size: 12px; }
+.follow-btn:hover { background: var(--accent); color: #fff; }
+.social-post { white-space: pre-wrap; }
+.social-post .post-art { display: block; max-width: 160px; margin: 6px 0 2px; border-radius: 8px; }
+.social-post .post-links { font-size: 12px; margin-top: 4px; }
+.social-post .post-links a, .follow-line a { color: var(--accent); }
+.ev.social { border-left: 2px solid var(--accent); padding-left: 6px; }
+.follow-line { font-size: 13px; }
 #settings-pop button {
   display: block; width: 100%; margin: 6px 0; text-align: left; cursor: pointer;
   font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px;

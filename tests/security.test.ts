@@ -415,6 +415,9 @@ describe('page placeholders', async () => {
   });
   it('falls back to a site-relative path when unset', () => {
     expect(fillPlaceholders(page, {})).toBe('<meta property="og:image" content="/og.png">');
+    expect(fillPlaceholders('<head><!--REL_ME--></head>', {}, ['https://mastodon.social/@murmelbot', 'javascript:alert(1)', 'https://x.example/"><script>'])).toBe(
+      '<head><link rel="me" href="https://mastodon.social/@murmelbot" /></head>',
+    );
   });
   it('never writes anything that could break out of the attribute', () => {
     expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://x.com"><script>alert(1)</script>' })).toBe('<meta property="og:image" content="/og.png">');

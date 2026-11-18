@@ -328,6 +328,21 @@ export class SocialGateway {
     });
   }
 
+  /** Its recent posts for the website, one entry per post with a link for each platform it went to. */
+  publicPosts(limit = 12): Array<{ at: number; text: string; artifactId: number | null; links: Array<{ platform: string; url: string }> }> {
+    const rows = this.recent(200).filter((p) => p.kind === 'post' && p.status === 'posted' && p.url && /^https:\/\//.test(p.url));
+    const out: Array<{ at: number; text: string; artifactId: number | null; links: Array<{ platform: string; url: string }> }> = [];
+    for (const p of rows) {
+      // The same post to several platforms is inserted together (same moment, same words).
+      const same = out.find((o) => o.text === p.text && Math.abs(o.at - p.at) < 60_000);
+      const link = { platform: PLATFORM_LABEL[p.platform], url: p.url! };
+      if (same) same.links.push(link);
+      else if (out.length < limit) out.push({ at: p.at, text: p.text, artifactId: p.artifactId, links: [link] });
+    }
+    for (const o of out) o.links.sort((a, b) => a.platform.localeCompare(b.platform));
+    return out;
+  }
+
   /** For the keeper's desk. */
   status() {
     return {

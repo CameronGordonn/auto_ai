@@ -690,7 +690,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     case 'post_update': {
       if (!ctx.social) return fail('you have no social accounts yet');
       const r = ctx.social.post({ text: input.text, artifactId: input.artifact_id, platforms: input.platforms, link: input.link }, now);
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} posts: "${String(input.text ?? '').slice(0, 140)}"` });
+      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} posts on social media: "${String(input.text ?? '').slice(0, 300)}"`, data: { social: true } });
       return r;
     }
     case 'reply_to_mention': {

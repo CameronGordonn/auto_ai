@@ -29,7 +29,8 @@ if (process.env.NODE_ENV === 'production' && (process.env.ADMIN_TOKEN ?? '').len
   console.error('[server] refusing to start: NODE_ENV=production needs ADMIN_TOKEN of at least 24 characters (try: openssl rand -hex 32)');
   process.exit(1);
 }
-const statics = staticFiles();
+// rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
+const statics = staticFiles(undefined, () => social.publicAccounts().map((a) => a.url));
 const SIM_MS = 250;
 
 const db = openDb(process.env.DB_PATH ?? 'data/world.db');
@@ -163,7 +164,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
         return res.end(png);
       }
-      if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts() });
+      if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts(), posts: social.publicPosts() });
       if (path === '/api/visitors') return json(res, 200, { present: world.present.size, known: world.visitors.size });
       let m = path.match(/^\/api\/artifacts\/(\d+)\/art\.svg$/);
       if (m) {
