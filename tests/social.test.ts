@@ -318,3 +318,29 @@ describe('Mastodon client', () => {
     expect((last.init!.headers as Record<string, string>)['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe('account setup', () => {
+  it('labels the Bluesky profile as a bot, keeping its other fields, and only once', async () => {
+    const puts: unknown[] = [];
+    let labelled = false;
+    const { fn } = fakeFetch([
+      [/createSession/, () => json({ accessJwt: 'a', refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' })],
+      [/getRecord/, () => json({ cid: 'cid1', value: { $type: 'app.bsky.actor.profile', displayName: 'Ilo', description: 'An AI', ...(labelled ? { labels: { values: [{ val: 'bot' }] } } : {}) } })],
+      [/putRecord/, (init) => ((labelled = true), puts.push(JSON.parse(String(init!.body))), json({ uri: 'x', cid: 'cid2' }))],
+    ]);
+    const c = new BlueskyClient('ilo.bsky.social', 'pw', 'https://bsky.test', fn);
+    await c.prepare();
+    await c.prepare();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({
+      swapRecord: 'cid1',
+      record: { displayName: 'Ilo', description: 'An AI', labels: { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'bot' }] } },
+    });
+  });
+
+  it('accepts a bare Mastodon host and refuses the redirect URI', () => {
+    expect(MastodonClient.fromEnv({ MASTODON_URL: 'mastodon.social', MASTODON_TOKEN: 't' })).not.toBeNull();
+    expect(MastodonClient.fromEnv({ MASTODON_URL: 'urn:ietf:wg:oauth:2.0:oob', MASTODON_TOKEN: 't' })).toBeNull();
+    expect(MastodonClient.fromEnv({})).toBeNull();
+  });
+});

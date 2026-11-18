@@ -134,6 +134,25 @@ export class BlueskyClient implements SocialClient {
     return { items, cursor: newest };
   }
 
+  /** Add Bluesky's self-label "bot" to the profile, keeping everything else on it as it is. */
+  async prepare(): Promise<void> {
+    const s = this.session ?? (await this.login());
+    let value: Record<string, unknown> = { $type: 'app.bsky.actor.profile' };
+    let swap: string | undefined;
+    try {
+      const r = (await this.xrpc('GET', 'com.atproto.repo.getRecord', { query: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })) as { value: Record<string, unknown>; cid: string };
+      value = r.value;
+      swap = r.cid;
+    } catch (e) {
+      if (!/RecordNotFound|HTTP 400/.test(String(e))) throw e; // no profile record yet: create one
+    }
+    const labels = (value.labels as { values?: Array<{ val: string }> } | undefined)?.values ?? [];
+    if (labels.some((l) => l.val === 'bot')) return;
+    value.labels = { $type: 'com.atproto.label.defs#selfLabels', values: [...labels, { val: 'bot' }] };
+    await this.xrpc('POST', 'com.atproto.repo.putRecord', { json: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: value, ...(swap ? { swapRecord: swap } : {}) } });
+    console.log('[social] labelled the Bluesky profile as a bot');
+  }
+
   async followers(): Promise<number | null> {
     const r = (await this.xrpc('GET', 'app.bsky.actor.getProfile', { query: { actor: this.session?.did ?? this.handle } })) as { followersCount?: number };
     return r.followersCount ?? null;

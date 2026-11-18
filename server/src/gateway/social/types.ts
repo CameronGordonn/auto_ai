@@ -42,6 +42,8 @@ export interface SocialClient {
   /** New mentions/replies since the last call (the client keeps its own cursor in `since`). */
   mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }>;
   followers(): Promise<number | null>;
+  /** One-time account setup on first connect (e.g. labelling the profile as a bot). Failures are logged, not fatal. */
+  prepare?(): Promise<void>;
 }
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;

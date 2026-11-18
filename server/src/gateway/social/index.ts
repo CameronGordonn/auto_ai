@@ -63,6 +63,7 @@ export interface PostInput {
 
 export class SocialGateway {
   private clients = new Map<Platform, SocialClient>();
+  private prepared = new Set<Platform>();
 
   constructor(
     private db: DB,
@@ -265,6 +266,10 @@ export class SocialGateway {
   async poll(now = Date.now()): Promise<{ delivered: StoredMention[]; skipped: number }> {
     const fresh: StoredMention[] = [];
     for (const [p, client] of this.clients) {
+      if (client.prepare && !this.prepared.has(p)) {
+        this.prepared.add(p);
+        await client.prepare().catch((e) => console.warn(`[social] ${p} setup failed:`, String(e).slice(0, 200)));
+      }
       try {
         const key = `social_cursor_${p}`;
         const cursor = kvGet<string | null>(this.db, key);

@@ -18,9 +18,14 @@ export class MastodonClient implements SocialClient {
   }
 
   static fromEnv(env = process.env, fetchFn: FetchLike = fetch): MastodonClient | null {
-    const url = env.MASTODON_URL?.trim();
-    const token = env.MASTODON_TOKEN?.trim();
-    if (!url || !token || !/^https:\/\//.test(url)) return null;
+    let url = env.MASTODON_URL?.trim() ?? '';
+    const token = env.MASTODON_TOKEN?.trim() ?? '';
+    if (!url && !token) return null;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}\/?$/i.test(url)) url = `https://${url}`; // a bare host like mastodon.social
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(url) || !token) {
+      console.warn(`[social] Mastodon is off: ${!token ? 'MASTODON_TOKEN is empty' : 'MASTODON_URL must be your server\'s address, like https://mastodon.social (not the redirect URI)'}`);
+      return null;
+    }
     return new MastodonClient(url, token, env.MASTODON_HANDLE?.trim() ?? '', fetchFn);
   }
 
