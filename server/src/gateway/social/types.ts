@@ -29,6 +29,8 @@ export interface IncomingMention {
   text: string;
   at: number;
   kind: 'mention' | 'reply' | 'quote';
+  /** Their post on the platform (what the website links to instead of showing their words). */
+  url?: string;
   /** Whatever the client needs later to reply in the right thread. */
   ref: Record<string, unknown>;
 }

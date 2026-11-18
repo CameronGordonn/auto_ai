@@ -149,6 +149,8 @@ async function render() {
   $('abilities').innerHTML = (open.length ? open.map(abilityCard).join('') : '<p class="meta">Nothing waiting.</p>') + (rest.length ? `<details><summary class="meta">${rest.length} decided</summary>${rest.map(abilityCard).join('')}</details>` : '');
   await renderWallet(all);
   await renderSocial();
+  await renderMentions();
+  await renderAlerts();
   $('history').innerHTML = all
     .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
     .map((p) => `<div>#${p.id} ${esc(p.title)}: <b>${esc(p.status)}</b>${p.url ? ` · <a href="${esc(p.url)}" rel="noopener" target="_blank">link</a>` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</div>`)
@@ -248,6 +250,21 @@ $('tell').addEventListener('submit', async (e) => {
   }
 });
 
+async function renderAlerts() {
+  const r = await api<{ enabled: boolean }>('/api/admin/alerts');
+  $('alerts-state').textContent = r.enabled ? 'Phone alerts: on (ntfy).' : 'Phone alerts: off. Set NTFY_TOPIC in the server .env.';
+  $('alerts-test').hidden = !r.enabled;
+}
+
+$('alerts-test').addEventListener('click', async () => {
+  try {
+    const r = await api<{ sent: boolean }>('/api/admin/alerts/test', {});
+    alert(r.sent ? 'Sent. Check your phone.' : 'ntfy did not accept it; see the server log.');
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
+
 $('tipjar').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!confirm('Create the tip jar on Gumroad now?')) return;
@@ -302,6 +319,51 @@ async function renderSocial() {
         .join('')
     : '<p class="meta">Nothing posted yet.</p>';
 }
+
+interface Mention {
+  id: number;
+  platform: string;
+  author: string;
+  text: string;
+  at: number;
+  kind: string;
+  replied: boolean;
+  url: string | null;
+  held: '' | 'muted' | 'blocked';
+}
+
+async function renderMentions() {
+  const r = await api<{ muted: string[]; mentions: Mention[] }>('/api/admin/social/mentions');
+  $('social-muted').innerHTML = r.muted.length
+    ? `Muted: ${r.muted.map((h) => `@${esc(h)} <button data-unmute="${esc(h)}">Unmute</button>`).join(' ')}`
+    : '';
+  const safe = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
+  $('social-mentions').innerHTML = r.mentions.length
+    ? r.mentions
+        .map(
+          (m) =>
+            `<div class="post"><span class="meta">${new Date(m.at).toLocaleString()}<br>${esc(m.platform)} ${esc(m.kind)}<br><b>${m.held ? `held: ${esc(m.held)}` : m.replied ? 'it replied' : 'delivered'}</b></span>` +
+            `<div><b>@${esc(m.author)}</b>: ${esc(m.text)}</div>` +
+            `${safe(m.url) ? `<a href="${esc(safe(m.url)!)}" target="_blank" rel="noopener">view</a>` : ''}` +
+            `${r.muted.includes(m.author.toLowerCase()) ? '' : `<button data-mute="${esc(m.author)}">Mute</button>`}</div>`,
+        )
+        .join('')
+    : '<p class="meta">No mentions yet.</p>';
+}
+
+document.addEventListener('click', async (e) => {
+  const b = (e.target as HTMLElement).closest('button[data-mute], button[data-unmute]') as HTMLButtonElement | null;
+  if (!b) return;
+  const muting = b.dataset.mute !== undefined;
+  const handle = (muting ? b.dataset.mute : b.dataset.unmute)!;
+  if (muting && !confirm(`Mute @${handle}? Their mentions won't reach it and it can't reply to them.`)) return;
+  try {
+    await api('/api/admin/social/mute', { handle, muted: muting });
+    await renderMentions();
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
 
 $('social-pause').addEventListener('click', async () => {
   try {

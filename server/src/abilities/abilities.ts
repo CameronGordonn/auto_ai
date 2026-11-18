@@ -53,6 +53,9 @@ export interface AbilityInput {
 export type AbilityNotice = (text: string, importance: number) => void;
 
 export class AbilityBook {
+  /** Told when a request waits for the keeper (phone alerts). */
+  onPending?: (a: { id: number; name: string; kind: string }) => void;
+
   constructor(
     private db: DB,
     private notify: AbilityNotice,
@@ -165,6 +168,7 @@ export class AbilityBook {
       .run(now, name, kind, description, why, JSON.stringify(params), JSON.stringify(steps), status, status === 'active' ? now : null);
     const id = Number(info.lastInsertRowid);
     if (status === 'active') return { ok: true, result: `ritual "${name}" (#${id}) is now part of you. Use it with perform_ritual.` };
+    this.onPending?.({ id, name, kind });
     return {
       ok: true,
       result:

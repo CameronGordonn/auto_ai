@@ -348,3 +348,53 @@ describe('account setup', () => {
     expect(MastodonClient.fromEnv({})).toBeNull();
   });
 });
+
+describe('mention moderation', () => {
+  const mention = (i: number, author: string, text: string): IncomingMention => ({
+    platform: 'bluesky', externalId: `at://x/m${i}`, author, text, at: NOW + i, kind: 'reply', url: `https://bsky.app/profile/${author}/post/m${i}`, ref: { parent: { uri: `at://x/m${i}`, cid: 'c' } },
+  });
+
+  it('keeps muted people and blocklisted words from the being, tells the keeper, and refuses replies to them', async () => {
+    const held: string[] = [];
+    const { social, act, clients, db } = setup();
+    (social as unknown as { deps: { onHeld: (m: { author: string; held: string }) => void } }).deps.onHeld = (m) => held.push(`${m.author}:${m.held}`);
+    await social.poll(NOW); // first poll only sets the starting point
+    social.setMuted('@Troll.bsky.social', true);
+    clients[0].inbox.push(mention(1, 'troll.bsky.social', 'you are bad'), mention(2, 'kim.bsky.social', 'Is this Pokemon art?'), mention(3, 'sam.bsky.social', 'Lovely island'));
+    const { delivered } = await social.poll(NOW + 10);
+    expect(delivered.map((m) => m.author)).toEqual(['sam.bsky.social']);
+    expect(held).toEqual(['troll.bsky.social:muted', 'kim.bsky.social:blocked']);
+    const all = social.recentMentions();
+    expect(all.find((m) => m.author === 'troll.bsky.social')).toMatchObject({ held: 'muted', text: 'you are bad', url: 'https://bsky.app/profile/troll.bsky.social/post/m1' });
+    const trollId = all.find((m) => m.author === 'troll.bsky.social')!.id;
+    expect(act('reply_to_mention', { mention_id: trollId, text: 'Hello there.' }).result).toMatch(/no such mention/);
+    social.setMuted('sam.bsky.social', true);
+    expect(act('reply_to_mention', { mention_id: delivered[0].id, text: 'Thank you.' }).result).toMatch(/muted/);
+    expect(social.setMuted('sam.bsky.social', false)).toEqual(['troll.bsky.social']);
+    expect(db).toBeTruthy();
+  });
+
+  it('public events name who and where with a link, never their words, and old events are scrubbed', async () => {
+    const { mentionEvent } = await import('../server/src/gateway/social');
+    const e = mentionEvent({ id: 4, platform: 'mastodon', author: 'sam@else.social', kind: 'reply', url: 'https://else.social/@sam/1' }, 'Ilo');
+    expect(e.text).toBe('@sam@else.social replied to Ilo on Mastodon.');
+    expect(JSON.stringify(e.data)).not.toMatch(/said/);
+    expect(e.data.url).toBe('https://else.social/@sam/1');
+
+    const db = openDb(':memory:');
+    db.prepare("INSERT INTO events (at, type, actor, text, data) VALUES (1, 'social', 'visitor', '@x on Bluesky replied: rude words', ?)").run(JSON.stringify({ mentionId: 1, platform: 'Bluesky', author: 'x', said: 'rude words', kind: 'reply' }));
+    new SocialGateway(db, [], { studio: new Studio(db), notify: () => {}, blocklist: BLOCK, linkFor: () => null });
+    const row = db.prepare("SELECT text, data FROM events WHERE type = 'social'").get() as { text: string; data: string };
+    expect(row.text).toBe('@x replied to it on Bluesky.');
+    expect(row.text + row.data).not.toMatch(/rude/);
+  });
+
+  it("the being still reads the words in its perception", async () => {
+    const { perception } = await import('../server/src/brain/prompt');
+    const { world, db } = setup();
+    const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, NOW);
+    const ev = { id: 1, at: NOW, type: 'social' as const, actor: 'visitor' as const, text: '@sam replied to Ilo on Bluesky.', data: { mentionId: 7, platform: 'Bluesky', author: 'sam', kind: 'reply' } };
+    const text = perception({ world, now: NOW, wallet: ledger.status(NOW), newEvents: [ev], lastResults: [], memories: [], beliefs: [], work: [], mentionText: (id) => (id === 7 ? 'what does your island look like?' : undefined) });
+    expect(text).toContain('[mention 7] On Bluesky, @sam replied to you: "what does your island look like?"');
+  });
+});

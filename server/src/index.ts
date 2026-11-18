@@ -10,13 +10,16 @@ import { GitHubPublisher, ManualShopPublisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv } from './gateway/policy.js';
 import { Gateway } from './gateway/queue.js';
-import { BlueskyClient, MastodonClient, PLATFORM_LABEL, pngSize, SocialGateway } from './gateway/social/index.js';
+import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
 import { Router } from './llm/router.js';
 import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from './net/http.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { cleanInput } from './safety/text.js';
+import { Alerts } from './notify/alerts.js';
+import { buildFeed, titleFrom, type FeedItem } from './net/feed.js';
+import { buildDigest, dayBounds, dayOf } from './world/digest.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
 import { thankYouCardPng } from './studio/thankyou.js';
@@ -52,7 +55,15 @@ const gateway = new Gateway(
   tell,
   () => world.agent.identity.name || 'an unnamed being',
 );
+// Phone alerts for the keeper (ntfy). A no-op unless NTFY_TOPIC is set.
+const alerts = Alerts.fromEnv();
+const publicUrl = (process.env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const deskUrl = /^https:\/\//.test(publicUrl) ? `${publicUrl}/admin` : undefined;
+const beingName = () => world.agent.identity.name || 'The being';
+gateway.onPending = (p) =>
+  void alerts.send(`pending-${p.id}`, `${beingName()} wants your approval`, `${p.kind === 'work' ? 'A release' : `A ${p.kind.replace('_', ' ')}`}: "${p.title}"${p.channel === 'shop' ? ` at $${p.priceUsd.toFixed(2)}` : ` on ${p.channel}`}.`, { priority: 'high', click: deskUrl, tags: ['inbox_tray'] });
 const abilities = new AbilityBook(db, tell);
+abilities.onPending = (a) => void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, { click: deskUrl, tags: ['sparkles'] });
 const router = new Router();
 const brain = new Brain(db, world, memory, ledger, router, studio, gateway, abilities);
 
@@ -64,6 +75,8 @@ const social = new SocialGateway(db, socialClients, {
   studio,
   notify: tell,
   blocklist: gateway.cfg.blocklist,
+  alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
+  onHeld: (m) => void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, { priority: 'low', click: deskUrl }),
   linkFor: (target, artifactId) =>
     target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
   image: (a) => {
@@ -75,11 +88,8 @@ const social = new SocialGateway(db, socialClients, {
 brain.social = social;
 const pollSocial = async () => {
   const { delivered, skipped } = await social.poll();
-  for (const m of [...delivered].reverse()) {
-    const where = PLATFORM_LABEL[m.platform];
-    const verb = m.kind === 'reply' ? 'replied' : m.kind === 'quote' ? 'quoted it' : 'mentioned it';
-    world.emit({ type: 'social', actor: 'visitor', text: `@${m.author} on ${where} ${verb}: ${m.text}`, data: { mentionId: m.id, platform: where, author: m.author, said: m.text, kind: m.kind } });
-  }
+  // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
+  for (const m of [...delivered].reverse()) world.emit({ type: 'social', actor: 'visitor', ...mentionEvent(m, world.agent.identity.name || 'it') });
   if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
 };
 if (socialClients.length) {
@@ -93,6 +103,8 @@ const sales = process.env.GUMROAD_TOKEN
       productTitle: (id) => gateway.titleForListing(id),
       income: (amount, detail, now, productId) => {
         ledger.credit(amount, detail, now);
+        const kindOf = productId ? gateway.listingFor(productId)?.kind : undefined;
+        void alerts.send(`sale-${now}-${detail}`, kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!', `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`, { priority: 'high', tags: ['moneybag'] });
         const what = detail.replace(/^sale: /, '');
         const kind = productId ? gateway.listingFor(productId)?.kind : undefined;
         const after = `$${amount.toFixed(2)} after the store's fee`;
@@ -107,6 +119,7 @@ const sales = process.env.GUMROAD_TOKEN
       },
       reversal: (amount, detail, now) => {
         ledger.reverse(amount, detail, now);
+        void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, { tags: ['leftwards_arrow_with_hook'] });
         tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
       },
     })
@@ -119,6 +132,20 @@ if (sales) {
 
 console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.normal} deep=${router.specs.deep}`);
 console.log(`[server] wallet: $${ledger.balance().toFixed(2)} (daily cap $${ledger.cfg.dailyCapUsd})`);
+// Wallet watch: low balance, hibernation, and the monthly top-up reminder (each at most once a day).
+const DAY_MS = 86400_000;
+const walletWatch = () => {
+  const s = ledger.status();
+  if (s.hibernating) void alerts.send('hibernating', `${beingName()} is hibernating`, `Its wallet is at $${s.balance.toFixed(2)}. Top it up from the keeper's desk.`, { priority: 'urgent', click: deskUrl, cooldownMs: DAY_MS });
+  else if (s.balance < Number(process.env.ALERT_LOW_WALLET_USD ?? 2)) void alerts.send('wallet-low', `${beingName()}'s wallet is low`, `$${s.balance.toFixed(2)} left, spending about $${s.burnPerDay.toFixed(2)} a day.`, { priority: 'high', click: deskUrl, cooldownMs: DAY_MS });
+  const last = ledger.lastSupport();
+  if (last && Date.now() - last.at >= 30 * DAY_MS) void alerts.send('topup-due', 'Monthly top-up due', `Last top-up was ${Math.floor((Date.now() - last.at) / DAY_MS)} days ago ($${last.amount.toFixed(2)}).`, { click: deskUrl, cooldownMs: DAY_MS });
+};
+setTimeout(walletWatch, 60_000);
+setInterval(walletWatch, 3600_000);
+void alerts.send('started', `${beingName()}'s server started`, 'It is back up and running.', { priority: 'min' });
+
+console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
 console.log(`[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`);
 console.log(`[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${process.env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`);
 
@@ -139,6 +166,39 @@ function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
 }
 
 const pngCache = new Map<number, Buffer>();
+
+// RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
+let feedCache: { at: number; xml: string } | null = null;
+function feedXml(now = Date.now()): string {
+  if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache.xml;
+  const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
+  const name = world.agent.identity.name || 'The being';
+  const items: FeedItem[] = [
+    ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/`, text: j.text })),
+    ...studio
+      .list(60)
+      .filter((a) => a.status === 'released')
+      .map((a) => ({
+        id: `work-${a.id}`,
+        at: a.at,
+        title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
+        link: gateway.shopLink(a.id) ?? `${base}/`,
+        text: a.statement,
+        ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
+      })),
+    ...social.publicPosts(20).map((p) => ({ id: `post-${p.at}`, at: p.at, title: `Posted: ${titleFrom(p.text)}`, link: p.links[0]?.url ?? `${base}/`, text: p.text })),
+  ];
+  // A digest for each of the last 7 finished days, dated at the end of that day.
+  for (let i = 1; i <= 7; i++) {
+    const day = dayOf(now - i * 86400_000);
+    const d = buildDigest(db, day, name);
+    const b = dayBounds(day);
+    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' ') });
+  }
+  const xml = buildFeed({ title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml` }, items);
+  feedCache = { at: now, xml };
+  return xml;
+}
 const thankYouPngs: Array<Buffer | undefined> = [];
 const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
 
@@ -152,6 +212,18 @@ const server = createServer(async (req, res) => {
     // ----- public, read-only -----
     if (req.method === 'GET') {
       if (path === '/api/journal') return json(res, 200, memory.journal(50));
+      if (path === '/feed.xml') {
+        res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=600' });
+        return res.end(feedXml());
+      }
+      if (path === '/api/digest') {
+        const today = dayOf(Date.now());
+        const day = url.searchParams.get('day') ?? today;
+        if (!dayBounds(day) || day > today) return json(res, 400, { error: 'day must be a date (YYYY-MM-DD), today or earlier' });
+        const prev = dayOf(dayBounds(day)!.from - 12 * 3600_000);
+        const next = day < today ? dayOf(dayBounds(day)!.to + 12 * 3600_000) : null;
+        return json(res, 200, { ...buildDigest(db, day, world.agent.identity.name || 'It'), today: day === today, prev, next });
+      }
       if (path === '/api/wallet') return json(res, 200, { status: ledger.status(), recent: ledger.recent(30) });
       if (path === '/api/mind') return json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity });
       if (path === '/api/artifacts') return json(res, 200, studio.list(60).map(publicArtifact));
@@ -255,6 +327,16 @@ const server = createServer(async (req, res) => {
         return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
       }
       if (req.method === 'GET' && path === '/api/admin/social') return json(res, 200, { ...social.status(), posts: social.recent(60) });
+      if (req.method === 'GET' && path === '/api/admin/alerts') return json(res, 200, { enabled: alerts.enabled });
+      if (req.method === 'POST' && path === '/api/admin/alerts/test') {
+        const sent = await alerts.send(`test-${Date.now()}`, 'Test alert', `Alerts from ${beingName()}'s island work.`, { click: deskUrl });
+        return json(res, 200, { enabled: alerts.enabled, sent });
+      }
+      if (req.method === 'GET' && path === '/api/admin/social/mentions') return json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) });
+      if (req.method === 'POST' && path === '/api/admin/social/mute') {
+        const body = await readBody(req);
+        return json(res, 200, { muted: social.setMuted(String(body.handle ?? ''), body.muted !== false) });
+      }
       if (req.method === 'POST' && path === '/api/admin/social/pause') {
         const body = await readBody(req);
         social.setPaused(body.paused === true);

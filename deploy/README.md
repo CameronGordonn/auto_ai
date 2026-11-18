@@ -119,6 +119,16 @@ docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/wor
 docker compose start hamlet
 ```
 
+## Phone alerts (optional)
+
+Get a notification on your phone when something needs you: a release waiting for approval, a sale or tip,
+a low wallet or a monthly top-up due, a failed post. It uses ntfy (free, no account needed).
+
+1. Install the **ntfy** app (Android / iOS) and tap **+** → subscribe to a topic. Use a long random name such as
+   `murmel-` plus the output of `openssl rand -hex 12`. Anyone who knows the name can read it, so treat it like a password.
+2. Add `NTFY_TOPIC=that-name` to `~/auto_ai/.env` and run `docker compose up -d --force-recreate hamlet`.
+3. On the keeper's desk, press **Send test alert**.
+
 ## Social accounts (optional)
 
 The being can have its own Bluesky and Mastodon accounts. You create them (sign-ups need a human), and you

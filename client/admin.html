@@ -52,6 +52,7 @@
         <section>
           <h2>Wallet</h2>
           <p id="wallet-line" class="meta"></p>
+          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send test alert</button></p>
           <form id="credit" class="row">
             <select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select>
             <input id="amount" type="number" min="0.01" max="500" step="0.01" placeholder="Amount (USD)" />
@@ -76,6 +77,10 @@
           <div id="social-accounts" class="meta"></div>
           <div class="row" style="margin:8px 0"><button id="social-pause" type="button"></button></div>
           <div id="social-posts"></div>
+          <h3 style="margin-top:18px">Mentions</h3>
+          <p class="meta">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
+          <div id="social-muted" class="meta"></div>
+          <div id="social-mentions"></div>
         </section>
         <section><h2>History</h2><div id="history" class="meta"></div></section>
       </div>

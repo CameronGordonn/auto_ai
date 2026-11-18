@@ -64,6 +64,9 @@ export interface Proposal {
 export type GatewayNotice = (text: string, importance: number) => void;
 
 export class Gateway {
+  /** Told when something waits for the keeper's review (phone alerts). */
+  onPending?: (p: Proposal) => void;
+
   constructor(
     private db: DB,
     private studio: Studio,
@@ -148,7 +151,11 @@ export class Gateway {
     return this.queued(Number(info.lastInsertRowid), channel, now);
   }
 
-  private queued(id: number, channel: Channel, now: number, autoApprove = this.cfg.autoApprove.includes(channel)): { ok: boolean; result: string; id: number } {
+  private queued(id: number, channel: Channel, now: number, autoApprove = this.cfg.autoApprove.includes(channel), quiet = false): { ok: boolean; result: string; id: number } {
+    if (!autoApprove && !quiet) {
+      const p = this.get(id);
+      if (p) this.onPending?.(p);
+    }
     if (autoApprove) {
       void this.approve(id, 'auto-approved', now).catch((e) => console.error('[gateway] auto-approve failed', e));
       return { ok: true, result: `proposal #${id} passed the gateway and is being released`, id };
@@ -178,7 +185,7 @@ export class Gateway {
       .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
       .run(now, 'shop', input.title.trim(), input.description.trim() + supportNote(this.beingName()), input.priceUsd, 'pending', input.kind, '[]');
     // The keeper's own proposals are approved by the keeper's endpoint itself.
-    return this.queued(Number(info.lastInsertRowid), 'shop', now, opts.byKeeper ? false : undefined);
+    return this.queued(Number(info.lastInsertRowid), 'shop', now, opts.byKeeper ? false : undefined, opts.byKeeper);
   }
 
   /**

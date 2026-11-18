@@ -42,7 +42,13 @@ export interface StoredMention {
   at: number;
   kind: IncomingMention['kind'];
   replied: boolean;
+  url: string | null;
+  /** Why it was kept from the being: '' (delivered), 'muted' (keeper muted the author), 'blocked' (blocklisted words). */
+  held: '' | 'muted' | 'blocked';
 }
+
+/** A held-back mention, for the keeper (alerts). */
+export type HeldNotice = (m: StoredMention) => void;
 
 export interface SocialDeps {
   studio: Studio;
@@ -50,6 +56,10 @@ export interface SocialDeps {
   blocklist: string[];
   /** Resolves a link option to a URL (null = not available right now). */
   linkFor: (target: Exclude<LinkTarget, 'none'>, artifactId?: number) => string | null;
+  /** Keeper notifications (phone alerts) about posts. */
+  alert?: (key: string, title: string, body: string, opts?: { priority?: 'min' | 'low' | 'default' | 'high'; click?: string }) => void;
+  /** Told when a mention is kept from the being (muted author or blocklisted words). */
+  onHeld?: HeldNotice;
   /** Renders an artwork for the post (null = no image). */
   image?: (a: Artifact) => PostImage | null;
 }
@@ -81,6 +91,10 @@ export class SocialGateway {
       text TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, replied INTEGER NOT NULL DEFAULT 0,
       UNIQUE(platform, external_id)
     );`);
+    const cols = (db.prepare('PRAGMA table_info(social_mentions)').all() as Array<{ name: string }>).map((c) => c.name);
+    if (!cols.includes('url')) db.exec('ALTER TABLE social_mentions ADD COLUMN url TEXT');
+    if (!cols.includes('held')) db.exec("ALTER TABLE social_mentions ADD COLUMN held TEXT NOT NULL DEFAULT ''");
+    scrubSocialEvents(db);
     // A restart mid-post: it may or may not have gone out, so the keeper checks rather than it posting twice.
     db.prepare("UPDATE social_posts SET status = 'failed', note = 'interrupted while posting: check the profile' WHERE status = 'posting'").run();
   }
@@ -125,9 +139,7 @@ export class SocialGateway {
     return r ? this.postRow(r) : undefined;
   }
 
-  mention(id: number): (StoredMention & { ref: Record<string, unknown> }) | undefined {
-    const r = this.db.prepare('SELECT * FROM social_mentions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    if (!r) return undefined;
+  private mentionRow(r: Record<string, unknown>): StoredMention & { ref: Record<string, unknown> } {
     return {
       id: r.id as number,
       platform: r.platform as Platform,
@@ -136,8 +148,42 @@ export class SocialGateway {
       at: r.at as number,
       kind: r.kind as IncomingMention['kind'],
       replied: r.replied === 1,
+      url: (r.url as string | null) ?? null,
+      held: ((r.held as string) || '') as StoredMention['held'],
       ref: JSON.parse(r.ref as string) as Record<string, unknown>,
     };
+  }
+
+  mention(id: number): (StoredMention & { ref: Record<string, unknown> }) | undefined {
+    const r = this.db.prepare('SELECT * FROM social_mentions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return r ? this.mentionRow(r) : undefined;
+  }
+
+  /** For the keeper's desk: everything that came in, held or not, with the full text. */
+  recentMentions(limit = 50): StoredMention[] {
+    return (this.db.prepare('SELECT * FROM social_mentions ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => {
+      const { ref: _ref, ...m } = this.mentionRow(r);
+      return m;
+    });
+  }
+
+  get muted(): string[] {
+    return kvGet<string[]>(this.db, 'social_muted') ?? [];
+  }
+
+  isMuted(author: string): boolean {
+    return this.muted.includes(author.trim().replace(/^@/, '').toLowerCase());
+  }
+
+  /** Keeper: stop (or resume) passing someone's mentions to the being. */
+  setMuted(handle: string, muted: boolean): string[] {
+    const h = cleanInput(handle, 100).replace(/^@/, '').toLowerCase();
+    if (!h) throw new Error('no handle');
+    const list = new Set(this.muted);
+    if (muted) list.add(h);
+    else list.delete(h);
+    kvSet(this.db, 'social_muted', [...list]);
+    return [...list];
   }
 
   /** Counts the rules need. Failed and deleted posts still count, so retrying cannot get around the limits. */
@@ -202,7 +248,8 @@ export class SocialGateway {
   reply(mentionId: number, rawText: unknown, now = Date.now()): { ok: boolean; result: string } {
     if (this.paused) return { ok: false, result: 'your keeper has paused social posting for now' };
     const m = this.mention(mentionId);
-    if (!m) return { ok: false, result: 'no such mention' };
+    if (!m || m.held) return { ok: false, result: 'no such mention' };
+    if (this.isMuted(m.author)) return { ok: false, result: 'your keeper has muted that person' };
     if (m.replied) return { ok: false, result: 'you already replied to that' };
     const client = this.clients.get(m.platform);
     if (!client) return { ok: false, result: `you no longer have a ${PLATFORM_LABEL[m.platform]} account` };
@@ -234,12 +281,14 @@ export class SocialGateway {
       .post(text, opts)
       .then((r) => {
         this.db.prepare("UPDATE social_posts SET status = 'posted', url = ?, external_id = ? WHERE id = ?").run(r.url, r.id, id);
+        this.deps.alert?.(`post-${id}`, `${PLATFORM_LABEL[platform]} ${this.getPost(id)?.kind ?? 'post'}`, text, { priority: 'low', click: r.url });
       })
       .catch((e) => {
         console.warn(`[social] ${platform} post failed:`, String(e).slice(0, 300));
         this.db.prepare("UPDATE social_posts SET status = 'failed', note = ? WHERE id = ?").run(String(e).slice(0, 500), id);
         const row = this.getPost(id);
         if (row?.mentionId) this.db.prepare('UPDATE social_mentions SET replied = 0 WHERE id = ?').run(row.mentionId);
+        this.deps.alert?.(`post-failed-${id}`, `A ${PLATFORM_LABEL[platform]} ${row?.kind ?? 'post'} failed`, `${text.slice(0, 200)}\n\n${String(e).slice(0, 200)}`);
         this.deps.notify(`Your ${row?.kind === 'reply' ? 'reply' : 'post'} on ${PLATFORM_LABEL[platform]} did not go through ("${text.slice(0, 60)}${text.length > 60 ? '…' : ''}").`, 4);
       })
       .finally(() => this.sending.delete(job));
@@ -277,12 +326,18 @@ export class SocialGateway {
         const r = await client.mentions(cursor ?? null);
         if (r.cursor !== cursor) kvSet(this.db, key, r.cursor);
         if (first) continue;
-        const ins = this.db.prepare('INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        const ins = this.db.prepare('INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref, url, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         for (const m of r.items) {
           const author = cleanInput(m.author, 100);
           const text = cleanInput(m.text, 500);
-          const res = ins.run(p, m.externalId, author, text, m.at || now, m.kind, JSON.stringify(m.ref));
-          if (res.changes === 1) fresh.push({ id: Number(res.lastInsertRowid), platform: p, author, text, at: m.at || now, kind: m.kind, replied: false });
+          const url = m.url && /^https:\/\/[^\s"'<>]+$/.test(m.url) ? m.url : null;
+          // Muted people and blocklisted words (in the text or the handle) are kept from the being; the keeper still sees them.
+          const held: StoredMention['held'] = this.isMuted(author) ? 'muted' : blockedTerms(`${author}\n${text}`, this.deps.blocklist).length ? 'blocked' : '';
+          const res = ins.run(p, m.externalId, author, text, m.at || now, m.kind, JSON.stringify(m.ref), url, held);
+          if (res.changes !== 1) continue;
+          const row: StoredMention = { id: Number(res.lastInsertRowid), platform: p, author, text, at: m.at || now, kind: m.kind, replied: false, url, held };
+          if (held) this.deps.onHeld?.(row);
+          else fresh.push(row);
         }
       } catch (e) {
         console.warn(`[social] ${p} mentions poll failed:`, String(e).slice(0, 200));
@@ -353,6 +408,30 @@ export class SocialGateway {
         followers: kvGet<{ n: number | null }>(this.db, `social_followers_${p}`)?.n ?? null,
       })),
     };
+  }
+}
+
+/**
+ * The public event for a mention: who and where, never their words (those stay in social_mentions for the
+ * being and the keeper). Also rewrites older events that still carried the text.
+ */
+export function mentionEvent(m: Pick<StoredMention, 'id' | 'platform' | 'author' | 'kind' | 'url'>, beingName: string) {
+  const where = PLATFORM_LABEL[m.platform];
+  const verb = m.kind === 'reply' ? 'replied to' : m.kind === 'quote' ? 'quoted' : 'mentioned';
+  return {
+    text: `@${m.author} ${verb} ${beingName} on ${where}.`,
+    data: { mentionId: m.id, platform: where, author: m.author, kind: m.kind, ...(m.url ? { url: m.url } : {}) },
+  };
+}
+
+function scrubSocialEvents(db: DB): void {
+  const rows = db.prepare("SELECT id, data FROM events WHERE type = 'social' AND data LIKE '%\"said\"%'").all() as Array<{ id: number; data: string }>;
+  const upd = db.prepare('UPDATE events SET text = ?, data = ? WHERE id = ?');
+  for (const r of rows) {
+    const d = JSON.parse(r.data) as Record<string, unknown>;
+    delete d.said;
+    const verb = d.kind === 'reply' ? 'replied to' : d.kind === 'quote' ? 'quoted' : 'mentioned';
+    upd.run(`@${String(d.author)} ${verb} it on ${String(d.platform)}.`, JSON.stringify(d), r.id);
   }
 }
 

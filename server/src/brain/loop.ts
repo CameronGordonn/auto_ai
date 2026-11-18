@@ -232,7 +232,8 @@ export class Brain {
     for (const e of newEvents) {
       if (e.type === 'chat') this.memory.add('visitor', `${e.data?.visitor ?? 'A visitor'} said to me: ${e.text}`, 5, e.at);
       if (e.type === 'offering') this.memory.add('visitor', e.text, 6, e.at);
-      if (e.type === 'social') this.memory.add('visitor', `On ${e.data?.platform ?? 'social media'}, @${e.data?.author ?? 'someone'} wrote to me: ${e.data?.said ?? e.text}`, 5, e.at);
+      const said = e.type === 'social' ? this.social?.mention(Number(e.data?.mentionId))?.text : undefined;
+      if (said) this.memory.add('visitor', `On ${e.data?.platform ?? 'social media'}, @${e.data?.author ?? 'someone'} wrote to me: ${said}`, 5, e.at);
     }
 
     const here = this.world.loc(a.locationId);
@@ -255,6 +256,7 @@ export class Brain {
           abilities: this.abilities,
           shop: this.gateway.shopReport(now),
           social: this.social?.summary(now),
+          mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
         tools: this.social?.platforms.length ? WORLD_TOOLS : WORLD_TOOLS.filter((t) => !SOCIAL_TOOLS.has(t.name)),

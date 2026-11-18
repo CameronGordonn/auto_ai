@@ -169,8 +169,14 @@ button[type='submit'] { font: inherit; font-size: 13px; padding: 6px 12px; borde
 .social-post .post-art { display: block; max-width: 160px; margin: 6px 0 2px; border-radius: 8px; }
 .social-post .post-links { font-size: 12px; margin-top: 4px; }
 .social-post .post-links a, .follow-line a { color: var(--accent); }
-.ev.social { border-left: 2px solid var(--accent); padding-left: 6px; }
+.ev.own-post { border-left: 2px solid var(--accent); padding-left: 6px; }
+.ev.social a { color: var(--accent); }
 .follow-line { font-size: 13px; }
+.digest { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0 10px; font-size: 13px; }
+.digest p { margin: 4px 0; }
+.digest blockquote { margin: 6px 0 2px; padding-left: 8px; border-left: 2px solid var(--accent); font-style: italic; color: var(--muted); }
+.digest-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.digest-head button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; padding: 0 8px; font: inherit; }
 #settings-pop button {
   display: block; width: 100%; margin: 6px 0; text-align: left; cursor: pointer;
   font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px;

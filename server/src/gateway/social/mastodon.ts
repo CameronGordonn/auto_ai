@@ -82,7 +82,7 @@ export class MastodonClient implements SocialClient {
       type: string;
       created_at: string;
       account: { id: string; acct: string };
-      status?: { id: string; content: string; in_reply_to_account_id: string | null };
+      status?: { id: string; url?: string; content: string; in_reply_to_account_id: string | null };
     }>;
     let cursor = since;
     const items: IncomingMention[] = [];
@@ -97,6 +97,7 @@ export class MastodonClient implements SocialClient {
         text: htmlToText(n.status.content).replace(/^(\s*@[\w.@-]+)+\s*/, ''),
         at: Date.parse(n.created_at),
         kind: n.status.in_reply_to_account_id === this.selfId ? 'reply' : 'mention',
+        url: n.status.url,
         ref: { statusId: n.status.id },
       });
     }

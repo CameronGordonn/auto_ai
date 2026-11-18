@@ -128,6 +128,7 @@ export class BlueskyClient implements SocialClient {
         text: (n.record?.text ?? '').replace(/^(\s*@[\w.-]+)+\s*/, ''),
         at,
         kind: n.reason as IncomingMention['kind'],
+        url: `https://bsky.app/profile/${n.author.handle}/post/${n.uri.split('/').pop()}`,
         ref: { parent: { uri: n.uri, cid: n.cid }, root: n.record?.reply?.root ?? { uri: n.uri, cid: n.cid } },
       });
     }

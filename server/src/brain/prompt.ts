@@ -112,6 +112,8 @@ export interface PerceptionInput {
   /** Minutes since anything came from outside (0 = something did). */
   quietMinutes?: number;
   shop?: ShopLine[];
+  /** What someone wrote in a mention (kept out of public events). */
+  mentionText?: (id: number) => string | undefined;
   /** One line about its social accounts (see SocialGateway.summary). */
   social?: string;
 }
@@ -148,7 +150,7 @@ export function perception(p: PerceptionInput): string {
           .map((e) => {
             if (e.type === 'chat') return `- A visitor named ${e.data?.visitor ?? 'someone'} said to you: ${JSON.stringify(e.text)}`;
             if (e.type === 'social')
-              return `- [mention ${e.data?.mentionId}] On ${e.data?.platform}, @${e.data?.author} ${e.data?.kind === 'reply' ? 'replied to you' : e.data?.kind === 'quote' ? 'quoted you' : 'mentioned you'}: ${JSON.stringify(e.data?.said ?? e.text)}`;
+              return `- [mention ${e.data?.mentionId}] On ${e.data?.platform}, @${e.data?.author} ${e.data?.kind === 'reply' ? 'replied to you' : e.data?.kind === 'quote' ? 'quoted you' : 'mentioned you'}: ${JSON.stringify(p.mentionText?.(Number(e.data?.mentionId)) ?? '(could not be read)')}`;
             if (e.type === 'offering') return `- ${e.text}`;
             return `- ${e.text}`;
           })
