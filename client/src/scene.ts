@@ -1,18 +1,19 @@
-// The hamlet: terrain, landmarks for each location, items, and the day/night cycle.
+// The hamlet: terrain, sky, plants, every place and what's in it, and the day/night cycle.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { Item, Location, Plant, Structure } from '../../shared/types';
+import { buildDesign, glowMaterials, material } from './gfx/materials';
+import { hash } from './gfx/noise';
+import { buildPost } from './gfx/post';
+import { buildSky } from './gfx/sky';
+import { buildTerrain, Ground } from './gfx/terrain';
+import { noiseNormal } from './gfx/textures';
+import { buildFireflies, buildVegetation } from './gfx/vegetation';
 
-const ISLAND_RADIUS = 52;
-
-function hash(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
+export type Quality = 'high' | 'low';
 
 const std = (color: string, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, ...extra });
+  new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...extra });
 
 export interface WorldView {
   scene: THREE.Scene;
@@ -24,121 +25,90 @@ export interface WorldView {
   setDecor(structures: Structure[], plants: Plant[]): void;
   /** Place names can change (the being names places). */
   setPlaceNames(locations: Location[]): void;
+  /** Places and paths can be added (the being founds places and lays paths). */
+  syncLocations(locations: Location[]): void;
+  heightAt(x: number, z: number): number;
   locationAnchors: Map<string, THREE.Vector3>;
+  render(camera: THREE.Camera): void;
+  setSize(w: number, h: number): void;
+  /** 0 by day, 1 at night. */
+  night(): number;
 }
 
-export function buildWorld(locations: Location[]): WorldView {
+export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer, quality: Quality): WorldView {
   const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2('#bcd6e8', 0.0055);
   const night: Refs = { lanterns: [], beacon: null, water: null, frames: [] };
 
-  // ---------- lights & sky ----------
-  const hemi = new THREE.HemisphereLight('#cfe3ff', '#4a3d2e', 0.8);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff1d6', 2);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 200 });
-  scene.add(sun, sun.target);
-  scene.fog = new THREE.Fog('#a9c4d8', 50, 140);
+  const sky = buildSky();
+  sky.sun.shadow.mapSize.set(quality === 'high' ? 4096 : 1024, quality === 'high' ? 4096 : 1024);
+  scene.add(sky.group);
 
-  // ---------- terrain: an island that crumbles into fog at the edge ----------
-  const ground = new THREE.CircleGeometry(ISLAND_RADIUS, 96, 0, Math.PI * 2);
-  ground.rotateX(-Math.PI / 2);
-  const gp = ground.attributes.position;
-  const colors: number[] = [];
-  const cA = new THREE.Color('#7d9a62');
-  const cB = new THREE.Color('#a8b86f');
-  const tmp = new THREE.Color();
-  for (let i = 0; i < gp.count; i++) {
-    const x = gp.getX(i);
-    const z = gp.getZ(i);
-    const n = Math.sin(x * 0.21) * Math.cos(z * 0.17) + Math.sin((x + z) * 0.07);
-    gp.setY(i, n * 0.35 - Math.max(0, Math.hypot(x, z) - ISLAND_RADIUS + 6) * 0.6);
-    tmp.copy(cA).lerp(cB, (n + 2) / 4);
-    colors.push(tmp.r, tmp.g, tmp.b);
-  }
-  ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  ground.computeVertexNormals();
-  const groundMesh = new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
-  groundMesh.receiveShadow = true;
-  scene.add(groundMesh);
-  // cliff skirt
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(ISLAND_RADIUS, ISLAND_RADIUS * 0.55, 18, 64, 1, true), std('#6b5a48', { side: THREE.DoubleSide }));
-  skirt.position.y = -9.3;
-  scene.add(skirt);
+  const ground = new Ground();
+  ground.setLocations(locations);
+  const terrain = buildTerrain(ground);
+  scene.add(terrain.mesh, terrain.sea, terrain.foam);
+  const veg = buildVegetation(ground, quality);
+  scene.add(veg.group);
+  const fireflies = buildFireflies(ground);
+  scene.add(fireflies.points);
+  const post = buildPost(renderer, quality === 'high');
+  const heightAt = (x: number, z: number) => ground.heightAt(x, z);
 
-  // ---------- paths ----------
-  const pathMat = std('#c9b48f');
-  const seen = new Set<string>();
-  const byId = new Map(locations.map((l) => [l.id, l]));
-  for (const l of locations) {
-    for (const n of l.neighbors) {
-      const key = [l.id, n].sort().join('|');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const o = byId.get(n)!;
-      const a = new THREE.Vector3(...l.position);
-      const b = new THREE.Vector3(...o.position);
-      const len = a.distanceTo(b);
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.06, len), pathMat);
-      p.position.copy(a).add(b).multiplyScalar(0.5).setY(0.32);
-      p.lookAt(b.x, 0.32, b.z);
-      p.receiveShadow = true;
-      scene.add(p);
-    }
-  }
-
-  // ---------- landmarks ----------
+  // ---------- places ----------
   const locationAnchors = new Map<string, THREE.Vector3>();
   const placeLabels = new Map<string, HTMLDivElement>();
-  for (const l of locations) {
-    const g = new THREE.Group();
-    g.position.set(...l.position);
-    g.rotation.y = hash(l.id) * Math.PI * 2;
-    buildLandmark(l, g, night);
-    g.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
-    });
-    scene.add(g);
-    const labelEl = document.createElement('div');
-    labelEl.className = 'place-label';
-    labelEl.textContent = l.name;
-    labelEl.dataset.loc = l.id;
-    labelEl.title = `Go to ${l.name}`;
-    placeLabels.set(l.id, labelEl);
-    const label = new CSS2DObject(labelEl);
-    label.position.set(l.position[0], 7, l.position[2]);
-    scene.add(label);
-    locationAnchors.set(l.id, new THREE.Vector3(...l.position));
-  }
+  const places = new Map<string, { group: THREE.Group; label: CSS2DObject; key: string }>();
+  let byId = new Map(locations.map((l) => [l.id, l]));
+  let groundKey = '';
 
-  // ---------- scattered trees & rocks for texture ----------
-  const treeMat = std('#5d7f4a');
-  const trunkMat = std('#6b4f3a');
-  const rockMat = std('#9a958a');
-  for (let i = 0; i < 70; i++) {
-    const a = hash('t' + i) * Math.PI * 2;
-    const r = 8 + hash('r' + i) * (ISLAND_RADIUS - 12);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (locations.some((l) => Math.hypot(l.position[0] - x, l.position[2] - z) < 7)) continue;
-    if (hash('k' + i) < 0.7) {
-      const t = new THREE.Group();
-      const h = 1.5 + hash('h' + i) * 2.5;
-      t.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, h, 6).translate(0, h / 2, 0), trunkMat));
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + hash('c' + i), 0), treeMat);
-      crown.position.y = h + 0.6;
-      t.add(crown);
-      t.position.set(x, 0, z);
-      t.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
-      scene.add(t);
-    } else {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.4 + hash('s' + i) * 0.8, 0), rockMat);
-      rock.position.set(x, 0.2, z);
-      rock.rotation.set(hash('x' + i) * 3, hash('y' + i) * 3, 0);
-      scene.add(rock);
+  const placeKey = (l: Location) => `${l.kind}|${l.ground ?? ''}|${JSON.stringify(l.landmark ?? null)}`;
+  const syncLocations = (locs: Location[]) => {
+    byId = new Map(locs.map((l) => [l.id, l]));
+    for (const l of locs) {
+      const key = placeKey(l);
+      const have = places.get(l.id);
+      if (have && have.key === key) continue;
+      if (have) {
+        scene.remove(have.group);
+        have.group.remove(have.label);
+      }
+      const g = new THREE.Group();
+      g.position.set(l.position[0], 0, l.position[2]);
+      g.rotation.y = l.foundedAt ? 0 : hash(l.id) * Math.PI * 2;
+      buildLandmark(l, g, night);
+      g.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) o.castShadow = o.receiveShadow = true;
+      });
+      let labelEl = placeLabels.get(l.id);
+      if (!labelEl) {
+        labelEl = document.createElement('div');
+        labelEl.className = 'place-label';
+        labelEl.dataset.loc = l.id;
+        placeLabels.set(l.id, labelEl);
+      }
+      labelEl.textContent = l.name;
+      labelEl.title = `Go to ${l.name}`;
+      const label = have?.label ?? new CSS2DObject(labelEl);
+      label.position.set(l.position[0], 7, l.position[2]);
+      scene.add(g);
+      scene.add(label);
+      places.set(l.id, { group: g, label, key });
+      locationAnchors.set(l.id, new THREE.Vector3(l.position[0], 0, l.position[2]));
     }
-  }
+    // Reshape the ground only when places or paths actually changed.
+    const gk = JSON.stringify(locs.map((l) => [l.id, l.position[0], l.position[2], l.ground, [...l.neighbors].sort()]));
+    if (gk !== groundKey) {
+      const first = groundKey === '';
+      groundKey = gk;
+      ground.setLocations(locs);
+      if (!first) {
+        terrain.rebuild();
+        veg.rebuild();
+      }
+    }
+  };
+  syncLocations(locations);
 
   // ---------- items ----------
   const itemGroup = new THREE.Group();
@@ -148,7 +118,7 @@ export function buildWorld(locations: Location[]): WorldView {
   const setItems = (items: Item[]) => {
     const live = new Set<string>();
     for (const it of items) {
-      if (!it.locationId || it.heldByAgent) continue;
+      if (!it.locationId || it.heldByAgent || !byId.has(it.locationId)) continue;
       live.add(it.id);
       if (itemMeshes.has(it.id)) {
         const m = itemMeshes.get(it.id)!;
@@ -159,7 +129,9 @@ export function buildWorld(locations: Location[]): WorldView {
       const base = byId.get(it.locationId)!.position;
       const a = hash(it.id) * Math.PI * 2;
       const r = 2.5 + hash(it.id + 'r') * 2;
-      m.position.set(base[0] + Math.cos(a) * r, 0.45, base[2] + Math.sin(a) * r);
+      const x = base[0] + Math.cos(a) * r;
+      const z = base[2] + Math.sin(a) * r;
+      m.position.set(x, heightAt(x, z) + 0.45, z);
       m.userData.loc = it.locationId;
       itemGroup.add(m);
       itemMeshes.set(it.id, m);
@@ -173,27 +145,23 @@ export function buildWorld(locations: Location[]): WorldView {
   };
 
   // ---------- day/night ----------
-  const skyDay = new THREE.Color('#a9c4d8');
-  const skyDusk = new THREE.Color('#e3a27c');
-  const skyNight = new THREE.Color('#141a2e');
-  const sky = new THREE.Color();
   const update = (dayPhase: number, t: number) => {
-    const sunAngle = (dayPhase - 0.25) * Math.PI * 2; // 6am rises, 6pm sets
-    const elevation = Math.sin(sunAngle);
-    sun.position.set(Math.cos(sunAngle) * 80, Math.max(elevation, -0.2) * 80 + 5, 30);
-    const day = THREE.MathUtils.smoothstep(elevation, -0.15, 0.25);
-    const dusk = 1 - Math.abs(elevation) / 0.3;
-    sky.copy(skyNight).lerp(skyDay, day);
-    if (dusk > 0) sky.lerp(skyDusk, Math.min(0.6, dusk * 0.6));
-    scene.background = sky;
-    (scene.fog as THREE.Fog).color.copy(sky);
-    sun.intensity = 2.2 * day;
-    hemi.intensity = 0.25 + 0.75 * day;
-    const nightGlow = 1 - day;
-    for (const m of night.lanterns) m.emissiveIntensity = 0.3 + nightGlow * 2.5;
-    if (night.beacon) night.beacon.emissiveIntensity = (Math.sin(t * 3) > 0.6 ? 4 : 0.3) * (0.4 + nightGlow);
-    if (night.water) night.water.emissiveIntensity = 0.1 + nightGlow * 0.5 + Math.sin(t * 1.3) * 0.05;
-    itemGroup.children.forEach((m, i) => (m.rotation.y = t * 0.5 + i));
+    sky.update(dayPhase, t, renderer, scene, quality);
+    terrain.update(t);
+    veg.update(t);
+    const nightK = 1 - sky.day;
+    fireflies.update(t, nightK);
+    post.setNight(nightK);
+    for (const m of night.lanterns) m.emissiveIntensity = 0.4 + nightK * 2.6;
+    for (const m of glowMaterials) m.emissiveIntensity = 0.8 + nightK * 2.4;
+    if (night.beacon) night.beacon.emissiveIntensity = (Math.sin(t * 3) > 0.6 ? 5 : 0.4) * (0.4 + nightK);
+    if (night.water) {
+      night.water.emissiveIntensity = 0.05 + nightK * 0.35 + Math.sin(t * 1.3) * 0.04;
+      night.water.normalMap?.offset.set(t * 0.01, t * 0.006);
+    }
+    itemGroup.children.forEach((m, i) => {
+      m.rotation.y = t * 0.5 + i;
+    });
   };
 
   // ---------- gallery exhibits ----------
@@ -213,8 +181,9 @@ export function buildWorld(locations: Location[]): WorldView {
       if (!url) return void (frame.material = blank);
       loader.load(url, (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
         // Lightly self-lit so the art reads inside the shaded room.
-        if (shown[i] === url) frame.material = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.55, roughness: 0.8 });
+        if (shown[i] === url) frame.material = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.45, roughness: 0.8 });
       });
     });
   };
@@ -226,25 +195,31 @@ export function buildWorld(locations: Location[]): WorldView {
   const slotPos = (locationId: string, slot: number): [number, number] => {
     const base = byId.get(locationId)!.position;
     const a = (slot / 8) * Math.PI * 2 + hash(locationId) * 6.28 + 0.4;
-    const r = 5.2 + (slot % 2) * 0.9;
+    const r = 5.6 + (slot % 2) * 1.1;
     return [base[0] + Math.cos(a) * r, base[2] + Math.sin(a) * r];
   };
   const setDecor = (structures: Structure[], plants: Plant[]) => {
     const live = new Set<string>();
     const place = (id: string, key: string, locationId: string, slot: number, make: () => THREE.Object3D) => {
+      if (!byId.has(locationId)) return;
       live.add(id);
       if (decor.get(id)?.key === key) return;
       const old = decor.get(id);
       if (old) decorGroup.remove(old.obj);
       const obj = make();
       const [x, z] = slotPos(locationId, slot);
-      obj.position.set(x, 0, z);
-      obj.rotation.y = hash(id) * Math.PI * 2;
-      obj.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
+      obj.position.set(x, heightAt(x, z), z);
+      // Face the middle of the place.
+      const base = byId.get(locationId)!.position;
+      obj.rotation.y = Math.atan2(base[0] - x, base[2] - z);
+      obj.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = o.receiveShadow = true) : null));
       decorGroup.add(obj);
       decor.set(id, { obj, key });
     };
-    for (const st of structures) place(st.id, `${st.kind}${st.color}${st.name}`, st.locationId, st.slot, () => structureMesh(st, night));
+    for (const st of structures) {
+      const key = st.kind === 'custom' ? `custom${JSON.stringify(st.design)}` : `${st.kind}${st.color}${st.name}`;
+      place(st.id, key, st.locationId, st.slot, () => (st.kind === 'custom' && st.design ? buildDesign(st.design) : structureMesh(st, night)));
+    }
     for (const pl of plants) {
       const stage = Math.min(4, Math.floor(pl.growth * 4)); // rebuild in quarter steps
       place(pl.id, `${pl.kind}${stage}`, pl.locationId, pl.slot, () => plantMesh(pl, stage));
@@ -263,7 +238,20 @@ export function buildWorld(locations: Location[]): WorldView {
     }
   };
 
-  return { scene, setItems, setExhibits, update, setDecor, setPlaceNames, locationAnchors };
+  return {
+    scene,
+    setItems,
+    setExhibits,
+    update,
+    setDecor,
+    setPlaceNames,
+    syncLocations,
+    heightAt,
+    locationAnchors,
+    render: (camera) => post.render(scene, camera),
+    setSize: (w, h) => post.setSize(w, h),
+    night: () => 1 - sky.day,
+  };
 }
 
 function structureMesh(st: Structure, night: Refs): THREE.Object3D {
@@ -409,91 +397,158 @@ function buildLandmark(l: Location, g: THREE.Group, night: Refs) {
     g.add(m);
     return m;
   };
+  const wood = (c = '#6b4f3a') => material('wood', c);
+  const stone = (c = '#a7a294') => material('stone', c);
+  const waterMat = () => {
+    const w = new THREE.MeshStandardMaterial({
+      color: '#3f93a8',
+      roughness: 0.06,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.88,
+      emissive: new THREE.Color('#3fd0e0'),
+      emissiveIntensity: 0.08,
+      normalMap: noiseNormal(5, 1.6).clone(),
+      normalScale: new THREE.Vector2(0.4, 0.4),
+    });
+    w.normalMap!.wrapS = w.normalMap!.wrapT = THREE.RepeatWrapping;
+    w.normalMap!.repeat.set(3, 3);
+    w.normalMap!.needsUpdate = true;
+    night.water ??= w;
+    return w;
+  };
+  const ringOfStones = (r: number, n: number, size = 0.6) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + hash(l.id + i) * 0.3;
+      const s = add(new THREE.DodecahedronGeometry(size * (0.7 + hash(l.id + 's' + i) * 0.6), 0), stone('#9a958a'), Math.cos(a) * r, 0.15, Math.sin(a) * r);
+      s.rotation.set(hash(l.id + 'x' + i) * 3, hash(l.id + 'y' + i) * 3, 0);
+    }
+  };
   switch (l.kind) {
     case 'burrow': {
-      add(new THREE.CylinderGeometry(1.6, 2.6, 6, 9), std('#6b4f3a'), 0, 3);
-      add(new THREE.IcosahedronGeometry(5, 1), std('#4f7a45'), 0, 8.5);
-      add(new THREE.SphereGeometry(1.2, 10, 8, 0, Math.PI), std('#1f1712'), 0, 0.6, 2.05).rotation.y = 0;
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        add(new THREE.CylinderGeometry(0.25, 0.45, 3.5, 5), std('#5e4433'), Math.cos(a) * 2.6, 0.3, Math.sin(a) * 2.6).rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2);
+      add(new THREE.CylinderGeometry(1.7, 2.8, 6.5, 12), wood('#5e4433'), 0, 3.2);
+      const crown = material('moss', '#4f7a45');
+      add(new THREE.IcosahedronGeometry(5, 2), crown, 0, 8.6);
+      add(new THREE.IcosahedronGeometry(3.4, 2), crown, 3, 7.4, 1);
+      add(new THREE.IcosahedronGeometry(3.2, 2), crown, -2.6, 7.8, -1.6);
+      add(new THREE.SphereGeometry(1.25, 16, 10, 0, Math.PI), std('#140f0b'), 0, 0.5, 2.15);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        add(new THREE.CylinderGeometry(0.22, 0.45, 3.8, 7), wood('#5e4433'), Math.cos(a) * 2.7, 0.2, Math.sin(a) * 2.7).rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25);
       }
+      const lamp = new THREE.MeshStandardMaterial({ color: '#ffcf7a', emissive: new THREE.Color('#ffb347'), emissiveIntensity: 1 });
+      night.lanterns.push(lamp);
+      add(new THREE.SphereGeometry(0.18, 10, 8), lamp, 0.9, 2.1, 2.4);
       break;
     }
     case 'water': {
-      const water = std('#4fa3b8', { roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.85, emissive: new THREE.Color('#3fd0e0'), emissiveIntensity: 0.1, flatShading: false });
-      night.water = water;
-      add(new THREE.CircleGeometry(5.5, 32).rotateX(-Math.PI / 2), water, 0, 0.42);
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        add(new THREE.DodecahedronGeometry(0.6, 0), std('#9a958a'), Math.cos(a) * 5.8, 0.3, Math.sin(a) * 5.8);
+      const pool = add(new THREE.CircleGeometry(5.6, 48).rotateX(-Math.PI / 2), waterMat(), 0, 0.12);
+      pool.userData.noShadow = true;
+      add(new THREE.CircleGeometry(6.2, 48).rotateX(-Math.PI / 2), material('matte', '#cdbb92'), 0, 0.04);
+      ringOfStones(6, 12);
+      for (let i = 0; i < 5; i++) {
+        const a = hash(l.id + 'reed' + i) * Math.PI * 2;
+        for (let k = 0; k < 4; k++) add(new THREE.CylinderGeometry(0.03, 0.04, 1.3, 4), material('matte', '#6e8f4a'), Math.cos(a) * 5.4 + k * 0.12, 0.6, Math.sin(a) * 5.4).rotation.z = (k - 1.5) * 0.12;
       }
       break;
     }
     case 'steps': {
-      for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(4, 0.6, 1.2), std(i % 2 ? '#8a8a7a' : '#7d8a68'), 0, 0.3 + i * 0.6, -i * 1.1);
+      for (let i = 0; i < 7; i++) add(new THREE.BoxGeometry(4.2 - i * 0.1, 0.55, 1.2), stone(i % 2 ? '#8f8f80' : '#87917a'), 0, 0.28 + i * 0.55, -i * 1.05);
+      for (let i = 0; i < 7; i++) add(new THREE.BoxGeometry(4.3 - i * 0.1, 0.06, 1.1), material('moss', '#6f8f4a'), 0, 0.57 + i * 0.55, -i * 1.05 + 0.05);
       break;
     }
     case 'observatory': {
-      add(new THREE.CylinderGeometry(3.4, 3.6, 3, 16), std('#b8b1a2'), 0, 1.5);
-      const dome = add(new THREE.SphereGeometry(3.4, 16, 8, 0, Math.PI * 1.7, 0, Math.PI / 2), std('#d9d2c2', { side: THREE.DoubleSide }), 0, 3);
+      add(new THREE.CylinderGeometry(3.4, 3.7, 3.2, 28), stone('#bdb6a6'), 0, 1.6);
+      const dome = add(new THREE.SphereGeometry(3.4, 32, 16, 0, Math.PI * 1.75, 0, Math.PI / 2), material('metal', '#c9c2b2'), 0, 3.2);
+      dome.material = (dome.material as THREE.Material).clone();
+      (dome.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
       dome.rotation.y = 0.4;
-      add(new THREE.CylinderGeometry(0.35, 0.5, 5, 10), std('#7a5a3a', { metalness: 0.6, roughness: 0.4 }), 1, 5.2, 0).rotation.z = -0.7;
+      add(new THREE.CylinderGeometry(0.35, 0.5, 5, 16), material('metal', '#8a6a3a'), 1, 5.4, 0).rotation.z = -0.7;
+      add(new THREE.BoxGeometry(1.2, 2, 0.2), wood('#4a3626'), 0, 1, 3.6);
       break;
     }
     case 'garden': {
-      const glass = new THREE.MeshPhysicalMaterial({ color: '#cfeee6', transmission: 0.9, roughness: 0.05, thickness: 0.3, transparent: true });
+      const glass = material('glass', '#d8f3ea');
       for (let i = 0; i < 7; i++) {
         const a = (i / 7) * Math.PI * 2;
         const x = Math.cos(a) * 3.5;
         const z = Math.sin(a) * 3.5;
         const h = 1.2 + (i % 3) * 0.5;
-        add(new THREE.CylinderGeometry(0.6, 0.6, h, 12, 1, true), glass, x, h / 2, z);
-        add(new THREE.SphereGeometry(0.35, 8, 6), std(['#e86aa0', '#f2c14e', '#a77be0'][i % 3]), x, h * 0.7, z);
+        const jar = add(new THREE.CylinderGeometry(0.6, 0.6, h, 20, 1, true), glass, x, h / 2, z);
+        jar.userData.noShadow = true;
+        add(new THREE.SphereGeometry(0.62, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), glass, x, h, z).userData.noShadow = true;
+        add(new THREE.IcosahedronGeometry(0.35, 1), std(['#e86aa0', '#f2c14e', '#a77be0'][i % 3]), x, h * 0.55, z);
+        add(new THREE.CylinderGeometry(0.03, 0.03, h * 0.5, 4), std('#5f9a4c'), x, h * 0.25, z);
       }
       break;
     }
     case 'market': {
+      const cloths = ['#c4553d', '#3d8ac4', '#c4a83d', '#5aa05a'];
       for (let i = 0; i < 4; i++) {
         const x = (i - 1.5) * 3;
-        add(new THREE.BoxGeometry(2.2, 1, 1.2), std('#8a6a4a'), x, 0.5, 0);
-        add(new THREE.BoxGeometry(2.6, 0.08, 1.8), std(['#c4553d', '#3d8ac4', '#c4a83d', '#5aa05a'][i]), x, 2.4, 0).rotation.x = 0.25;
-        for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 5), std('#5a4030'), x + s, 1.2, -0.5);
+        add(new THREE.BoxGeometry(2.2, 1, 1.2), wood('#8a6a4a'), x, 0.5, 0);
+        add(new THREE.BoxGeometry(2.6, 0.06, 1.9), material('cloth', cloths[i]), x, 2.4, 0).rotation.x = 0.25;
+        for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8), wood('#5a4030'), x + s, 1.2, -0.5);
+        for (let k = 0; k < 3; k++) add(new THREE.IcosahedronGeometry(0.14, 0), std(['#d6b15e', '#e86aa0', '#4a5bd6'][(i + k) % 3]), x - 0.6 + k * 0.6, 1.12, 0.1);
       }
       for (let i = 0; i < 9; i++) {
-        const mat = std('#ffcf7a', { emissive: new THREE.Color('#ffb347'), emissiveIntensity: 1 });
+        const mat = new THREE.MeshStandardMaterial({ color: '#ffcf7a', emissive: new THREE.Color('#ffb347'), emissiveIntensity: 1 });
         night.lanterns.push(mat);
-        add(new THREE.SphereGeometry(0.18, 8, 6), mat, (i - 4) * 1.4, 3.3 - Math.sin((i / 8) * Math.PI) * 0.5, 1.2);
+        add(new THREE.SphereGeometry(0.17, 12, 8), mat, (i - 4) * 1.4, 3.3 - Math.sin((i / 8) * Math.PI) * 0.5, 1.2);
       }
       break;
     }
     case 'library': {
+      const spines = ['#a34', '#3a7', '#46a', '#c93', '#7a4b8a'];
       for (let i = 0; i < 3; i++) {
-        const shelf = add(new THREE.BoxGeometry(3, 3, 0.8), std('#6e4f36'), (i - 1) * 3.2, 1.5, 0);
+        const shelf = new THREE.Group();
+        shelf.position.set((i - 1) * 3.2, 0, 0);
         shelf.rotation.y = (i - 1) * 0.3;
-        for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.3, 0.7, 0.6), std(['#a34', '#3a7', '#46a', '#c93'][k % 4]), (i - 1) * 3.2 - 1.1 + k * 0.42, 2.2 - (k % 2) * 1.1, 0.25);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(3, 3.2, 0.8), wood('#6e4f36'));
+        body.position.y = 1.6;
+        shelf.add(body);
+        for (let row = 0; row < 3; row++) {
+          for (let k = 0; k < 7; k++) {
+            const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.6 + hash(l.id + i + row + k) * 0.25, 0.6), std(spines[(k + row + i) % spines.length]));
+            b.position.set(-1.2 + k * 0.4, 0.55 + row * 0.95, 0.15);
+            shelf.add(b);
+          }
+        }
+        g.add(shelf);
       }
       break;
     }
     case 'tower': {
-      add(new THREE.CylinderGeometry(0.6, 1.1, 14, 8), std('#c9c3b5'), 0, 7);
-      add(new THREE.CylinderGeometry(1.2, 1.2, 0.4, 8), std('#5a5a5a'), 0, 14.2);
-      const beacon = std('#ff6b5a', { emissive: new THREE.Color('#ff3a2a'), emissiveIntensity: 1 });
+      add(new THREE.CylinderGeometry(0.7, 1.2, 14, 16), stone('#cfc8b8'), 0, 7);
+      for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.74 + i * 0.12, 0.78 + i * 0.12, 0.6, 16), material('matte', '#b2463c'), 0, 2 + i * 3, 0);
+      add(new THREE.CylinderGeometry(1.3, 1.3, 0.4, 16), material('metal', '#4a4a4a'), 0, 14.2);
+      const beacon = new THREE.MeshStandardMaterial({ color: '#ff6b5a', emissive: new THREE.Color('#ff3a2a'), emissiveIntensity: 1 });
       night.beacon = beacon;
-      add(new THREE.SphereGeometry(0.5, 12, 8), beacon, 0, 14.9);
+      add(new THREE.SphereGeometry(0.5, 16, 12), beacon, 0, 14.9);
+      add(new THREE.ConeGeometry(1.1, 1, 16), material('metal', '#3a3a3a'), 0, 15.9);
       break;
     }
     case 'gallery': {
-      const wall = std('#ece6da');
+      const wall = material('matte', '#ece6da');
       add(new THREE.BoxGeometry(9, 4, 0.4), wall, 0, 2, -3);
       add(new THREE.BoxGeometry(0.4, 4, 6), wall, -4.5, 2, 0);
       add(new THREE.BoxGeometry(0.4, 4, 6), wall, 4.5, 2, 0);
-      add(new THREE.BoxGeometry(9.4, 0.2, 6.4), std('#d8cfbf'), 0, 0.1, 0);
+      add(new THREE.BoxGeometry(9.4, 0.2, 6.4), wood('#b89a76'), 0, 0.1, 0);
+      add(new THREE.BoxGeometry(9.6, 0.25, 0.7), wood('#5a4030'), 0, 4.1, -3);
       for (let i = 0; i < 3; i++) {
-        add(new THREE.BoxGeometry(2.5, 2.5, 0.08), std('#3a2f25'), (i - 1) * 2.9, 2.2, -2.78);
+        add(new THREE.BoxGeometry(2.5, 2.5, 0.08), wood('#3a2f25'), (i - 1) * 2.9, 2.2, -2.78);
         // Art faces +Z; PlaneGeometry UVs keep the image upright.
         night.frames.push(add(new THREE.PlaneGeometry(2.2, 2.2), std('#f8f6f0', { flatShading: false }), (i - 1) * 2.9, 2.2, -2.72));
       }
+      break;
+    }
+    case 'clearing': {
+      // A place the being founded: its ground, and the centerpiece it designed.
+      if (l.ground === 'pond') {
+        add(new THREE.CircleGeometry(3.4, 40).rotateX(-Math.PI / 2), waterMat(), 0, 0.1).userData.noShadow = true;
+        ringOfStones(3.7, 10, 0.45);
+      }
+      if (l.landmark) g.add(buildDesign(l.landmark));
       break;
     }
   }

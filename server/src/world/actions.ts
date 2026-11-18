@@ -669,7 +669,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (a.needs.energy < BUILD_ENERGY_COST) return fail('you are too tired to build');
       const slot = world.freeSlot(a.locationId);
       if (slot === null) return fail('there is no room left here');
-      const id = `s-${now.toString(36)}`;
+      const id = `s-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       world.structures.set(id, { id, kind, name: bname, description, color: color.toLowerCase(), locationId: a.locationId, slot, builtAt: now });
       a.needs.energy -= BUILD_ENERGY_COST;
       a.needs.mood = Math.min(1, a.needs.mood + 0.05);
@@ -692,7 +692,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (a.needs.energy < BUILD_ENERGY_COST) return fail('you are too tired to build');
       const slot = world.freeSlot(a.locationId);
       if (slot === null) return fail('there is no room left here');
-      const id = `s-${now.toString(36)}`;
+      const id = `s-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       const main = d.design.parts[0].color;
       world.structures.set(id, { id, kind: 'custom', design: d.design, name: bname, description, color: main, locationId: a.locationId, slot, builtAt: now });
       a.needs.energy -= BUILD_ENERGY_COST;

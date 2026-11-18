@@ -42,6 +42,56 @@ export class CameraNav {
     this.setFollowing(follow);
   }
 
+  private keys = new Set<string>();
+  private lastWalk = 0;
+
+  /** Keyboard walking: WASD / arrows move you across the ground, Q/E turn, Shift runs. */
+  bindKeys(isTyping: (e: KeyboardEvent) => boolean) {
+    addEventListener('keydown', (e) => {
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+        this.keys.add(k);
+        if (k.startsWith('arrow')) e.preventDefault();
+      }
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** True for a moment after you last walked (to show where "you" are). */
+  walkedRecently(): boolean {
+    return performance.now() - this.lastWalk < 4000 || (!this.following && this.lastWalk > 0);
+  }
+
+  private walk(dt: number, heightAt: (x: number, z: number) => number) {
+    const k = this.keys;
+    const fwd = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+    const side = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    const turn = (k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0);
+    if (!fwd && !side && !turn) return;
+    this.flight = null;
+    this.lastWalk = performance.now();
+    if (fwd || side) this.setFollowing(false);
+    const f = this.controls.target.clone().sub(this.camera.position).setY(0).normalize();
+    const r = new THREE.Vector3(-f.z, 0, f.x);
+    const speed = (k.has('shift') ? 18 : 8) * dt;
+    const move = f.multiplyScalar(fwd * speed).add(r.multiplyScalar(side * speed));
+    const t = this.controls.target;
+    const next = t.clone().add(move);
+    const rad = Math.hypot(next.x, next.z);
+    if (rad > 58) next.multiplyScalar(58 / rad); // stay on the island's shore
+    const y = Math.max(heightAt(next.x, next.z), -0.3) + 0.8;
+    const delta = new THREE.Vector3(next.x - t.x, y - t.y, next.z - t.z);
+    t.add(delta);
+    this.camera.position.add(delta);
+    if (turn) {
+      const off = this.camera.position.clone().sub(t);
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), -turn * 1.6 * dt);
+      this.camera.position.copy(t).add(off);
+    }
+  }
+
   findBeing(distance = 14) {
     if (this.beingPos()) this.flyTo(() => this.beingPos()!.clone(), distance, true);
   }
@@ -51,7 +101,8 @@ export class CameraNav {
   }
 
   /** Call once per frame, before controls.update(). */
-  update(dt: number) {
+  update(dt: number, heightAt?: (x: number, z: number) => number) {
+    if (heightAt) this.walk(dt, heightAt);
     if (this.flight) {
       const f = this.flight;
       const k = ease(Math.min(1, (performance.now() - f.t0) / f.dur));

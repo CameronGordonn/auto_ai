@@ -63,7 +63,7 @@ export function partsSchema(limits: DesignLimits) {
       additionalProperties: false,
       required: ['shape', 'at', 'size', 'color', 'material'],
       properties: {
-        shape: { type: 'string', enum: [...DESIGN_SHAPES], description: 'dome = half sphere; arch = half ring standing upright; pyramid = 4-sided cone' },
+        shape: { type: 'string', enum: [...DESIGN_SHAPES], description: 'Every shape fills its size box. dome = half sphere sitting on its flat side; torus = flat ring lying on the ground (size y is its thickness; rot [90,0,0] stands it up); arch = half ring standing upright (size z is its depth); pyramid = 4-sided; capsule = rounded pill.' },
         at: v3('[x, y, z] center of the part'),
         size: v3(`[width, height, depth], each 0.05 to ${limits.maxPartSize}`),
         rot: v3('[x, y, z] rotation in degrees (optional)'),

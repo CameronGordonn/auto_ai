@@ -112,7 +112,7 @@ export class MockProvider implements LLMProvider {
             landmark: [
               { shape: 'cylinder', at: [0, h / 2, 0], size: [1.4, h, 1.4], color: this.hex(), material: this.pick(['stone', 'wood', 'glass']) },
               { shape: this.pick(['cone', 'dome', 'sphere']), at: [0, h + 0.8, 0], size: [2, 1.6, 2], color: this.hex(), material: this.pick(['glow', 'metal', 'cloth']) },
-              { shape: 'torus', at: [0, 0.3, 0], size: [5, 0.4, 5], rot: [90, 0, 0], color: this.hex(), material: 'stone' },
+              { shape: 'torus', at: [0, 0.3, 0], size: [5, 0.4, 5], color: this.hex(), material: 'stone' },
             ],
           },
         });

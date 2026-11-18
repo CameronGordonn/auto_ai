@@ -6,7 +6,7 @@ import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
-import { buildWorld, type WorldView } from './scene';
+import { buildWorld, type Quality, type WorldView } from './scene';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -15,8 +15,21 @@ const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+
+/** Graphics quality: remembered per browser; phones and small screens start on low. */
+const quality: Quality = (() => {
+  try {
+    const q = localStorage.getItem('quality');
+    if (q === 'high' || q === 'low') return q;
+  } catch {
+    /* storage blocked */
+  }
+  return innerWidth < 720 ? 'low' : 'high';
+})();
+if (quality === 'low') renderer.setPixelRatio(1);
 stage.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.domElement.style.position = 'absolute';
@@ -24,7 +37,7 @@ labels.domElement.style.top = '0';
 labels.domElement.style.pointerEvents = 'none';
 stage.appendChild(labels.domElement);
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
 camera.position.set(30, 28, 40);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -32,10 +45,13 @@ controls.maxPolarAngle = Math.PI * 0.47;
 controls.minDistance = 6;
 controls.maxDistance = 110;
 
+let world: WorldView | null = null;
+
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
   renderer.setSize(w, h);
+  world?.setSize(w, h);
   labels.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -44,7 +60,6 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- state ----------
-let world: WorldView | null = null;
 let agent: AgentState | null = null;
 let dayPhase = 0.5;
 let creature: Creature | null = null;
@@ -62,11 +77,30 @@ nav.onFollowChange((on) => {
 followBtn.addEventListener('click', () => (nav.following ? nav.setFollowing(false) : nav.findBeing()));
 $('find').addEventListener('click', () => nav.findBeing());
 $('overview').addEventListener('click', () => nav.overview());
+const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
 addEventListener('keydown', (e) => {
-  if ((e.target as HTMLElement).closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') nav.findBeing();
   if (e.key === 'o' || e.key === 'O') nav.overview();
 });
+nav.bindKeys(isTyping);
+const qualityBtn = $<HTMLButtonElement>('quality');
+qualityBtn.textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'}`;
+qualityBtn.addEventListener('click', () => {
+  try {
+    localStorage.setItem('quality', quality === 'high' ? 'low' : 'high');
+  } catch {
+    /* storage blocked */
+  }
+  location.reload();
+});
+
+// "You": a small wisp where you're standing when you walk around on your own.
+const wispMat = new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.85 });
+const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), wispMat);
+const wispHalo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.18, depthWrite: false }));
+wisp.add(wispHalo);
+wisp.visible = false;
 
 const tagEl = document.createElement('div');
 tagEl.className = 'being-tag';
@@ -110,6 +144,7 @@ function ensureCreature(a: AgentState) {
   tag.position.set(0, tagHeight, 0);
   world.scene.add(creature.group);
   if (!marker.parent) world.scene.add(marker);
+  if (!wisp.parent) world.scene.add(wisp);
   const glow = a.identity.form?.palette?.glow ?? '#ffd27a';
   ringMat.color.set(glow);
   beamMat.color.set(glow);
@@ -346,8 +381,13 @@ function connect() {
       renderAgent(agent);
     } else if (m.type === 'items') world?.setItems(m.items as Item[]);
     else if (m.type === 'world') {
+      world?.syncLocations(m.locations);
       world?.setDecor(m.structures, m.plants);
       world?.setPlaceNames(m.locations);
+      const where = $('offer-where') as HTMLSelectElement;
+      for (const l of m.locations) {
+        if (![...where.options].some((o) => o.value === l.id)) where.add(new Option(l.name, l.id));
+      }
       minimap.setLocations(m.locations);
       for (const l of m.locations) snapshotLocations.set(l.id, l);
       for (const o of ($('offer-where') as HTMLSelectElement).options) o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
@@ -362,7 +402,8 @@ function connect() {
 
 function onSnapshot(s: WorldSnapshot) {
   if (!world) {
-    world = buildWorld(s.locations);
+    world = buildWorld(s.locations, renderer, quality);
+    world.setSize(innerWidth, innerHeight);
     for (const l of s.locations) snapshotLocations.set(l.id, l);
     const where = $('offer-where') as HTMLSelectElement;
     where.innerHTML = s.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
@@ -372,6 +413,7 @@ function onSnapshot(s: WorldSnapshot) {
     setTimeout(() => nav.findBeing(16), 400);
   }
   minimap.setLocations(s.locations);
+  world.syncLocations(s.locations);
   world.setItems(s.items);
   world.setDecor(s.structures, s.plants);
   world.setPlaceNames(s.locations);
@@ -488,12 +530,18 @@ renderer.setAnimationLoop((ts) => {
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     shownHeading += dh * (1 - Math.exp(-dt * 5));
     const asleep = agent.mode !== 'awake';
-    creature.group.position.set(shownPos.x, creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1), shownPos.z);
+    const groundY = Math.max(world.heightAt(shownPos.x, shownPos.z), -0.2);
+    creature.group.position.set(shownPos.x, groundY + creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1), shownPos.z);
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel);
     world.update(dayPhase, t);
     marker.visible = agent.mode !== 'unborn';
-    marker.position.set(shownPos.x, 0.45, shownPos.z);
+    marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
+    wisp.visible = !nav.following && nav.walkedRecently();
+    if (wisp.visible) {
+      wisp.position.copy(controls.target).setY(controls.target.y + 0.3 + Math.sin(t * 2.4) * 0.12);
+      wispHalo.scale.setScalar(1 + Math.sin(t * 3) * 0.12);
+    }
     ring.scale.setScalar(1 + Math.sin(t * 2.2) * 0.08);
     ringMat.opacity = 0.45 + Math.sin(t * 2.2) * 0.15;
     // The beam fades in as you zoom out, so it can be spotted from across the island.
@@ -506,8 +554,9 @@ renderer.setAnimationLoop((ts) => {
       minimap.draw(t);
     }
   }
-  nav.update(dt);
+  nav.update(dt, world ? (x, z) => world!.heightAt(x, z) : undefined);
   controls.update();
-  renderer.render(world?.scene ?? new THREE.Scene(), camera);
+  if (world) world.render(camera);
+  else renderer.render(new THREE.Scene(), camera);
   if (world) labels.render(world.scene, camera);
 });

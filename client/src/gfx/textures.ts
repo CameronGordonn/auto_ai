@@ -1,0 +1,126 @@
+// Procedural textures drawn on canvases at startup, so the world needs no image downloads.
+import * as THREE from 'three';
+import { fbm, noise2, rng } from './noise';
+
+function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D, ImageData] {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  return [c, ctx, ctx.createImageData(size, size)];
+}
+
+function texture(c: HTMLCanvasElement, repeat: number, color = true): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = 4;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Tileable value noise: sample on a torus so the edges match. */
+function tile(x: number, y: number, size: number, scale: number, octaves = 4): number {
+  const a = (x / size) * Math.PI * 2;
+  const b = (y / size) * Math.PI * 2;
+  return fbm(Math.cos(a) * scale + 40, Math.sin(a) * scale + Math.cos(b) * scale * 0.7 + Math.sin(b) * scale * 0.7, octaves);
+}
+
+let grain: THREE.CanvasTexture | null = null;
+/** Fine light/dark grain multiplied over the ground's colors. */
+export function groundGrain(): THREE.CanvasTexture {
+  if (grain) return grain;
+  const size = 256;
+  const [c, ctx, img] = canvas(size);
+  const r = rng(11);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = tile(x, y, size, 6) * 0.6 + r() * 0.4;
+      const v = Math.round(255 * (0.8 + n * 0.2));
+      const i = (y * size + x) * 4;
+      img.data.set([v, v, Math.round(v * 0.97), 255], i);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  grain = texture(c, 70);
+  return grain;
+}
+
+const normalCache = new Map<string, THREE.CanvasTexture>();
+/** A normal map from tileable noise (for water ripples, stone and bark). */
+export function noiseNormal(scale = 5, strength = 2.5, size = 256): THREE.CanvasTexture {
+  const key = `${scale}|${strength}|${size}`;
+  const cached = normalCache.get(key);
+  if (cached) return cached;
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = tile(x, y, size, scale, 3);
+  const [c, ctx, img] = canvas(size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const at = (xx: number, yy: number) => h[((yy + size) % size) * size + ((xx + size) % size)];
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength * scale;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength * scale;
+      const n = new THREE.Vector3(-dx, -dy, 1).normalize();
+      img.data.set([(n.x * 0.5 + 0.5) * 255, (n.y * 0.5 + 0.5) * 255, (n.z * 0.5 + 0.5) * 255, 255], (y * size + x) * 4);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = texture(c, 1, false);
+  normalCache.set(key, t);
+  return t;
+}
+
+let wood: THREE.CanvasTexture | null = null;
+/** Pale wood grain; materials tint it with their color. */
+export function woodGrain(): THREE.CanvasTexture {
+  if (wood) return wood;
+  const size = 256;
+  const [c, ctx, img] = canvas(size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warp = noise2(x * 0.02, y * 0.08) * 6;
+      const rings = Math.sin((x * 0.11 + warp) * 2.2) * 0.5 + 0.5;
+      const v = 0.72 + rings * 0.18 + noise2(x * 0.4, y * 0.02) * 0.1;
+      const g = Math.round(255 * v);
+      img.data.set([g, Math.round(g * 0.96), Math.round(g * 0.9), 255], (y * size + x) * 4);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  wood = texture(c, 1);
+  return wood;
+}
+
+let stone: THREE.CanvasTexture | null = null;
+/** Speckled stone; tinted by the material color. */
+export function stoneGrain(): THREE.CanvasTexture {
+  if (stone) return stone;
+  const size = 256;
+  const [c, ctx, img] = canvas(size);
+  const r = rng(5);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const v = 0.72 + tile(x, y, size, 4) * 0.22 + (r() - 0.5) * 0.1;
+      const g = Math.round(255 * Math.min(1, v));
+      img.data.set([g, g, g, 255], (y * size + x) * 4);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  stone = texture(c, 1);
+  return stone;
+}
+
+let dot: THREE.CanvasTexture | null = null;
+/** A soft round glow, for fireflies and stars. */
+export function glowDot(): THREE.CanvasTexture {
+  if (dot) return dot;
+  const size = 64;
+  const [c, ctx] = canvas(size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.25, 'rgba(255,255,255,0.6)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  dot = new THREE.CanvasTexture(c);
+  dot.colorSpace = THREE.SRGBColorSpace;
+  return dot;
+}
