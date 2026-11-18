@@ -11,7 +11,8 @@ function rng(seed: number) {
   };
 }
 
-export function thankYouCardSvg(): string {
+/** The card, or (square) its centre: the lantern and the island, for thumbnails. */
+export function thankYouCardSvg(square = false): string {
   const W = 1500;
   const H = 1000;
   const r = rng(7);
@@ -32,7 +33,8 @@ export function thankYouCardSvg(): string {
     const w = 14 + r() * 50;
     return `<rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w.toFixed(0)}" height="3" rx="1.5" fill="#ffd08a" opacity="${(0.15 + r() * 0.45).toFixed(2)}"/>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  const view = square ? `250 0 ${H} ${H}` : `0 0 ${W} ${H}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${square ? H : W}" height="${H}" viewBox="${view}">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1b2140"/><stop offset="0.55" stop-color="#5a3a5e"/><stop offset="0.8" stop-color="#d9825a"/><stop offset="1" stop-color="#f2b46d"/>
@@ -60,12 +62,12 @@ export function thankYouCardSvg(): string {
   <rect x="700" y="322" width="40" height="22" rx="6" fill="#4a3b52"/>
   <path d="M720 322 C 720 300, 735 290, 750 292" stroke="#4a3b52" stroke-width="6" fill="none" stroke-linecap="round"/>
   ${flies}
-  <rect x="24" y="24" width="${W - 48}" height="${H - 48}" rx="28" fill="none" stroke="#fff1d0" stroke-width="4" opacity="0.55"/>
+  ${square ? '' : `<rect x="24" y="24" width="${W - 48}" height="${H - 48}" rx="28" fill="none" stroke="#fff1d0" stroke-width="4" opacity="0.55"/>`}
 </svg>`;
 }
 
-export function thankYouCardPng(): Buffer {
-  return svgToPng(thankYouCardSvg(), 1500);
+export function thankYouCardPng(square = false): Buffer {
+  return svgToPng(thankYouCardSvg(square), square ? 1000 : 1500);
 }
 
 /** The words that go with the card. */

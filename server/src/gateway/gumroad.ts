@@ -112,11 +112,11 @@ export class GumroadPublisher implements Publisher {
   /** The thank-you card as the tip jar's cover, from the world's public address (Gumroad fetches by URL). */
   private async setCardImage(productId: string): Promise<void> {
     if (!this.opts.coverBaseUrl || !/^https:\/\//.test(this.opts.coverBaseUrl)) return;
-    const url = `${this.opts.coverBaseUrl.replace(/\/+$/, '')}/api/thank-you-card.png`;
+    const base = this.opts.coverBaseUrl.replace(/\/+$/, '');
     try {
       const pid = encodeURIComponent(productId);
-      await this.client.call('POST', `/products/${pid}/covers`, [['url', url]]);
-      await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', url]]);
+      await this.client.call('POST', `/products/${pid}/covers`, [['url', `${base}/api/thank-you-card.png`]]);
+      await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', `${base}/api/thank-you-card-square.png`]]); // must be square
     } catch (e) {
       console.warn('[gumroad] tip jar image failed', String(e).slice(0, 300));
     }

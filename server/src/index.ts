@@ -137,7 +137,7 @@ function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
 }
 
 const pngCache = new Map<number, Buffer>();
-let thankYouPng: Buffer | undefined;
+const thankYouPngs: Array<Buffer | undefined> = [];
 const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
 
 const server = createServer(async (req, res) => {
@@ -156,10 +156,11 @@ const server = createServer(async (req, res) => {
       if (path === '/api/releases') return json(res, 200, gateway.list('published').map(({ externalId: _e, ...p }) => p));
       if (path === '/api/charter') return json(res, 200, { charter: CHARTER });
       if (path === '/api/abilities') return json(res, 200, abilities.list(100));
-      if (path === '/api/thank-you-card.png') {
-        thankYouPng ??= thankYouCardPng();
+      if (path === '/api/thank-you-card.png' || path === '/api/thank-you-card-square.png') {
+        const square = path.includes('square');
+        const png = (thankYouPngs[square ? 1 : 0] ??= thankYouCardPng(square));
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
-        return res.end(thankYouPng);
+        return res.end(png);
       }
       if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts() });
       if (path === '/api/visitors') return json(res, 200, { present: world.present.size, known: world.visitors.size });
