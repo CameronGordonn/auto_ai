@@ -13,6 +13,8 @@ export interface PublishInput {
   description: string; // already includes the gateway's disclosure or support note
   priceUsd?: number;
   payWhatYouWant?: boolean;
+  /** The being's name, for files that speak about it (the tip jar's thank-you note). */
+  beingName?: string;
 }
 
 export interface PublishResult {

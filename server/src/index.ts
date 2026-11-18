@@ -18,6 +18,7 @@ import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from '
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
+import { thankYouCardPng } from './studio/thankyou.js';
 import { World } from './world/world.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -136,6 +137,7 @@ function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
 }
 
 const pngCache = new Map<number, Buffer>();
+let thankYouPng: Buffer | undefined;
 const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
 
 const server = createServer(async (req, res) => {
@@ -154,6 +156,11 @@ const server = createServer(async (req, res) => {
       if (path === '/api/releases') return json(res, 200, gateway.list('published').map(({ externalId: _e, ...p }) => p));
       if (path === '/api/charter') return json(res, 200, { charter: CHARTER });
       if (path === '/api/abilities') return json(res, 200, abilities.list(100));
+      if (path === '/api/thank-you-card.png') {
+        thankYouPng ??= thankYouCardPng();
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(thankYouPng);
+      }
       if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts() });
       if (path === '/api/visitors') return json(res, 200, { present: world.present.size, known: world.visitors.size });
       let m = path.match(/^\/api\/artifacts\/(\d+)\/art\.svg$/);

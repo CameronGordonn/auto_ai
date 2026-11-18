@@ -256,6 +256,7 @@ export class Gateway {
         description: p.description,
         priceUsd: p.priceUsd,
         payWhatYouWant: p.payWhatYouWant,
+        beingName: this.beingName(),
       });
       const status: ProposalStatus = r.url ? 'published' : 'awaiting_listing';
       this.db

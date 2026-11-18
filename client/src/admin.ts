@@ -233,7 +233,7 @@ async function renderWallet(all: Proposal[]) {
   const open = all.find((p) => p.kind === 'tip_jar' && ['pending', 'awaiting_listing', 'published', 'publishing'].includes(p.status));
   $('tipjar-state').innerHTML = open
     ? `Its tip jar "${esc(open.title)}" is <b>${esc(open.status.replace('_', ' '))}</b>${open.url ? ` · <a href="${esc(open.url)}" target="_blank" rel="noopener">open it</a>` : ''}. Visitors see a ☕ Donate button.`
-    : 'No tip jar yet. Opening one creates a pay-what-you-want "coffee" product on Gumroad and shows a ☕ Donate button to visitors.';
+    : 'No tip jar yet. Opening one creates a pay-what-you-want product on Gumroad (with a thank-you card from the island) and shows a ☕ Donate button to visitors.';
   $('tipjar').hidden = !!open;
 }
 

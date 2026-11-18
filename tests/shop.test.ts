@@ -172,14 +172,22 @@ describe('gumroad product types', () => {
   }
   const params = (body: string) => new URLSearchParams(body);
 
-  it('creates a monthly membership and a pay-what-you-want tip jar with no files', async () => {
+  it('creates a monthly membership with no files', async () => {
     const { calls, pub } = fake();
     await pub.publish({ kind: 'membership', title: 'Patrons', description: 'gift', priceUsd: 3 });
-    await pub.publish({ kind: 'tip_jar', title: 'Tips', description: 'gift', priceUsd: 2 });
-    const [m, t] = calls.filter((c) => c.url.endsWith('/products')).map((c) => params(c.body));
+    const [m] = calls.filter((c) => c.url.endsWith('/products')).map((c) => params(c.body));
     expect([m.get('native_type'), m.get('subscription_duration'), m.get('price')]).toEqual(['membership', 'monthly', '300']);
-    expect([t.get('native_type'), t.get('customizable_price'), t.get('price')]).toEqual(['coffee', 'true', '200']);
     expect(calls.some((c) => c.url.includes('/files/'))).toBe(false);
+  });
+
+  it('makes the tip jar a pay-what-you-want download with a thank-you card and note (not a "coffee" product)', async () => {
+    const { calls, pub } = fake();
+    await pub.publish({ kind: 'tip_jar', title: 'Tips', description: 'gift', priceUsd: 1, beingName: 'Ilo' });
+    const [t] = calls.filter((c) => c.url.endsWith('/products')).map((c) => params(c.body));
+    expect([t.get('native_type'), t.get('customizable_price'), t.get('price'), t.get('suggested_price_cents')]).toEqual(['digital', 'true', '100', '300']);
+    expect(t.getAll('files[][url]')).toHaveLength(2);
+    const presigned = calls.filter((c) => c.url.includes('/files/presign')).map((c) => params(c.body).get('filename'));
+    expect(presigned).toEqual(['thank-you-card.png', 'thank-you-note.txt']);
   });
 
   it('names bundle files by work id and puts the disclosure inside every writing file', async () => {

@@ -5,6 +5,7 @@
 // Income: instead of exposing a public webhook (Gumroad's "ping" is not signed), the server polls
 // the sales API with the same token. Only sales of products this gateway created are credited.
 import type { DB } from '../db.js';
+import { thankYouCardPng, thankYouNote } from '../studio/thankyou.js';
 import type { Artifact } from '../studio/artifacts.js';
 import { exportFiles, slug, svgToPng } from '../studio/export.js';
 import type { Publisher, PublishInput } from './github.js';
@@ -108,7 +109,20 @@ export class GumroadPublisher implements Publisher {
     return added;
   }
 
-  async publish({ kind = 'work', artifact, artifacts = [], title, description, priceUsd, payWhatYouWant }: PublishInput) {
+  /** The thank-you card as the tip jar's cover, from the world's public address (Gumroad fetches by URL). */
+  private async setCardImage(productId: string): Promise<void> {
+    if (!this.opts.coverBaseUrl || !/^https:\/\//.test(this.opts.coverBaseUrl)) return;
+    const url = `${this.opts.coverBaseUrl.replace(/\/+$/, '')}/api/thank-you-card.png`;
+    try {
+      const pid = encodeURIComponent(productId);
+      await this.client.call('POST', `/products/${pid}/covers`, [['url', url]]);
+      await this.client.call('POST', `/products/${pid}/thumbnail`, [['url', url]]);
+    } catch (e) {
+      console.warn('[gumroad] tip jar image failed', String(e).slice(0, 300));
+    }
+  }
+
+  async publish({ kind = 'work', artifact, artifacts = [], title, description, priceUsd, payWhatYouWant, beingName = 'the being' }: PublishInput) {
     const cents = Math.round((priceUsd ?? 0) * 100);
     if (!(cents >= 100)) throw new Error('shop price must be at least $1');
     const works = kind === 'work' ? (artifact ? [artifact] : []) : kind === 'bundle' ? artifacts : [];
@@ -134,7 +148,19 @@ export class GumroadPublisher implements Publisher {
     if (kind === 'membership') {
       params = [['native_type', 'membership'], ['subscription_duration', 'monthly'], ...base, ['custom_summary', 'A monthly gift that pays for an AI being’s thinking. Cancel any time.']];
     } else if (kind === 'tip_jar') {
-      params = [['native_type', 'coffee'], ...base, ['customizable_price', 'true'], ['custom_summary', 'A one-off gift that pays for an AI being’s thinking.']];
+      // A pay-what-you-want download rather than Gumroad's "coffee" type, which new accounts can't create for 30 days.
+      const world = this.opts.coverBaseUrl && /^https:\/\//.test(this.opts.coverBaseUrl) ? this.opts.coverBaseUrl.replace(/\/+$/, '') : undefined;
+      const card = await this.client.uploadFile('thank-you-card.png', thankYouCardPng());
+      const note = await this.client.uploadFile('thank-you-note.txt', Buffer.from(thankYouNote(beingName, world)));
+      params = [
+        ['native_type', 'digital'],
+        ...base,
+        ['customizable_price', 'true'],
+        ['suggested_price_cents', String(Math.max(cents, 300))],
+        ['custom_summary', 'A one-off gift that pays for an AI being’s thinking. A thank-you card from its island comes with it.'],
+        ['files[][url]', card],
+        ['files[][url]', note],
+      ];
     } else {
       const summary =
         kind === 'bundle'
@@ -155,6 +181,7 @@ export class GumroadPublisher implements Publisher {
     const product = created.product as Json;
     const id = String(product.id);
     await this.setImages(id, works);
+    if (kind === 'tip_jar') await this.setCardImage(id);
     const live = product.published === true;
     return {
       url: live ? String(product.short_url) : null,
