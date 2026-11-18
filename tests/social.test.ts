@@ -340,6 +340,10 @@ describe('account setup', () => {
 
   it('accepts a bare Mastodon host and refuses the redirect URI', () => {
     expect(MastodonClient.fromEnv({ MASTODON_URL: 'mastodon.social', MASTODON_TOKEN: 't' })).not.toBeNull();
+    const calls: string[] = [];
+    const c = MastodonClient.fromEnv({ MASTODON_URL: 'https://mastodon.social/home', MASTODON_TOKEN: 't' }, async (u) => (calls.push(u), json({ id: '1', acct: 'm', followers_count: 0 })));
+    void c!.followers();
+    expect(calls[0]).toBe('https://mastodon.social/api/v1/accounts/verify_credentials');
     expect(MastodonClient.fromEnv({ MASTODON_URL: 'urn:ietf:wg:oauth:2.0:oob', MASTODON_TOKEN: 't' })).toBeNull();
     expect(MastodonClient.fromEnv({})).toBeNull();
   });

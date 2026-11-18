@@ -26,7 +26,8 @@ export class MastodonClient implements SocialClient {
       console.warn(`[social] Mastodon is off: ${!token ? 'MASTODON_TOKEN is empty' : 'MASTODON_URL must be your server\'s address, like https://mastodon.social (not the redirect URI)'}`);
       return null;
     }
-    return new MastodonClient(url, token, env.MASTODON_HANDLE?.trim() ?? '', fetchFn);
+    // Only the server's address matters: "https://mastodon.social/home" or ".../@name" both mean https://mastodon.social.
+    return new MastodonClient(new URL(url).origin, token, env.MASTODON_HANDLE?.trim() ?? '', fetchFn);
   }
 
   private async api(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<unknown> {
