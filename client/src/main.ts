@@ -7,8 +7,29 @@ import { buildCreature, type Creature } from './creature/builder';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
+import { touchJoystick } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Per-browser preferences. Storage can be blocked (private windows), so every access is guarded. */
+const pref = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* storage blocked */
+    }
+  },
+};
+const touchScreen = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', touchScreen);
 
 // ---------- renderer ----------
 const stage = $('stage');
@@ -21,13 +42,9 @@ renderer.toneMappingExposure = 1;
 
 /** Graphics quality: remembered per browser; phones and small screens start on low. */
 const quality: Quality = (() => {
-  try {
-    const q = localStorage.getItem('quality');
-    if (q === 'high' || q === 'low') return q;
-  } catch {
-    /* storage blocked */
-  }
-  return innerWidth < 720 ? 'low' : 'high';
+  const q = pref.get('quality');
+  if (q === 'high' || q === 'low') return q;
+  return innerWidth < 720 || touchScreen ? 'low' : 'high';
 })();
 if (quality === 'low') renderer.setPixelRatio(1);
 stage.appendChild(renderer.domElement);
@@ -72,28 +89,79 @@ const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mo
 const followBtn = $<HTMLButtonElement>('follow');
 nav.onFollowChange((on) => {
   followBtn.setAttribute('aria-pressed', String(on));
-  followBtn.textContent = on ? 'Following' : 'Follow';
+  followBtn.querySelector('.lbl')!.textContent = on ? 'Following' : 'Follow';
 });
 followBtn.addEventListener('click', () => (nav.following ? nav.setFollowing(false) : nav.findBeing()));
 $('find').addEventListener('click', () => nav.findBeing());
 $('overview').addEventListener('click', () => nav.overview());
 const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return closeOverlays();
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') nav.findBeing();
   if (e.key === 'o' || e.key === 'O') nav.overview();
+  if (e.key === 'm' || e.key === 'M') setPanelOpen(document.body.classList.contains('panel-closed'));
 });
 nav.bindKeys(isTyping);
 const qualityBtn = $<HTMLButtonElement>('quality');
 qualityBtn.textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'}`;
 qualityBtn.addEventListener('click', () => {
-  try {
-    localStorage.setItem('quality', quality === 'high' ? 'low' : 'high');
-  } catch {
-    /* storage blocked */
-  }
+  pref.set('quality', quality === 'high' ? 'low' : 'high');
   location.reload();
 });
+
+// ---------- the panel: collapsible, remembered per browser ----------
+function setPanelOpen(open: boolean) {
+  document.body.classList.toggle('panel-closed', !open);
+  $('panel').setAttribute('aria-hidden', String(!open));
+  $('panel-open').hidden = open;
+  pref.set('panel', open ? 'open' : 'closed');
+}
+$('panel-close').addEventListener('click', () => setPanelOpen(false));
+$('panel-open').addEventListener('click', () => setPanelOpen(true));
+setPanelOpen(pref.get('panel') !== 'closed');
+
+// ---------- popovers (support, settings) and the welcome card ----------
+const pops: Array<[button: string, pop: string]> = [
+  ['support', 'support-pop'],
+  ['settings', 'settings-pop'],
+];
+function togglePop(popId: string, open?: boolean) {
+  for (const [b, p] of pops) {
+    const show = p === popId ? (open ?? $(p).hidden) : false;
+    $(p).hidden = !show;
+    $(b).setAttribute('aria-expanded', String(show));
+  }
+}
+for (const [b, p] of pops) $(b).addEventListener('click', (e) => (e.stopPropagation(), togglePop(p)));
+document.addEventListener('pointerdown', (e) => {
+  if (!(e.target as HTMLElement).closest('.pop, #nav-buttons')) togglePop('', false);
+});
+function closeOverlays() {
+  togglePop('', false);
+  showWelcome(false);
+}
+function showWelcome(show: boolean) {
+  $('welcome').hidden = !show;
+  if (!show) pref.set('welcomed', '1');
+}
+$('help').addEventListener('click', () => showWelcome(true));
+$('welcome-go').addEventListener('click', () => {
+  showWelcome(false);
+  nav.findBeing(12);
+});
+$('welcome-support').addEventListener('click', () => {
+  showWelcome(false);
+  togglePop('support-pop', true);
+});
+$('welcome').addEventListener('click', (e) => e.target === $('welcome') && showWelcome(false));
+if (!pref.get('welcomed')) showWelcome(true);
+
+// Walking on touch screens.
+if (touchScreen) {
+  $('joystick').hidden = false;
+  touchJoystick($('joystick'), (fwd, side, run) => nav.setAxis(fwd, side, run));
+}
 
 // "You": a small wisp where you're standing when you walk around on your own.
 const wispMat = new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.85 });
@@ -185,6 +253,8 @@ function renderAgent(a: AgentState) {
   document.querySelectorAll<HTMLElement>('.place-label').forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
   tagEl.hidden = a.mode === 'unborn';
   document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
+  ($('chat-text') as HTMLInputElement).placeholder = `Say something to ${name}…`;
+  $('welcome-self').textContent = a.identity.selfDescription ? `In its own words: “${a.identity.selfDescription}”` : '';
   minimap.setAgent(a);
   // Offerings default to wherever it is now, until you pick a place yourself.
   if (!offerWhereTouched && !a.travel) ($('offer-where') as HTMLSelectElement).value = a.locationId;
@@ -220,6 +290,7 @@ function addEvent(e: WorldEvent) {
   if (e.type === 'journal' && activeTab === 'journal') loadJournal();
   if (e.type === 'thought' && e.data?.reflection) loadBeliefs();
   if (e.data?.artifactId || e.type === 'system') refreshStudio();
+  if (e.type === 'system' && /released|shop|membership|tip/i.test(e.text)) void loadListings();
   if (activeTab === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) void loadAbilities();
 }
 
@@ -229,8 +300,12 @@ let live = false;
 async function loadWallet() {
   try {
     const { status } = await (await fetch('/api/wallet')).json();
-    const runway = status.burnPerDay > 0 ? `${Math.floor(status.balance / status.burnPerDay)} days runway` : 'runway unknown';
-    $('wallet').innerHTML = `wallet <b>$${status.balance.toFixed(2)}</b> · today $${status.spentToday.toFixed(3)} / $${status.dailyCap.toFixed(2)} · ${runway} · income 7d $${status.incomeLast7d.toFixed(2)}`;
+    const days = status.burnPerDay > 0 ? Math.floor(status.balance / status.burnPerDay) : null;
+    const runway = days === null ? '' : ` · about ${days} day${days === 1 ? '' : 's'} left at this pace`;
+    const state = status.hibernating ? ' · <b>hibernating</b>' : '';
+    $('wallet').innerHTML =
+      `<div>Wallet <b>$${status.balance.toFixed(2)}</b>${runway}${state}</div>` +
+      `<div>Spent today $${status.spentToday.toFixed(2)} of $${status.dailyCap.toFixed(2)} · earned this week $${status.incomeLast7d.toFixed(2)}</div>`;
   } catch {
     /* server restarting */
   }
@@ -253,6 +328,46 @@ interface WorkSummary {
   exhibitSlot: number | null;
 }
 
+interface Listing {
+  kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
+  channel: string;
+  title: string;
+  priceUsd: number | null;
+  payWhatYouWant?: boolean;
+  url: string | null;
+  artifactId: number | null;
+  artifactIds?: number[] | null;
+}
+let listings: Listing[] = [];
+const safeUrl = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
+const priceText = (l: Listing) =>
+  l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} / month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0}+` : `$${l.priceUsd ?? '?'}`;
+
+/** What's for sale, for the Support popover and the Studio's Buy links. */
+async function loadListings() {
+  try {
+    const all: Listing[] = await (await fetch('/api/releases')).json();
+    listings = all.filter((l) => l.channel === 'shop' && safeUrl(l.url));
+  } catch {
+    return;
+  }
+  const support = listings.filter((l) => l.kind === 'membership' || l.kind === 'tip_jar');
+  const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
+  const row = (l: Listing) =>
+    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">${l.kind === 'membership' ? '♥ ' : l.kind === 'tip_jar' ? '☕ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+  $('support-list').innerHTML = [...support, ...things.slice(-8).reverse()].map(row).join('');
+  const first = safeUrl(listings[0]?.url ?? null);
+  $('support').hidden = !first;
+  $('welcome-support').hidden = !first;
+  if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
+  if (activeTab === 'studio') refreshStudio();
+}
+const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
+const buyLink = (id: number) => {
+  const l = listingFor(id);
+  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">Buy · ${esc(priceText(l))}</a>` : '';
+};
+
 async function loadStudio() {
   let works: WorkSummary[];
   try {
@@ -267,8 +382,8 @@ async function loadStudio() {
     ? `<div class="works">${works
         .map((w) =>
           w.kind === 'art'
-            ? `<figure title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">#${w.id} · ${esc(w.status)}${w.exhibitSlot !== null ? ' · on the wall' : ''}</div></figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">#${w.id} · ${w.kind === 'writing' ? esc(w.source ?? 'writing') + ' · ' : ''}${esc(w.status)}</span><br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
+            ? `<figure title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">#${w.id} · ${esc(w.status)}${w.exhibitSlot !== null ? ' · on the wall' : ''}</div>${buyLink(w.id)}</figcaption></figure>`
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">#${w.id} · ${w.kind === 'writing' ? esc(w.source ?? 'writing') + ' · ' : ''}${esc(w.status)}</span>${buyLink(w.id)}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet.</p>';
@@ -313,8 +428,9 @@ async function loadAbilities() {
 
 const soundBtn = $<HTMLButtonElement>('sound');
 function syncSoundButton() {
-  soundBtn.textContent = audioReady() ? 'Sound: on' : 'Sound: off (click to hear its music)';
+  soundBtn.textContent = audioReady() ? 'Sound: on' : 'Sound: off · tap to hear its music';
 }
+syncSoundButton();
 soundBtn.addEventListener('click', async () => {
   await enableAudio();
   syncSoundButton();
@@ -491,9 +607,10 @@ function updateOffscreen() {
   projected.copy(creature.group.position).setY(creature.group.position.y + 0.5).project(camera);
   const behind = projected.z > 1;
   // The visible part of the world is the screen minus the side panel (or the bottom panel on phones).
+  const panelOpen = !document.body.classList.contains('panel-closed');
   const panel = $('panel').getBoundingClientRect();
-  const right = innerWidth > 720 ? panel.left - 16 : innerWidth - 16;
-  const bottom = innerWidth > 720 ? innerHeight - 16 : panel.top - 16;
+  const right = innerWidth > 720 && panelOpen ? panel.left - 16 : innerWidth - 16;
+  const bottom = innerWidth <= 720 && panelOpen ? panel.top - 16 : innerHeight - 16;
   let px = ((projected.x + 1) / 2) * innerWidth;
   let py = ((1 - projected.y) / 2) * innerHeight;
   if (!behind && px > 16 && px < right && py > 16 && py < bottom) return void (offscreen.hidden = true);
@@ -514,7 +631,9 @@ let mapClock = 0;
 
 connect();
 void loadWallet();
+void loadListings();
 setInterval(loadWallet, 15_000);
+setInterval(loadListings, 5 * 60_000);
 
 // ---------- frame loop ----------
 const timer = new THREE.Timer();

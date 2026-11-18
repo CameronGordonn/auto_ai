@@ -44,6 +44,12 @@ export class CameraNav {
 
   private keys = new Set<string>();
   private lastWalk = 0;
+  /** Analog input from the on-screen joystick: forward and sideways, each -1..1. */
+  private axis = { fwd: 0, side: 0, run: false };
+
+  setAxis(fwd: number, side: number, run = false) {
+    this.axis = { fwd, side, run };
+  }
 
   /** Keyboard walking: WASD / arrows move you across the ground, Q/E turn, Shift runs. */
   bindKeys(isTyping: (e: KeyboardEvent) => boolean) {
@@ -66,8 +72,9 @@ export class CameraNav {
 
   private walk(dt: number, heightAt: (x: number, z: number) => number) {
     const k = this.keys;
-    const fwd = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
-    const side = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+    const fwd = clamp((k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0) + this.axis.fwd);
+    const side = clamp((k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0) + this.axis.side);
     const turn = (k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0);
     if (!fwd && !side && !turn) return;
     this.flight = null;
@@ -75,7 +82,7 @@ export class CameraNav {
     if (fwd || side) this.setFollowing(false);
     const f = this.controls.target.clone().sub(this.camera.position).setY(0).normalize();
     const r = new THREE.Vector3(-f.z, 0, f.x);
-    const speed = (k.has('shift') ? 18 : 8) * dt;
+    const speed = (k.has('shift') || this.axis.run ? 18 : 8) * dt;
     const move = f.multiplyScalar(fwd * speed).add(r.multiplyScalar(side * speed));
     const t = this.controls.target;
     const next = t.clone().add(move);

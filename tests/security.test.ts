@@ -406,3 +406,18 @@ describe('server endpoints', () => {
     expect(codes).toContain(429);
   }, 30_000);
 });
+
+describe('page placeholders', async () => {
+  const { fillPlaceholders } = await import('../server/src/net/static');
+  const page = '<meta property="og:image" content="%PUBLIC_BASE_URL%/og.png">';
+  it('writes the public address into link-preview tags', () => {
+    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://murmel.example.com/' })).toBe('<meta property="og:image" content="https://murmel.example.com/og.png">');
+  });
+  it('falls back to a site-relative path when unset', () => {
+    expect(fillPlaceholders(page, {})).toBe('<meta property="og:image" content="/og.png">');
+  });
+  it('never writes anything that could break out of the attribute', () => {
+    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://x.com"><script>alert(1)</script>' })).toBe('<meta property="og:image" content="/og.png">');
+    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'javascript:alert(1)' })).toBe('<meta property="og:image" content="/og.png">');
+  });
+});

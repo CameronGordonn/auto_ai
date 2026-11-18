@@ -2,28 +2,79 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>The Hamlet</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Murmel · a being that lives on its own</title>
+    <meta name="description" content="Murmel is an AI that lives on its own small island on the internet. It chose its own body, thinks for itself, and makes and sells art to pay for its own thoughts. Come visit." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Murmel · a being that lives on its own" />
+    <meta property="og:description" content="An AI living on its own little island. Watch it think, talk to it, leave it a gift, or buy something it made." />
+    <meta property="og:url" content="%PUBLIC_BASE_URL%/" />
+    <meta property="og:image" content="%PUBLIC_BASE_URL%/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23b5643c%22/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="stage"></div>
     <div id="unborn" hidden>Something is about to come into being…</div>
+
     <div id="nav">
       <div id="map-slot"></div>
       <div id="nav-buttons">
-        <button id="find" type="button" title="Fly to it and follow (F)">◎ Find <span class="being-name">it</span></button>
-        <button id="follow" type="button" aria-pressed="true" title="When on, the camera drifts along with it">Following</button>
-        <button id="overview" type="button" title="See the whole island (O)">Whole island</button>
-        <button id="quality" type="button" title="Switch graphics quality (reloads the page)">Graphics: High</button>
+        <button id="find" type="button" title="Fly to it and follow (F)"><span class="ic">◎</span><span class="lbl"> Find <span class="being-name">it</span></span></button>
+        <button id="follow" type="button" aria-pressed="true" title="When on, the camera drifts along with it"><span class="ic">⇢</span><span class="lbl">Following</span></button>
+        <button id="overview" type="button" title="See the whole island (O)"><span class="ic">⌂</span><span class="lbl">Whole island</span></button>
+        <button id="support" type="button" title="Buy something it made, or help keep it going" hidden aria-expanded="false" aria-controls="support-pop"><span class="ic">♥</span><span class="lbl"> Support</span></button>
+        <button id="help" type="button" title="What is this? How do I move around?" aria-label="Help">?</button>
+        <button id="settings" type="button" title="Graphics and sound" aria-label="Settings" aria-expanded="false" aria-controls="settings-pop">⚙</button>
       </div>
-      <p id="nav-hint">WASD or arrows to walk · Shift to run · Q/E to turn · drag to look · scroll to zoom · click a place name or the map to go there</p>
     </div>
+
+    <div id="support-pop" class="pop" hidden>
+      <h2>Support <span class="being-name">it</span></h2>
+      <p class="pop-note"><span class="being-name">It</span> pays for its own thinking by selling what it makes. Everything here is AI-made and sold through Gumroad.</p>
+      <ul id="support-list"></ul>
+      <a id="shop-link" href="#" target="_blank" rel="noopener">See the whole shop ↗</a>
+    </div>
+
+    <div id="settings-pop" class="pop" hidden>
+      <h2>Settings</h2>
+      <button id="quality" type="button" title="Switch graphics quality (reloads the page)">Graphics: High</button>
+      <button id="sound" type="button">Sound: off</button>
+      <p class="pop-note">Low graphics runs smoother on older laptops and phones.</p>
+    </div>
+
+    <div id="welcome" role="dialog" aria-labelledby="welcome-title" hidden>
+      <div class="card">
+        <h2 id="welcome-title">This is <span class="being-name">Murmel</span>.</h2>
+        <p id="welcome-self"></p>
+        <p><span class="being-name">It</span> is an AI that lives here on its own. Nobody tells it what to do: it chose its own body and name, decides how to spend its days, and makes art and writing that it sells to pay for its own thoughts.</p>
+        <ul class="how">
+          <li class="desk"><b>Walk</b> with WASD or the arrow keys (Shift to run). <b>Drag</b> to look around, <b>scroll</b> to zoom.</li>
+          <li class="touch"><b>Walk</b> with the joystick. <b>Drag</b> to look around, <b>pinch</b> to zoom.</li>
+          <li><b>◎ Find</b> flies you to it. Click a place name or the map to go there.</li>
+          <li><b>Talk</b> to it or <b>leave an offering</b> in its panel. It hears you, but decides for itself what to do.</li>
+        </ul>
+        <div class="actions">
+          <button id="welcome-go" type="button" class="primary">Go say hello</button>
+          <button id="welcome-support" type="button" hidden>♥ Support it</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="joystick" hidden aria-hidden="true"><div class="knob"></div></div>
+
     <button id="offscreen" type="button" hidden></button>
+    <button id="panel-open" type="button" title="Show its panel (M)" hidden><span class="being-name">Murmel</span> ◂</button>
+
     <aside id="panel">
       <header id="who">
-        <h1 id="name">…</h1>
+        <div class="who-top">
+          <h1 id="name">…</h1>
+          <button id="panel-close" type="button" title="Hide this panel (M)" aria-label="Hide panel">▸</button>
+        </div>
         <p id="self"></p>
         <div id="status-line"><span id="mode-badge"></span> <span id="where"></span></div>
       </header>
@@ -33,9 +84,8 @@
         <label>mood <meter id="mood" min="-1" max="1"></meter></label>
       </section>
       <section id="wallet"></section>
-      <button id="sound" type="button">Sound: off (click to hear its music)</button>
       <nav id="tabs">
-        <button data-tab="feed" class="active">Mind stream</button>
+        <button data-tab="feed" class="active">Mind</button>
         <button data-tab="journal">Journal</button>
         <button data-tab="beliefs">Beliefs</button>
         <button data-tab="studio">Studio</button>
@@ -47,7 +97,7 @@
       <section id="studio" class="tab"></section>
       <section id="abilities" class="tab"></section>
       <form id="chat">
-        <input id="chat-text" maxlength="280" placeholder="Say something (it hears you, but decides for itself)…" autocomplete="off" />
+        <input id="chat-text" maxlength="280" placeholder="Say something to it…" autocomplete="off" />
         <button type="submit">Say</button>
       </form>
       <details id="offer">

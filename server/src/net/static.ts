@@ -1,5 +1,5 @@
 // Serves the built client (dist/) in production. In development Vite serves it instead.
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
@@ -22,6 +22,17 @@ const TYPES: Record<string, string> = {
 
 /** Pages reachable without their .html extension. */
 const PAGES: Record<string, string> = { '/': 'index.html', '/admin': 'admin.html', '/forms': 'forms.html' };
+
+/**
+ * Pages carry %PUBLIC_BASE_URL% where link previews need an absolute address (og:url, og:image).
+ * Filled from PUBLIC_BASE_URL; empty when it isn't set, which leaves site-relative paths.
+ */
+export function fillPlaceholders(html: string, env: Record<string, string | undefined> = process.env): string {
+  const base = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  // Only an http(s) origin is ever written into the page.
+  const safe = /^https?:\/\/[^\s"'<>]+$/.test(base) ? base : '';
+  return html.replaceAll('%PUBLIC_BASE_URL%', safe);
+}
 
 export interface StaticServer {
   /** Returns true if it handled the request. */
@@ -56,6 +67,12 @@ export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist'): StaticServe
     }
     const ext = extname(file).toLowerCase();
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
+    if (ext === '.html') {
+      const body = Buffer.from(fillPlaceholders(readFileSync(file, 'utf8')));
+      res.writeHead(200, { 'content-type': TYPES[ext], 'content-length': body.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return true;
+    }
     res.writeHead(200, {
       'content-type': TYPES[ext] ?? 'application/octet-stream',
       'content-length': size,
