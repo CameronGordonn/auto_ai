@@ -98,7 +98,16 @@ The world's state lives in the `hamlet-data` volume, so rebuilding the container
 17 4 * * * /home/hamlet/auto_ai/deploy/backup.sh >> /home/hamlet/hamlet-backup.log 2>&1
 ```
 
-Copy backups off the server now and then, for example with `rsync -av hamlet@SERVER_IP:auto_ai/deploy/backups/ ./hamlet-backups/` from your own computer. A backup that exists only on the same disk won't survive losing the server.
+Keep copies off the server too: a backup that exists only on the same disk won't survive losing the server. `deploy/pull-backups.sh hamlet@SERVER_IP` copies new backups to `~/hamlet-backups/` on your own computer (it needs `rsync` on both ends: `sudo apt install rsync`) and logs to `~/hamlet-backups/pull.log`. A `WARNING` line there means the server's nightly backups have stopped.
+
+To run it automatically on a Windows computer with WSL (daily, at logon, and catching up after the computer was off), run once from WSL:
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w deploy/schedule-pull-backups.ps1)" \
+  -Distro Ubuntu -User "$USER" -Script "$PWD/deploy/pull-backups.sh" -Remote hamlet@SERVER_IP
+```
+
+The server keeps 14 nightly backups, so as long as this computer is on at least once every two weeks, no backup is missed. On Linux or macOS, a daily cron entry running `pull-backups.sh` does the same job.
 
 ### Restoring
 
