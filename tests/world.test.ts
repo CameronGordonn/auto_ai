@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_FORM, validateBodySpec } from '../shared/form';
-import { Memory } from '../server/src/brain/memory';
+import { Memory, overlap } from '../server/src/brain/memory';
 import { openDb } from '../server/src/db';
 import { AbilityBook } from '../server/src/abilities/abilities';
 import { executeAction } from '../server/src/world/actions';
@@ -229,5 +229,34 @@ describe('memory', () => {
     const got = memory.recall('shell tide pool', 3, now).map((m) => m.text);
     expect(got).toContain('Mara left me a blue shell at the tide pool');
     expect(got).toContain('I am happiest near water');
+  });
+
+  it('recalls varied memories: a lesson repeated many ways comes back once, not eight times', () => {
+    const { memory, now } = setup();
+    // Its real food lessons from a hungry week, near-copies of each other, all important.
+    const food = [
+      'I should check the garden first and early for berries, not wander to the market.',
+      'Check the garden early for berries before wandering to the market.',
+      'Berries show up slowly in the garden corners, so check the garden first.',
+      'I dislike letting satiety fall low with no food plan.',
+      'I dislike letting satiety fall to near zero.',
+      'I dislike letting satiety fall low while no food grows.',
+      'Hunger got desperate because I only checked the garden for berries at the edge of zero.',
+      'Eating berries in the garden lifted satiety; check the garden early.',
+    ];
+    for (const t of food) memory.add('reflection', t, 7, now - 3600_000);
+    const other = ['I picked up two shells at the tide pool to make something from.', 'I posted my first introduction on Bluesky.', 'A visitor left me a lantern at the market.', 'The light changed over the garden while I watched.'];
+    for (const t of other) memory.add('event', t, 5, now - 2 * 3600_000);
+    const got = memory.recall('Glass Garden keep a food source growing ate berries', 6, now).map((m) => m.text);
+    expect(got).toHaveLength(6);
+    expect(got.filter((t) => food.includes(t)).length).toBeLessThanOrEqual(3); // one of each distinct lesson; it was all 6
+    expect(got.filter((t) => other.includes(t)).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('measures how much two memories say the same thing', () => {
+    const t = (s: string) => new Set(s.split(' '));
+    expect(overlap(t('a b c'), t('a b c'))).toBe(1);
+    expect(overlap(t('a b'), t('c d'))).toBe(0);
+    expect(overlap(t('a b c'), t('a b d'))).toBeCloseTo(0.5);
   });
 });
