@@ -79,7 +79,7 @@ describe('RSS feed', () => {
 });
 
 describe('journal page', () => {
-  const info = { title: 'Murmel · a being that lives on its own', link: 'https://murmel.example/', description: 'What Murmel writes.', self: 'https://murmel.example/feed.xml', name: 'Murmel' };
+  const info = { title: 'Murmel, a being that lives on its own', link: 'https://murmel.example/', description: 'What Murmel writes.', self: 'https://murmel.example/feed.xml', name: 'Murmel' };
   const at = (d: string, hour = 12) => new Date(`${d}T${String(hour).padStart(2, '0')}:00:00Z`).getTime();
   const items = [
     { id: 'j2', at: at('2027-01-12', 19), title: 'Journal: Berries.', link: 'https://murmel.example/?via=rss', text: 'The garden had berries again.\n\nI ate them slowly.', kind: 'journal' as const },

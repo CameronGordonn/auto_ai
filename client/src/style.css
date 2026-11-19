@@ -38,15 +38,18 @@
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 #loading {
   position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-  background: radial-gradient(circle at 50% 45%, #3a2f45, #12141c 70%); color: #ffe9cc; font-size: 18px; font-style: italic; transition: opacity 0.6s;
+  background: #0f1724; color: #e2e8e5; font-size: 22px; font-style: italic; transition: opacity 0.6s;
 }
 #loading.done { opacity: 0; pointer-events: none; }
 #loading .lantern { width: 26px; height: 36px; border-radius: 13px; background: radial-gradient(circle at 45% 40%, #fffdf2, #ffe2a0 60%, #f2a85a); box-shadow: 0 0 40px 12px #ffc56b66; animation: glow 1.8s ease-in-out infinite alternate; }
 @keyframes glow { from { opacity: 0.55; transform: translateY(2px); } to { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { #loading .lantern { animation: none; } }
-#reconnect { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--ink); box-shadow: 0 2px 10px #0003; }
-#welcome-more { margin: 8px 0; font-size: 14px; }
+#reconnect { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 3px 12px; font-size: 15px; color: var(--ink); }
+#welcome-more { margin: 10px 0; font-size: 15px; }
 #welcome-more summary { cursor: pointer; color: var(--accent); }
+/* Crimson has no bold here: emphasis is italic. */
+#panel b, .pop b, #welcome b, .pop h2, #welcome h2 { font-weight: 400; }
+#panel b, .pop b, #welcome b { font-style: italic; }
 #sheet-handle { display: none; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; }
@@ -71,17 +74,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 .who-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #who h1 { margin: 0; font-size: 1.75rem; font-weight: 400; line-height: 1.1; }
-#panel-close {
-  font: inherit; font-size: 15px; line-height: 1; width: 30px; height: 30px; flex: none; cursor: pointer;
-  border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--muted);
+/* One plain button for the panel's controls and the dock: square-cornered, labelled in words. */
+#panel-close, #support, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button {
+  font: inherit; font-size: 15px; line-height: 1.2; padding: 4px 10px; flex: none; cursor: pointer; white-space: nowrap;
+  border-radius: 4px; border: 1px solid var(--edge); background: var(--panel); color: var(--ink);
 }
-#panel-close:hover { color: var(--ink); border-color: var(--accent); }
-#panel-open {
-  position: fixed; top: 14px; right: 14px; z-index: 3; cursor: pointer;
-  font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; border-radius: 999px;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--accent); backdrop-filter: blur(6px);
-  box-shadow: 0 2px 10px #0003;
-}
+#panel-close:hover, #support:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover { border-color: var(--accent); }
+#panel-close { color: var(--muted); }
+#panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
 #self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
 #status-line { font-size: 15px; font-style: italic; color: var(--muted); }
 #mode-badge { color: var(--ink); }
@@ -148,7 +148,7 @@ button[type='submit'] { font: inherit; font-size: 15px; padding: 5px 14px; borde
 
 .toast {
   position: fixed; left: calc((100vw - 372px) / 2); top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px)); z-index: 5;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 4px; padding: 6px 12px; font-size: 15px;
 }
 
 /* The dock, top left: a small map that opens larger, and three round buttons. */
@@ -156,44 +156,31 @@ button[type='submit'] { font: inherit; font-size: 15px; padding: 5px 14px; borde
 #map-slot { position: relative; }
 #minimap { display: block; border-radius: 50%; box-shadow: 0 2px 10px #0004; opacity: 0.72; transition: opacity 0.2s; }
 #minimap:hover, #minimap:focus-visible, #minimap.expanded { opacity: 1; }
-#map-close {
-  position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
-  font: inherit; font-size: 13px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1px 6px #0003;
-}
-#nav-buttons { display: flex; gap: 6px; }
-#nav-buttons button {
-  width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font: inherit; font-size: 17px; line-height: 1; padding: 0;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(6px); box-shadow: 0 1px 6px #0002;
-  display: grid; place-items: center; opacity: 0.85; transition: opacity 0.2s, border-color 0.2s;
-}
-#nav-buttons button:hover, #nav-buttons button:focus-visible { opacity: 1; border-color: var(--accent); }
-#find[aria-pressed='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); opacity: 1; }
-#menu { font-size: 20px !important; }
-#support {
-  flex: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
-  background: transparent; color: #b3305f; border: 1px solid #c0396b88;
-}
-#support:hover, #support[aria-expanded='true'] { background: #c0396b; color: #fff; }
+#map-close { position: absolute; top: 0; right: 0; font-size: 13px; padding: 2px 8px; }
+#nav-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+#find[aria-pressed='true'], #support[aria-expanded='true'], #menu[aria-expanded='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
 #who h1 { flex: 1; min-width: 0; }
 
 /* Popovers: the menu under the dock, Support beside the panel. */
 .pop {
   position: fixed; left: 14px; top: 136px; z-index: 6; width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - 160px); overflow-y: auto;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
-  backdrop-filter: blur(8px); box-shadow: 0 6px 24px #0004; font-size: 14px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px;
+  font-size: 15px; line-height: 1.45;
 }
-.pop h2 { margin: 0 0 6px; font-size: 1.05rem; }
-.pop-note { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.pop h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.15; }
+.pop-note { margin: 6px 0; font-size: 13px; color: var(--muted); }
+.keys { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; color: var(--muted); display: grid; gap: 3px; }
+kbd { font: inherit; color: var(--ink); border: 1px solid var(--edge); border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 #support-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 #support-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-#support-list .price { font-size: 12px; color: var(--muted); white-space: nowrap; }
+#support-list .price { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .pop a, .buy { color: var(--accent); }
-#shop-link { font-size: 13px; }
+#shop-link { font-size: 15px; }
 .pop a.donate {
-  display: block; margin: 10px 0 4px; padding: 9px 12px; border-radius: 10px; text-align: center;
-  background: var(--accent-bg); color: #fff; font-weight: 600; text-decoration: none;
+  display: block; margin: 10px 0 4px; padding: 6px 12px; border-radius: 4px; text-align: center;
+  background: var(--accent-bg); color: #fff; text-decoration: none;
 }
-.pop a.donate:hover { filter: brightness(1.08); }
+.pop a.donate:hover { text-decoration: underline; }
 .pop a.donate[hidden] { display: none; }
 #follow-links { margin-top: 10px; }
 .follow-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
@@ -213,35 +200,28 @@ a { text-underline-offset: 0.18em; }
 .digest-head button { background: none; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; padding: 0 8px; font: inherit; }
 #support-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
 body.map-open #menu-pop { top: 284px; }
-#menu-pop button {
-  display: block; width: 100%; margin: 6px 0; text-align: left; cursor: pointer;
-  font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px;
-  background: transparent; color: var(--ink); border: 1px solid var(--line);
-}
-#menu-pop button:hover { border-color: var(--accent); }
+#menu-pop button { display: block; width: 100%; margin: 0 0 6px; text-align: left; white-space: normal; background: transparent; }
 .buy { display: inline-block; margin-top: 2px; font-size: 13px; }
 
 /* First visit: what this is and how to get around. */
 #welcome {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-  background: #0006; padding: 16px;
+  background: #0f172499; padding: 16px;
 }
 #welcome .card {
   max-width: 460px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px;
-  padding: 20px 22px; box-shadow: 0 10px 40px #0006; backdrop-filter: blur(10px); line-height: 1.45;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
+  padding: 22px 24px; font-size: 17px; line-height: 1.45;
 }
-#welcome h2 { margin: 0 0 8px; font-size: 1.4rem; }
+#welcome h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.1; }
 #welcome-self { font-style: italic; color: var(--muted); margin: 0 0 10px; }
 #welcome p { margin: 0 0 10px; }
-#welcome .how { margin: 0 0 14px; padding-left: 18px; font-size: 14px; }
-#welcome .how li { margin-bottom: 4px; }
+#welcome p.how { font-size: 15px; margin: 0 0 6px; }
+#welcome ul.how { margin: 6px 0 0; padding-left: 18px; font-size: 15px; }
+#welcome ul.how li { margin-bottom: 4px; }
 body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
-#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -20px; margin: 0 -22px -20px; padding: 10px 22px 16px; background: var(--bg); border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; }
-#welcome .actions button {
-  font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line); background: transparent; color: var(--ink);
-}
+#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -22px; margin: 14px -24px -22px; padding: 12px 24px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+#welcome .actions button { padding: 6px 14px; }
 #welcome .actions .primary { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
 
 /* Walking on touch screens. */
@@ -259,14 +239,14 @@ body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
 /* Points the way when the being is off screen. */
 #offscreen {
   position: fixed; transform: translate(-50%, -50%); z-index: 4; cursor: pointer;
-  font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px;
-  background: var(--accent-bg); color: #fff; border: 0; box-shadow: 0 2px 10px #0004; white-space: nowrap;
+  font: inherit; font-size: 15px; padding: 3px 10px; border-radius: 4px;
+  background: var(--accent-bg); color: #fff; border: 0; white-space: nowrap;
 }
 #offscreen .arrow { display: inline-block; }
 
 @media (max-width: 720px) {
   #nav { top: 8px; left: 8px; gap: 6px; }
-  #nav-buttons button { width: 38px; height: 38px; }
+  #nav-buttons button { padding: 6px 9px; }
   .pop, #support-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
   body.map-open #menu-pop { top: 246px; }
   .toast { top: auto; bottom: calc(46vh + 16px); left: 8px; transform: none; }
