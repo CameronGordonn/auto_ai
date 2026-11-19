@@ -15,8 +15,8 @@ import { World } from '../server/src/world/world';
 
 describe('click counting', () => {
   it('accepts only known keys', () => {
-    for (const k of ['donate', 'studio_open', 'buy:3', 'work_open:12', 'via:bluesky', 'via:mastodon', 'via:rss', 'via:share']) expect(isClickKey(k)).toBe(true);
-    for (const k of ['buy:', 'buy:x', 'visits', 'donate ', 'buy:1234567', '<script>', null, 7, 'via:', 'via:twitter', 'via:share ', 'via:bluesky|x']) expect(isClickKey(k)).toBe(false);
+    for (const k of ['donate', 'studio_open', 'say_hello', 'buy:3', 'work_open:12', 'via:bluesky', 'via:mastodon', 'via:rss', 'via:share']) expect(isClickKey(k)).toBe(true);
+    for (const k of ['buy:', 'buy:x', 'visits', 'donate ', 'buy:1234567', '<script>', null, 7, 'via:', 'via:twitter', 'via:share ', 'via:bluesky|x', 'say_hello ', 'say_hello:1']) expect(isClickKey(k)).toBe(false);
   });
 
   it('tags only links to the island itself with ?via=', () => {
@@ -57,7 +57,7 @@ describe('the week in numbers', () => {
     db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.5, '{}'), (?, 'income', 2.1, 'sale'), (?, 'support', 10, '')").run(now - 3600_000, now - 7200_000, now - 9000_000);
     studio.create({ kind: 'music', title: 'Lantern Song', statement: 'x', content: '{}', source: '' }, now - 86400_000);
     db.prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)').run(now - 5000, 'chat', 'visitor', 'my secret is 1234', JSON.stringify({ visitor: 'Sam Private' }));
-    for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate', 'via:bluesky', 'via:share']) metrics.bump(k, now - 1000);
+    for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate', 'via:bluesky', 'via:share', 'say_hello', 'say_hello', 'say_hello']) metrics.bump(k, now - 1000);
     const r = buildReview(
       {
         db,
@@ -79,7 +79,7 @@ describe('the week in numbers', () => {
     expect(r.money).toMatchObject({ spentUsd: 0.5, earnedUsd: 2.1, topUpsUsd: 10 });
     expect(r.shop[0].clicks).toBe(2);
     expect(r.donateClicks).toBe(1);
-    expect(r.visitors).toMatchObject({ visits: 2, chats: 1, arrivedVia: { bluesky: 1, share: 1 } });
+    expect(r.visitors).toMatchObject({ visits: 2, chats: 1, helloClicks: 3, arrivedVia: { bluesky: 1, share: 1 } });
     expect(r.worksMade).toEqual({ music: 1 });
     expect(r.mind.journal.map((j) => j.text)).toEqual(['A good week.']);
     const json = JSON.stringify(r);

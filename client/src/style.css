@@ -75,11 +75,11 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 .who-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #who h1 { margin: 0; font-size: 1.75rem; font-weight: 400; line-height: 1.1; }
 /* One plain button for the panel's controls and the dock: square-cornered, labelled in words. */
-#panel-close, #support, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button {
+#panel-close, #support, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button, .tag-hello {
   font: inherit; font-size: 15px; line-height: 1.2; padding: 4px 10px; flex: none; cursor: pointer; white-space: nowrap;
   border-radius: 4px; border: 1px solid var(--edge); background: var(--panel); color: var(--ink);
 }
-#panel-close:hover, #support:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover { border-color: var(--accent); }
+#panel-close:hover, #support:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
 #panel-close { color: var(--muted); }
 #panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
 #self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
@@ -151,6 +151,9 @@ button[type='submit'] { font: inherit; font-size: 15px; padding: 5px 14px; borde
 .tag-pill b { font-size: 19px; font-weight: 400; }
 .tag-pill span { font-size: 13px; font-style: italic; }
 .tag-pill:hover b { text-decoration: underline; text-underline-offset: 0.2em; }
+/* Under its name: the way into a conversation. Solid, so it reads as a button over any part of the scene. */
+.being-tag .tag-hello { pointer-events: auto; font-family: 'Crimson Text', Georgia, serif; font-size: 14px; padding: 2px 10px; margin-top: 2px; box-shadow: 0 1px 3px #0f172455; }
+@media (pointer: coarse) { .being-tag .tag-hello { font-size: 15px; padding: 9px 16px; margin-top: 4px; } } /* a full-size target for a finger */
 
 .toast {
   position: fixed; left: calc((100vw - 372px) / 2); top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px)); z-index: 5;

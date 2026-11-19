@@ -28,7 +28,7 @@ export interface Review {
   money: { balanceUsd: number; runwayDays: number | null; burnPerDayUsd: number; spentUsd: number; earnedUsd: number; topUpsUsd: number; hibernating: boolean };
   shop: Array<ShopLine & { clicks: number }>;
   donateClicks: number;
-  visitors: { visits: number; chats: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
+  visitors: { visits: number; chats: number; /** Taps on "Say hello" under its name tag. */ helloClicks: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
   perDay: Record<string, Record<string, number>>;
   worksMade: Record<string, number>;
   abilityRequests: ReviewDeps['requests'];
@@ -67,7 +67,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     },
     shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
     donateClicks: totals.donate ?? 0,
-    visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
+    visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, helloClicks: totals.say_hello ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
