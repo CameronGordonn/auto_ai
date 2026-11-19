@@ -209,7 +209,7 @@ wisp.visible = false;
 
 const tagEl = document.createElement('div');
 tagEl.className = 'being-tag';
-tagEl.innerHTML = '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow"><b></b> <span></span></button>';
+tagEl.innerHTML = '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow it"><b></b><span></span></button>';
 const bubbleEl = tagEl.querySelector<HTMLDivElement>('.bubble')!;
 tagEl.querySelector('button')!.addEventListener('click', () => nav.findBeing(10));
 const tag = new CSS2DObject(tagEl);
@@ -292,10 +292,10 @@ function renderAgent(a: AgentState) {
   tagEl.querySelector('b')!.textContent = a.identity.name || '';
   tagEl.querySelector('span')!.textContent =
     a.mode === 'sleeping' || a.mode === 'hibernating'
-      ? `· ${a.mode === 'sleeping' ? 'asleep' : 'hibernating'}`
+      ? a.mode === 'sleeping' ? 'asleep' : 'hibernating'
       : a.travel
-        ? `→ ${placeName(a.travel.path.at(-1))}`
-        : `· ${placeName(a.locationId)}`;
+        ? `on the way to ${placeName(a.travel.path.at(-1))}`
+        : `at ${placeName(a.locationId)}`;
   // Its tag already names the place it's at, so that place's own label steps aside.
   document.querySelectorAll<HTMLElement>('.place-label').forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
   tagEl.hidden = a.mode === 'unborn';

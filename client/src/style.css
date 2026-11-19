@@ -122,29 +122,35 @@ button[type='submit'] { font: inherit; font-size: 15px; padding: 5px 14px; borde
 #visitor { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 #visitor input { padding: 2px 6px; font-size: 13px; }
 
+/* Words written into the island: place names, Murmel's name, its signs. Murmel's typeface, lifted off the ground by a soft shadow. */
 .place-label {
-  font-size: 12px; color: #fff; text-shadow: 0 1px 4px #000a; letter-spacing: 0.04em;
-  pointer-events: auto; cursor: pointer; padding: 2px 6px; border-radius: 6px;
+  font-family: 'Crimson Text', Georgia, serif; font-size: 15px; font-style: italic; color: #fff;
+  text-shadow: 0 0 3px #0f1724, 0 1px 6px #0f1724cc;
+  pointer-events: auto; cursor: pointer; padding: 2px 6px; text-underline-offset: 0.2em;
 }
-.place-label:hover { background: #0006; }
+.place-label:hover { text-decoration: underline; }
 .place-label.here { visibility: hidden; }
 
 /* The being's name tag, with its speech bubble above it. */
 .being-tag { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+/* What it just said: a small slip of sea-mist paper. */
 .being-tag .bubble {
-  max-width: 240px; background: #fffdf8; color: #2b2620; border-radius: 12px; padding: 6px 10px;
-  font-size: 13px; line-height: 1.35; box-shadow: 0 2px 10px #0003; position: relative;
+  max-width: 240px; background: #edf1ef; color: #17323a; border-radius: 3px; padding: 5px 10px;
+  font-family: 'Crimson Text', Georgia, serif; font-size: 15px; line-height: 1.35; position: relative;
+  box-shadow: 0 1px 3px #0f172466;
 }
 .being-tag .bubble::after {
   content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
-  border: 6px solid transparent; border-bottom: 0; border-top-color: #fffdf8;
+  border: 6px solid transparent; border-bottom: 0; border-top-color: #edf1ef;
 }
 .tag-pill {
-  pointer-events: auto; cursor: pointer; font: inherit; font-size: 12px; white-space: nowrap;
-  background: #1e1a16cc; color: #fff; border: 1px solid #ffffff55; border-radius: 999px; padding: 2px 10px;
+  pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0;
+  font-family: 'Crimson Text', Georgia, serif; white-space: nowrap; line-height: 1.1;
+  background: none; color: #fff; border: 0; padding: 0 4px; text-shadow: 0 0 3px #0f1724, 0 1px 6px #0f1724cc;
 }
-.tag-pill span { opacity: 0.8; }
-.tag-pill:hover { background: #1e1a16; }
+.tag-pill b { font-size: 19px; font-weight: 400; }
+.tag-pill span { font-size: 13px; font-style: italic; }
+.tag-pill:hover b { text-decoration: underline; text-underline-offset: 0.2em; }
 
 .toast {
   position: fixed; left: calc((100vw - 372px) / 2); top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px)); z-index: 5;
@@ -295,6 +301,6 @@ body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
 #abilities .hint { font-size: 13px; color: var(--muted); margin: 4px 0 8px; }
 #abilities .charter { white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.45; }
 .sign-label {
-  font-size: 11px; max-width: 160px; text-align: center; padding: 2px 6px; border-radius: 3px;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  font-family: 'Crimson Text', Georgia, serif; font-size: 13px; font-style: italic; max-width: 160px; text-align: center;
+  color: #fff; text-shadow: 0 0 3px #0f1724, 0 1px 6px #0f1724cc;
 }
