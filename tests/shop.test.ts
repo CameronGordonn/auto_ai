@@ -10,6 +10,7 @@ import { Gateway, REPRICE_COOLDOWN_MS } from '../server/src/gateway/queue';
 import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
+import { Metrics } from '../server/src/world/metrics';
 import { World } from '../server/src/world/world';
 
 const DAY = 86400_000;
@@ -46,7 +47,7 @@ function setup() {
   const poem = studio.create({ kind: 'writing', title: 'Low Tide', statement: 'short', content: 'The water keeps its own time, and so do I.', source: 'poem' }, now);
   const code = studio.create({ kind: 'code', title: 'tool', statement: 'x', content: '[]', source: '' }, now);
   const act = (name: string, input: Record<string, unknown>, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
-  return { db, now, studio, shop, notices, gateway, art, poem, code, act };
+  return { db, now, world, memory, abilities, studio, shop, notices, gateway, art, poem, code, act };
 }
 
 /** Let fire-and-forget store updates settle. */
@@ -114,6 +115,32 @@ describe('market sense', () => {
     ins.run('s4', now + 4000, 'someone-else', 99, 0);
     const r = act('check_shop', {}, now + 3 * DAY);
     expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom": \\$8\\.00, listed 3 days, 2 sold, earned \\$13\\.40, last sale 3 days ago`));
+    expect(r.result).not.toMatch(/Past 7 days/); // no counts without metrics
+  });
+
+  it('also reports the past week of attention: visits, opens and clicks, by count only', async () => {
+    const { db, listing, world, memory, abilities, studio, gateway, now } = await liveListing();
+    const metrics = new Metrics(db);
+    const poem = studio.list().find((a) => a.title === 'Low Tide')!;
+    metrics.bump('visits', now, 9);
+    metrics.bump('studio_open', now, 3);
+    metrics.bump(`work_open:${listing.artifactId}`, now, 4);
+    metrics.bump(`work_open:${poem.id}`, now, 1);
+    metrics.bump(`buy:${listing.id}`, now, 2);
+    metrics.bump('donate', now);
+    metrics.bump('visits', now - 10 * DAY, 50); // older than a week: left out
+    const ctx = { world, memory, studio, gateway, abilities, metrics, now };
+    const r = executeAction(ctx, { name: 'check_shop', input: {} });
+    expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom".*, 2 buy clicks this week`));
+    expect(r.result).toMatch(/Past 7 days: 9 visits to your island, Studio opened 3 times, support button clicked 1 times\./);
+    expect(r.result).toMatch(/Works opened: "Sun Bloom" 4, "Low Tide" 1\./);
+  });
+
+  it('shows attention even before anything is for sale', () => {
+    const { db, world, memory, abilities, studio, gateway, now } = setup();
+    const ctx = { world, memory, studio, gateway, abilities, metrics: new Metrics(db), now };
+    const r = executeAction(ctx, { name: 'check_shop', input: {} });
+    expect(r.result).toMatch(/nothing of yours is for sale yet\nPast 7 days: 0 visits.*\nNo one opened a work this week\./);
   });
 
   it('reprices live listings within limits, once a day, and tells the being the outcome', async () => {
