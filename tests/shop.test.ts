@@ -245,7 +245,7 @@ describe('gumroad product types', () => {
     const md = bodies[names.findIndex((n) => n.endsWith('.md'))];
     expect(md).toMatch(/AI-generated/);
     expect(md).not.toMatch(/Two hums/);
-  });
+  }, 20_000); // renders typeset PDFs: about 3s alone, more when the whole suite runs at once
 
   it('marks pay-what-you-want works and reprices with PUT', async () => {
     const { studio, art } = setup();

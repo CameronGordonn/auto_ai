@@ -371,7 +371,9 @@ describe('server endpoints', () => {
   beforeAll(async () => {
     const port = 20000 + Math.floor(Math.random() * 20000);
     base = `http://127.0.0.1:${port}`;
+    // Its own process group (detached), so stopping it stops tsx and node too, not just npx.
     proc = spawn('npx', ['tsx', 'server/src/index.ts'], {
+      detached: true,
       env: { ...process.env, PORT: String(port), DB_PATH: ':memory:', ADMIN_TOKEN: 'correct-horse', API_RATE_PER_MIN: '40', BRAIN_ALL: 'mock', ANTHROPIC_API_KEY: '', GUMROAD_TOKEN: '', GITHUB_TOKEN: '' },
       stdio: 'ignore',
     });
@@ -386,7 +388,13 @@ describe('server endpoints', () => {
     throw new Error('server did not start');
   }, 30_000);
   afterAll(() => {
-    proc?.kill();
+    if (proc?.pid) {
+      try {
+        process.kill(-proc.pid, 'SIGTERM'); // the whole group
+      } catch {
+        proc.kill();
+      }
+    }
   });
 
   it('sends nosniff on JSON, rejects bad bodies, locks out token guessing, and rate-limits the API', async () => {
