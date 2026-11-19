@@ -4,6 +4,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
+import { helloText } from './hello';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
@@ -212,9 +213,22 @@ wisp.visible = false;
 
 const tagEl = document.createElement('div');
 tagEl.className = 'being-tag';
-tagEl.innerHTML = '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow it"><b></b><span></span></button>';
+tagEl.innerHTML =
+  '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow it"><b></b><span></span></button><button class="tag-hello" type="button">Say hello</button>';
 const bubbleEl = tagEl.querySelector<HTMLDivElement>('.bubble')!;
-tagEl.querySelector('button')!.addEventListener('click', () => nav.findBeing(near(0.75)));
+tagEl.querySelector('.tag-pill')!.addEventListener('click', () => nav.findBeing(near(0.75)));
+tagEl.querySelector('.tag-hello')!.addEventListener('click', sayHello);
+
+/** Open the panel at its message box, with a greeting ready to send or type over. On a phone the sheet stays
+ * short: its message box is already in view, and the being stays in sight to answer. */
+function sayHello() {
+  report('say_hello');
+  setPanelOpen(true);
+  const input = $('chat-text') as HTMLInputElement;
+  if (!input.value.trim()) input.value = helloText(agent?.identity.name);
+  input.focus();
+  input.select();
+}
 const tag = new CSS2DObject(tagEl);
 tag.center.set(0.5, 1); // anchored at its bottom edge, just above the being
 let tagHeight = 1.6;
