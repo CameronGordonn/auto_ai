@@ -71,6 +71,11 @@ export class Memory {
     return top.sort((a, b) => a.at - b.at);
   }
 
+  /** A reflection it no longer holds: still remembered, but no longer kept to the fore (importance at most 4). */
+  fade(text: string): void {
+    this.db.prepare("UPDATE memories SET importance = MIN(importance, 4) WHERE kind = 'reflection' AND text = ?").run(text);
+  }
+
   since(at: number): MemoryRow[] {
     return this.db.prepare('SELECT * FROM memories WHERE at > ? ORDER BY at').all(at) as MemoryRow[];
   }
