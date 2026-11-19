@@ -159,6 +159,40 @@ export interface Terrain {
   update(t: number): void;
 }
 
+const SEA = {
+  shallow: new THREE.Color('#4fb3ad'), // turquoise over the sand
+  sea: new THREE.Color('#2f7f95'), // the island's sea
+  deep: new THREE.Color('#1d587a'), // open water, out toward the horizon
+};
+
+/**
+ * The sea's surface: a disc with its rings packed close around the island, where colour changes, and spread out
+ * toward the horizon. Each vertex is coloured by the depth of water below it.
+ */
+export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry {
+  const g = new THREE.RingGeometry(0.01, 1, 160, 56);
+  const pos = g.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const u = Math.hypot(x0, y0);
+    const r = radius * Math.pow(u, 2.4);
+    const x = u ? (x0 / u) * r : 0;
+    const y = u ? (y0 / u) * r : 0;
+    pos.setXYZ(i, x, y, 0);
+    const z = -y; // where this vertex lands once the disc is laid flat
+    const depth = SEA_LEVEL - ground.heightAt(x, z);
+    c.copy(SEA.shallow).lerp(SEA.sea, smoothstep(0.1, 1.6, depth)).lerp(SEA.deep, smoothstep(70, 220, r));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.rotateX(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A thin band around the coast, inner edge at the waterline, outer edge a little out to sea. */
 export function foamBand(segments = 360, inner = 50.2, outer = 51.6): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -206,21 +240,32 @@ export function buildTerrain(ground: Ground): Terrain {
   };
   rebuild();
 
-  // The sea: reflective, slightly see-through so the shallows show the sand below.
+  // The sea: reflective, slightly see-through so the shallows show the sand below. Two layers of ripples at
+  // unrelated scales, drifting different ways, so neither one's repeat shows; coloured by its depth.
   const ripples = noiseNormal(4, 1.6, 256).clone();
   ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
-  ripples.repeat.set(60, 60);
+  ripples.repeat.set(23, 23);
   ripples.needsUpdate = true;
+  const chop = noiseNormal(7, 1.2, 256).clone();
+  chop.wrapS = chop.wrapT = THREE.RepeatWrapping;
+  chop.repeat.set(71, 71);
+  chop.rotation = 0.7;
+  chop.needsUpdate = true;
   const sea = new THREE.Mesh(
-    new THREE.CircleGeometry(600, 96).rotateX(-Math.PI / 2),
+    seaGeometry(ground),
     new THREE.MeshPhysicalMaterial({
-      color: '#2f7f95',
-      roughness: 0.12,
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.16,
       metalness: 0,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.82,
       normalMap: ripples,
-      normalScale: new THREE.Vector2(0.35, 0.35),
+      normalScale: new THREE.Vector2(0.3, 0.3),
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      clearcoatNormalMap: chop,
+      clearcoatNormalScale: new THREE.Vector2(0.25, 0.25),
       envMapIntensity: 1.1,
     }),
   );
@@ -234,6 +279,7 @@ export function buildTerrain(ground: Ground): Terrain {
 
   const update = (t: number) => {
     ripples.offset.set(t * 0.004, t * 0.0025);
+    chop.offset.set(-t * 0.006, t * 0.004);
     foamMat.opacity = 0.22 + Math.sin(t * 0.8) * 0.1;
     foam.scale.setScalar(1 + Math.sin(t * 0.8) * 0.006);
   };

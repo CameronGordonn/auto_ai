@@ -156,7 +156,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     for (const m of glowMaterials) m.emissiveIntensity = 0.8 + nightK * 2.4;
     if (night.beacon) night.beacon.emissiveIntensity = (Math.sin(t * 3) > 0.6 ? 5 : 0.4) * (0.4 + nightK);
     if (night.water) {
-      night.water.emissiveIntensity = 0.05 + nightK * 0.35 + Math.sin(t * 1.3) * 0.04;
+      night.water.emissiveIntensity = 0.02 + nightK * 0.06 + Math.sin(t * 1.3) * 0.01;
       night.water.normalMap?.offset.set(t * 0.01, t * 0.006);
     }
     itemGroup.children.forEach((m, i) => {
@@ -399,23 +399,43 @@ function buildLandmark(l: Location, g: THREE.Group, night: Refs) {
   };
   const wood = (c = '#6b4f3a') => material('wood', c);
   const stone = (c = '#a7a294') => material('stone', c);
+  // Still water, shared by every pool: deep teal, darker toward its middle, with a soft sheen rather than
+  // pinpoint glints, and only the faintest glow after dark.
   const waterMat = () => {
+    if (night.water) return night.water;
     const w = new THREE.MeshStandardMaterial({
-      color: '#3f93a8',
-      roughness: 0.06,
-      metalness: 0.1,
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.2,
+      metalness: 0.05,
+      envMapIntensity: 0.6, // still water mirrors the sky, but its own depth should show
       transparent: true,
-      opacity: 0.88,
-      emissive: new THREE.Color('#3fd0e0'),
-      emissiveIntensity: 0.08,
+      opacity: 0.92,
+      emissive: new THREE.Color('#3fb8c4'),
+      emissiveIntensity: 0.02,
       normalMap: noiseNormal(5, 1.6).clone(),
-      normalScale: new THREE.Vector2(0.4, 0.4),
+      normalScale: new THREE.Vector2(0.22, 0.22),
     });
     w.normalMap!.wrapS = w.normalMap!.wrapT = THREE.RepeatWrapping;
     w.normalMap!.repeat.set(3, 3);
     w.normalMap!.needsUpdate = true;
-    night.water ??= w;
+    night.water = w;
     return w;
+  };
+  /** A pool's surface, its colour deepening toward the middle. */
+  const poolGeometry = (r: number, segments: number) => {
+    const g = new THREE.CircleGeometry(r, segments, 0, Math.PI * 2).rotateX(-Math.PI / 2);
+    const pos = g.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const edge = new THREE.Color('#2a6f78');
+    const middle = new THREE.Color('#0d3440');
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      c.copy(middle).lerp(edge, Math.hypot(pos.getX(i), pos.getZ(i)) / r);
+      col.set([c.r, c.g, c.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
   };
   const ringOfStones = (r: number, n: number, size = 0.6) => {
     for (let i = 0; i < n; i++) {
@@ -442,7 +462,7 @@ function buildLandmark(l: Location, g: THREE.Group, night: Refs) {
       break;
     }
     case 'water': {
-      const pool = add(new THREE.CircleGeometry(5.6, 48).rotateX(-Math.PI / 2), waterMat(), 0, 0.12);
+      const pool = add(poolGeometry(5.6, 48), waterMat(), 0, 0.12);
       pool.userData.noShadow = true;
       add(new THREE.CircleGeometry(6.2, 48).rotateX(-Math.PI / 2), material('matte', '#cdbb92'), 0, 0.04);
       ringOfStones(6, 12);
@@ -545,7 +565,7 @@ function buildLandmark(l: Location, g: THREE.Group, night: Refs) {
     case 'clearing': {
       // A place the being founded: its ground, and the centerpiece it designed.
       if (l.ground === 'pond') {
-        add(new THREE.CircleGeometry(3.4, 40).rotateX(-Math.PI / 2), waterMat(), 0, 0.1).userData.noShadow = true;
+        add(poolGeometry(3.4, 40), waterMat(), 0, 0.1).userData.noShadow = true;
         ringOfStones(3.7, 10, 0.45);
       }
       if (l.landmark) g.add(buildDesign(l.landmark));
