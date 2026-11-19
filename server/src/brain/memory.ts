@@ -41,6 +41,37 @@ export function score(m: Pick<MemoryRow, 'importance' | 'last_accessed' | 'text'
   return recency(now, m.last_accessed) + m.importance / 10 + 2 * relevance(query, m.text);
 }
 
+/** How much two memories say the same thing: shared words over all their words (0..1). */
+export function overlap(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let both = 0;
+  for (const w of a) if (b.has(w)) both++;
+  return both / (a.size + b.size - both);
+}
+
+/** How strongly a memory that repeats one already recalled is held back. Scores run from 0 to about 4, so an exact repeat never beats anything new. */
+export const REPEAT_PENALTY = 4;
+
+/**
+ * The best k, chosen one at a time: after the strongest, each is scored down by how much it repeats one already
+ * chosen, so eight versions of one lesson come back as one, and the other places go to different memories.
+ */
+export function varied(scored: Array<{ m: MemoryRow; s: number }>, k: number): MemoryRow[] {
+  const pool = scored.map((x) => ({ ...x, t: tokens(x.m.text) })).sort((a, b) => b.s - a.s).slice(0, Math.max(k * 8, 40));
+  const chosen: typeof pool = [];
+  while (chosen.length < k && pool.length) {
+    let best = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const repeat = chosen.reduce((mx, c) => Math.max(mx, overlap(pool[i].t, c.t)), 0);
+      const s = pool[i].s - REPEAT_PENALTY * repeat;
+      if (s > bestScore) [best, bestScore] = [i, s];
+    }
+    chosen.push(pool.splice(best, 1)[0]);
+  }
+  return chosen.map((x) => x.m);
+}
+
 export class Memory {
   constructor(private db: DB) {}
 
@@ -61,11 +92,10 @@ export class Memory {
       )
       .all() as MemoryRow[];
     const q = tokens(query);
-    const top = rows
-      .map((m) => ({ m, s: score(m, q, now) }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, k)
-      .map((x) => x.m);
+    const top = varied(
+      rows.map((m) => ({ m, s: score(m, q, now) })),
+      k,
+    );
     const touch = this.db.prepare('UPDATE memories SET last_accessed = ? WHERE id = ?');
     for (const m of top) touch.run(now, m.id);
     return top.sort((a, b) => a.at - b.at);
