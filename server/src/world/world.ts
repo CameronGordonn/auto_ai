@@ -26,7 +26,7 @@ export const MAX_PATH_LENGTH = 26;
 export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
 export type Compass = (typeof COMPASS)[number];
 /** Compass → angle on the ground plane (north = -z, east = +x). */
-const COMPASS_ANGLE: Record<Compass, number> = {
+export const COMPASS_ANGLE: Record<Compass, number> = {
   north: -Math.PI / 2, northeast: -Math.PI / 4, east: 0, southeast: Math.PI / 4,
   south: Math.PI / 2, southwest: (3 * Math.PI) / 4, west: Math.PI, northwest: (-3 * Math.PI) / 4,
 };

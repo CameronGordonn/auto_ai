@@ -28,6 +28,7 @@ import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
 import { thankYouCardPng } from './studio/thankyou.js';
 import { World } from './world/world.js';
+import { isPhotograph } from './studio/photo.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 
@@ -46,7 +47,7 @@ const statics = staticFiles(
     const a = studio.get(id);
     if (!a || a.status === 'rejected') return null;
     const name = world.agent.identity.name || 'an AI';
-    const what = a.kind === 'art' ? 'artwork' : a.kind === 'code' ? 'code project' : a.kind === 'music' ? 'piece of music' : (a.source ?? 'writing').replace('_', ' ');
+    const what = isPhotograph(a) ? 'photograph' : a.kind === 'art' ? 'artwork' : a.kind === 'code' ? 'code project' : a.kind === 'music' ? 'piece of music' : (a.source ?? 'writing').replace('_', ' ');
     return {
       title: `${a.title}, by ${name}`,
       description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${name}'s own small island. Come visit.`,

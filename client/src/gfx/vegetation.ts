@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
 import { glowDot, noiseNormal } from './textures';
+import { treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
 
 export interface Vegetation {
@@ -149,23 +150,12 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     grass.instanceMatrix.needsUpdate = true;
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
 
-    r = rng(7);
     const counts = [0, 0, 0];
-    for (let tries = 0; tries < 600; tries++) {
-      const a = r() * Math.PI * 2;
-      const d = 6 + Math.sqrt(r()) * 40;
-      const x = Math.cos(a) * d;
-      const z = Math.sin(a) * d;
-      if (!ground.clearAt(x, z, 3.2, 9.5)) continue;
-      // Trees gather in groves, leaving open meadows between.
-      if (fbm(x * 0.045 + 50, z * 0.045 - 20, 3) < 0.5) continue;
-      const style = r() < 0.45 ? 0 : r() < 0.6 ? 1 : 2;
-      if (counts[style] >= [30, 24, 22][style]) continue;
-      const k = 0.75 + r() * 0.6;
-      q.setFromAxisAngle(up, r() * Math.PI * 2);
-      trees[style].setMatrixAt(counts[style], m4.compose(p.set(x, ground.heightAt(x, z) - 0.1, z), q, s.set(k, k * (0.85 + r() * 0.3), k)));
-      trees[style].setColorAt(counts[style], c.setHSL(0.25 + (r() - 0.5) * 0.06, 0.5, 0.5 + (r() - 0.5) * 0.2).multiplyScalar(1.6));
-      counts[style]++;
+    for (const t of treeSpots(ground)) {
+      q.setFromAxisAngle(up, t.yaw);
+      trees[t.style].setMatrixAt(counts[t.style], m4.compose(p.set(t.x, ground.heightAt(t.x, t.z) - 0.1, t.z), q, s.set(t.k, t.k * t.tall, t.k)));
+      trees[t.style].setColorAt(counts[t.style], c.setHSL(0.25 + t.hue, 0.5, 0.5 + t.light).multiplyScalar(1.6));
+      counts[t.style]++;
     }
     trees.forEach((t, i) => {
       t.count = counts[i];

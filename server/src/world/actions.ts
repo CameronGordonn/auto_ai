@@ -25,6 +25,8 @@ import {
   type Compass,
   type World,
 } from './world.js';
+import { photographSvg } from '../studio/photo.js';
+import { type Aim, AIMS, describeShot, FRAMINGS, type Framing, frameShot } from './photograph.js';
 
 export const FOUND_ENERGY_COST = 0.35;
 export const FOUND_COOLDOWN_MS = 48 * 3600_000;
@@ -42,7 +44,7 @@ export const RENAME_COOLDOWN_MS = 7 * 86400_000;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 /** Public in-world text may not carry links, domains or contact details (also catches "example dot com", "hxxp", lookalikes). */
 const NO_LINKS = { test: (s: string) => hasLinkOrContact(s) };
-const PUBLIC_TEXT_TOOLS = new Set(['say', 'write_journal', 'set_goal', 'build', 'name_place', 'leave_note', 'give_gift', 'write', 'compose_music', 'create_artwork', 'create_code_project']);
+const PUBLIC_TEXT_TOOLS = new Set(['say', 'write_journal', 'set_goal', 'build', 'name_place', 'leave_note', 'give_gift', 'write', 'compose_music', 'create_artwork', 'create_code_project', 'take_photograph']);
 const PUBLIC_TEXT_FIELDS = ['text', 'title', 'statement', 'name', 'description', 'note', 'goal'];
 
 export interface ActionContext {
@@ -158,6 +160,22 @@ export const WORLD_TOOLS: ToolDef[] = [
       additionalProperties: false,
       required: ['title', 'statement', 'program'],
       properties: { title: str('title, max 80 chars'), statement: str('a few sentences about the piece, in your words'), program: ART_PROGRAM_SCHEMA },
+    },
+  },
+  {
+    name: 'take_photograph',
+    description:
+      'Take a photograph of the island from where you are: of this place itself, seen from a little way off, or looking out in one direction. It shows what is really there at this hour, in this light: places, what you built and grew, the sky and the sea. It is kept in your studio as a work of art, like your drawings. Choosing where to stand, which way to look, how to frame it and when is yours. It takes a little energy.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['title', 'statement', 'aim', 'framing'],
+      properties: {
+        title: str('title, max 80 chars'),
+        statement: str('a few sentences about the photograph, in your words'),
+        aim: { type: 'string', enum: [...AIMS], description: '"here" for this place itself, or a direction to look out from where you are' },
+        framing: { type: 'string', enum: Object.keys(FRAMINGS), description: 'wide takes in more; close narrows in on what is ahead' },
+      },
     },
   },
   {
@@ -616,6 +634,30 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.emit({ type: 'action', actor: 'agent', text: `${name} made an artwork: "${title}".`, data: { artifactId: art.id, kind: 'art' } });
       memory.add('event', `I made an artwork called "${title}" (#${art.id}). ${art.statement.slice(0, 200)}`, 6, now);
       return okr(`created artwork #${art.id} (${r.nodeCount} shapes)`);
+    }
+    case 'take_photograph': {
+      if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
+      if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to take a photograph');
+      const title = String(input.title ?? '').trim().slice(0, 80);
+      if (!title) return fail('give it a title');
+      const aim = String(input.aim ?? '') as Aim;
+      if (!AIMS.includes(aim)) return fail(`aim must be one of ${AIMS.join(', ')}`);
+      const framing = String(input.framing ?? '') as Framing;
+      if (!(framing in FRAMINGS)) return fail(`framing must be one of ${Object.keys(FRAMINGS).join(', ')}`);
+      const shot = frameShot(world, aim, framing, now);
+      const { svg, seen } = photographSvg(shot.scene);
+      const inIt = describeShot(shot, seen);
+      const place = world.loc(a.locationId).name;
+      const photo = ctx.studio.create(
+        { kind: 'art', title, statement: String(input.statement ?? '').slice(0, 1000), content: svg, source: JSON.stringify({ photograph: { place: a.locationId, aim, framing, sky: shot.scene.sky } }) },
+        now,
+      );
+      a.needs.energy -= CREATE_ENERGY_COST;
+      world.lift(0.05);
+      world.agentChanged();
+      world.emit({ type: 'action', actor: 'agent', text: `${name} took a photograph: "${title}".`, data: { artifactId: photo.id, kind: 'art', photograph: true } });
+      memory.add('event', `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}. In it: ${inIt}.`, 6, now);
+      return okr(`took photograph #${photo.id} (${shot.scene.sky}, ${framing}). In the picture: ${inIt}.`);
     }
     case 'create_code_project': {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
