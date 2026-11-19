@@ -36,7 +36,25 @@ if (process.env.NODE_ENV === 'production' && (process.env.ADMIN_TOKEN ?? '').len
   process.exit(1);
 }
 // rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
-const statics = staticFiles(undefined, () => social.publicAccounts().map((a) => a.url));
+const sentence = (t: string) => (/[.!?…"”]$/.test(t) ? t : `${t}.`);
+// /work/<id>: the island with that work's own link preview (kept-private works get the plain page).
+const statics = staticFiles(
+  undefined,
+  () => social.publicAccounts().map((a) => a.url),
+  (id) => {
+    const a = studio.get(id);
+    if (!a || a.status === 'rejected') return null;
+    const name = world.agent.identity.name || 'an AI';
+    const what = a.kind === 'art' ? 'artwork' : a.kind === 'code' ? 'code project' : a.kind === 'music' ? 'piece of music' : (a.source ?? 'writing').replace('_', ' ');
+    return {
+      title: `${a.title} · by ${name}`,
+      description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${name}'s own small island. Come visit.`,
+      path: `/work/${a.id}`,
+      // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
+      image: a.kind === 'art' ? `/api/artifacts/${a.id}/art.png` : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft' ? `/api/artifacts/${a.id}/cover.png` : null,
+    };
+  },
+);
 const SIM_MS = 250;
 
 const db = openDb(process.env.DB_PATH ?? 'data/world.db');
@@ -82,7 +100,7 @@ const social = new SocialGateway(db, socialClients, {
   alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
   onHeld: (m) => void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, { priority: 'low', click: deskUrl }),
   linkFor: (target, artifactId) =>
-    target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
+    target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? (artifactId ? `${publicBase}/work/${artifactId}` : publicBase) : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
   image: (a) => {
     let png = svgToPng(a.content, 1200);
     if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
@@ -214,7 +232,7 @@ function feedXml(now = Date.now()): string {
         id: `work-${a.id}`,
         at: a.at,
         title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
-        link: gateway.shopLink(a.id) ?? `${base}/`,
+        link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}`,
         text: a.statement,
         ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
       })),

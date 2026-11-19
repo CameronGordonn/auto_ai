@@ -289,6 +289,9 @@ body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
 #studio figcaption { font-size: 12px; margin-top: 4px; }
 #studio .status { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 #studio .code-work { grid-column: 1 / -1; font-size: 12px; }
+#studio .share { margin-left: 6px; padding: 1px 7px; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+#studio .share:hover { color: var(--accent); border-color: var(--accent); }
+#studio .shared { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- features the being chose ---------- */
 .ev.built, .ev.planted, .ev.grew, .ev.gift, .ev.ritual { color: var(--accent); }
