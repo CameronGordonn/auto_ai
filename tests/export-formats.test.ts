@@ -5,7 +5,7 @@ import { Ledger } from '../server/src/economy/ledger';
 import { GumroadClient, GumroadPublisher } from '../server/src/gateway/gumroad';
 import { checkProposal, gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import type { Artifact } from '../server/src/studio/artifacts';
-import { coverPng, wrapWords } from '../server/src/studio/cover';
+import { coverPng, coverSky, coverSvg, wrapWords } from '../server/src/studio/cover';
 import { exportFiles } from '../server/src/studio/export';
 import { collectionPdf } from '../server/src/studio/pdf';
 import { renderScore, scoreToWav } from '../server/src/studio/synth';
@@ -48,6 +48,27 @@ describe('what buyers get', () => {
     expect(pngSize(coverPng(song, 'Ilo', true))).toEqual([1000, 1000]);
     expect(wrapWords('one two three four five six seven eight nine ten eleven twelve thirteen', 10, 2)).toHaveLength(2);
     expect(wrapWords('one two three four five six seven eight nine ten eleven twelve', 10, 2)[1]).toMatch(/…$/);
+  });
+
+  it("covers show the island's own sky at the hour the work was made", () => {
+    const at = (h: number) => new Date(2026, 10, 18, h, 10).getTime();
+    expect([2, 6, 9, 13, 16, 18, 21].map((h) => coverSky(at(h)))).toEqual(['night', 'dusk', 'day', 'day', 'day', 'dusk', 'night']);
+    const day = coverSvg(work({ at: at(13) }), 'Ilo');
+    const night = coverSvg(work({ at: at(23) }), 'Ilo');
+    expect(day).toContain('#3f7fc4'); // the island's day sky
+    expect(night).toContain('#050913'); // and its night sky
+    expect(night).not.toContain('#3f7fc4');
+  });
+
+  it('covers are a page in the island\'s typeface, honest that an AI made them', () => {
+    const svg = coverSvg(work({ title: 'Low <Tide> & "Echo"' }), 'Ilo');
+    expect(svg).toContain('font-family="Crimson Text"');
+    expect(svg).not.toContain('font-weight="bold"');
+    expect(svg).toContain('#edf1ef'); // sea-mist paper
+    expect(svg).toContain('made by an AI');
+    expect(svg).toContain('by Ilo');
+    expect(svg).toContain('Low &lt;Tide&gt; &amp; &quot;Echo&quot;');
+    expect(svg).toContain('A poem');
   });
 
   it('a collection becomes one zine: title page, art pages, writing pages', async () => {

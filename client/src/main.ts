@@ -521,8 +521,14 @@ async function loadStudio() {
   const slots: Array<string | null> = [null, null, null];
   for (const w of works) if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
   world?.setExhibits(slots);
+  const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
+  const rest = featured ? works.filter((w) => w !== featured) : works;
+  if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
+  const name = esc(agent?.identity.name || 'it');
   $('studio').innerHTML = works.length
-    ? `<div class="works">${works
+    ? (featured ? plate(featured) : '') +
+      (featured && rest.length ? `<p class="rest-head">Everything else <span class="being-name">${name}</span> has made</p>` : '') +
+      `<div class="works">${rest
         .map((w) =>
           w.kind === 'art'
             ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
@@ -530,8 +536,31 @@ async function loadStudio() {
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
-  if (sharedWork !== null) focusWork(sharedWork);
-  else if (highlighted !== null) $('studio').querySelector(`[data-id="${highlighted}"]`)?.classList.add('shared');
+}
+
+const WORK_WORDS: Record<string, string> = { poem: 'A poem', story: 'A story', letter: 'A letter', essay: 'An essay', lyrics: 'Lyrics', journal_zine: 'A zine' };
+/** "A poem", "A drawing", "Music": what a work is, to start a sentence. */
+const workWord = (w: WorkSummary) => (w.kind === 'art' ? 'A drawing' : w.kind === 'music' ? 'Music' : w.kind === 'code' ? 'Code' : (WORK_WORDS[w.source ?? ''] ?? 'Writing'));
+
+/** A shared work, shown whole at the top of the Studio for whoever followed its link. */
+function plate(w: WorkSummary): string {
+  const name = esc(agent?.identity.name || 'it');
+  const body =
+    w.kind === 'music'
+      ? '<button class="play">Play</button>'
+      : w.kind === 'writing'
+        ? openWriting.has(w.id)
+          ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>`
+          : '<button class="read">Read</button>'
+        : '';
+  return (
+    `<article class="plate" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">` +
+    (w.kind === 'art' ? `<img alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" />` : '') +
+    `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="being-name">${name}</span>, ${workStatus(w)}.</p>` +
+    (w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '') +
+    body +
+    `<p class="plate-actions">${buyLink(w.id)}${SHARE_BUTTON}</p></article>`
+  );
 }
 
 // Arrived by a tagged link (?via=bluesky, mastodon, rss or share): count it once, then tidy the address
@@ -547,20 +576,11 @@ async function loadStudio() {
   }
 }
 
-/** Arrived through a work's share page (/work/<id>): show that work. */
+/** Arrived through a work's share page (/work/<id>): that work is shown whole at the top of the Studio. */
 const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
-let sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
-/** The shared work stays highlighted when the studio list refreshes. */
-let highlighted: number | null = null;
-function focusWork(id: number) {
-  sharedWork = null;
-  highlighted = id;
-  const card = $('studio').querySelector<HTMLElement>(`[data-id="${id}"]`);
-  if (!card) return;
-  card.classList.add('shared');
-  card.scrollIntoView({ block: 'center' });
-  if (card.dataset.kind === 'writing' && !openWriting.has(id)) void openText(id).then(() => refreshStudio()); // writing opens straight away
-}
+const sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
+/** The work shown whole, kept across studio refreshes. */
+const highlighted: number | null = sharedWork;
 const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
@@ -671,9 +691,10 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   }),
 );
 
-// A work's share page opens the panel at the Studio, where that work is waiting.
+// A work's share page opens the panel at the Studio, where that work is waiting, with room to see it on a phone.
 if (sharedWork !== null) {
   setPanelOpen(true);
+  setSheetTall(true);
   document.querySelector<HTMLButtonElement>('#tabs button[data-tab="studio"]')?.click();
 }
 
