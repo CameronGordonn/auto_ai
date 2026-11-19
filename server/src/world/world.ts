@@ -45,7 +45,9 @@ export const SPEED: Record<Locomotion, number> = {
 const ENERGY_DRAIN_AWAKE = 1 / (10 * 3600); // empty after ~10h awake
 const ENERGY_DRAIN_MOVING = 1 / (2 * 3600); // extra drain while traveling
 const ENERGY_RESTORE_SLEEP = 1 / (2 * 3600); // full after ~2h sleep
-const SATIETY_DRAIN = 1 / (8 * 3600);
+/** Hours a full stomach lasts while awake (twice that asleep). */
+export const SATIETY_HOURS = 16;
+const SATIETY_DRAIN = 1 / (SATIETY_HOURS * 3600);
 const MOOD_RELAX = 1 / (6 * 3600); // mood drifts toward its resting level
 /** Where mood settles: a little higher at home or among things it built or grew. */
 export const MOOD_REST = 0;
@@ -66,9 +68,9 @@ export const PLANT_GROWTH: Record<PlantKind, { matureHours: number; yieldEveryHo
   seed_grass: { matureHours: 6, yieldEveryHours: 12, yields: { kind: 'seed', name: 'grass seeds', description: 'Seeds from grass you planted. Edible, or plant them.' } },
 };
 
-/** Wild food that gathers again in the garden, one at a time: a sparse safety net, not a feast. */
+/** Wild food that gathers again in the garden, one at a time: enough berries to nearly live on, not a feast; planting gives a reserve. */
 export const WILD_FOOD: Array<{ kind: string; name: string; description: string; locationId: string; everyHours: number }> = [
-  { kind: 'berry', name: 'blue berries', description: 'A cluster of sour blue berries. Edible.', locationId: 'garden', everyHours: 12 },
+  { kind: 'berry', name: 'blue berries', description: 'A cluster of sour blue berries. Edible.', locationId: 'garden', everyHours: 6 },
   { kind: 'seed', name: 'handful of seeds', description: 'Small speckled seeds. Edible, or plant them.', locationId: 'garden', everyHours: 24 },
 ];
 
