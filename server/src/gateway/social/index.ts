@@ -3,6 +3,7 @@
 import { kvGet, kvSet, type DB } from '../../db.js';
 import { cleanInput } from '../../safety/text.js';
 import type { Artifact, Studio } from '../../studio/artifacts.js';
+import { withVia } from '../../world/metrics.js';
 import { blockedTerms } from '../policy.js';
 import type { GatewayNotice } from '../queue.js';
 import { asksForMoney, checkPost, LINK_TARGETS, MAX_POSTS_PER_DAY, MAX_REPLIES_PER_DAY, type LinkTarget } from './policy.js';
@@ -56,6 +57,8 @@ export interface SocialDeps {
   blocklist: string[];
   /** Resolves a link option to a URL (null = not available right now). */
   linkFor: (target: Exclude<LinkTarget, 'none'>, artifactId?: number) => string | null;
+  /** The island's own address: links there get ?via=<platform>, so arrivals can be counted (no tracking of who). */
+  siteOrigin?: string;
   /** Keeper notifications (phone alerts) about posts. */
   alert?: (key: string, title: string, body: string, opts?: { priority?: 'min' | 'low' | 'default' | 'high'; click?: string }) => void;
   /** Told when a mention is kept from the being (muted author or blocklisted words). */
@@ -227,8 +230,10 @@ export class SocialGateway {
 
     const ok: Platform[] = [];
     const refused: string[] = [];
+    const urlFor = (p: Platform) => (url ? withVia(url, this.deps.siteOrigin ?? '', p) : null);
     for (const p of targets) {
-      const errs = checkPost({ text, platform: p, reply: false, link, extraChars: url ? url.length + 1 : 0 }, this.history(p, now), this.deps.blocklist, now);
+      const u = urlFor(p);
+      const errs = checkPost({ text, platform: p, reply: false, link, extraChars: u ? u.length + 1 : 0 }, this.history(p, now), this.deps.blocklist, now);
       if (errs.length) refused.push(`${PLATFORM_LABEL[p]}: ${errs.join('; ')}`);
       else ok.push(p);
     }
@@ -238,7 +243,7 @@ export class SocialGateway {
     const asks = asksForMoney(text, link);
     for (const p of ok) {
       const id = this.insert(p, 'post', text, artifact?.id ?? null, null, link, asks, now);
-      void this.send(id, p, text, { image: image ?? undefined, link: url ?? undefined });
+      void this.send(id, p, text, { image: image ?? undefined, link: urlFor(p) ?? undefined });
     }
     const names = ok.map((p) => PLATFORM_LABEL[p]).join(' and ');
     return { ok: true, result: `posting to ${names}${refused.length ? ` (not to ${refused.join(' | ')})` : ''}` };

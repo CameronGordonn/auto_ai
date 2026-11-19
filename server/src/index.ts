@@ -99,6 +99,7 @@ const social = new SocialGateway(db, socialClients, {
   blocklist: gateway.cfg.blocklist,
   alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
   onHeld: (m) => void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, { priority: 'low', click: deskUrl }),
+  siteOrigin: /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : undefined,
   linkFor: (target, artifactId) =>
     target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? (artifactId ? `${publicBase}/work/${artifactId}` : publicBase) : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
   image: (a) => {
@@ -224,7 +225,7 @@ function feedXml(now = Date.now()): string {
   const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
   const name = world.agent.identity.name || 'The being';
   const items: FeedItem[] = [
-    ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/`, text: j.text })),
+    ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/?via=rss`, text: j.text })),
     ...studio
       .list(60)
       .filter((a) => a.status === 'released')
@@ -232,7 +233,7 @@ function feedXml(now = Date.now()): string {
         id: `work-${a.id}`,
         at: a.at,
         title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
-        link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}`,
+        link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
         text: a.statement,
         ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
       })),
@@ -243,7 +244,7 @@ function feedXml(now = Date.now()): string {
     const day = dayOf(now - i * 86400_000);
     const d = buildDigest(db, day, name);
     const b = dayBounds(day);
-    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' ') });
+    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' ') });
   }
   const xml = buildFeed({ title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml` }, items);
   feedCache = { at: now, xml };

@@ -139,7 +139,8 @@ function setup(clients: SocialClient[] = [new FakeClient('bluesky', 'ilo.bsky.so
     studio,
     notify: (t) => notices.push(t),
     blocklist: BLOCK,
-    linkFor: (t) => (t === 'world' ? 'https://murmel.example' : null),
+    linkFor: (t, id) => (t === 'world' ? `https://murmel.example${id ? `/work/${id}` : ''}` : t === 'shop' ? 'https://shop.example/l/x' : null),
+    siteOrigin: 'https://murmel.example',
     image: (a): PostImage => {
       images.push(a.title);
       return { png: Buffer.alloc(10), width: 10, height: 10, alt: a.title };
@@ -161,7 +162,9 @@ describe('social gateway', () => {
     const res = act('post_update', { text: 'I painted the morning.', artifact_id: art.id, link: 'world' });
     expect(res).toEqual({ ok: true, result: 'posting to Bluesky and Mastodon' });
     await settle();
-    expect(clients[0].posts[0]).toMatchObject({ text: 'I painted the morning.', opts: { link: 'https://murmel.example' } });
+    // Links to the island say which platform they came from, so arrivals can be counted.
+    expect(clients[0].posts[0]).toMatchObject({ text: 'I painted the morning.', opts: { link: `https://murmel.example/work/${art.id}?via=bluesky` } });
+    expect(clients[1].posts[0].opts?.link).toBe(`https://murmel.example/work/${art.id}?via=mastodon`);
     expect(clients[0].posts[0].opts?.image).toBeTruthy();
     expect(images).toEqual(['Sun Bloom']);
     const rows = social.recent();

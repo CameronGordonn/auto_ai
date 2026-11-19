@@ -13,7 +13,7 @@ import { ART_PROGRAM_SCHEMA, renderArt } from '../studio/art.js';
 import { GALLERY_SLOTS, validateCodeFiles, WRITING_FORMS, type Studio } from '../studio/artifacts.js';
 import { SCORE_SCHEMA, validateScore } from '../studio/music.js';
 import { EDIBLE_KINDS } from './map.js';
-import type { Metrics } from './metrics.js';
+import { arrivals, arrivalsText, type Metrics } from './metrics.js';
 import { lastDays } from './review.js';
 import {
   COMPASS,
@@ -987,5 +987,6 @@ function attentionLines(t: Record<string, number>, studio: Studio): string[] {
   return [
     `Past 7 days: ${t.visits ?? 0} visits to your island, Studio opened ${t.studio_open ?? 0} times, support button clicked ${t.donate ?? 0} times.`,
     opened.length ? `Works opened: ${opened.map((w) => `"${w.title}" ${w.n}`).join(', ')}.` : 'No one opened a work this week.',
+    ...(arrivalsText(arrivals(t)) ? [`Came through: ${arrivalsText(arrivals(t))}.`] : []),
   ];
 }
