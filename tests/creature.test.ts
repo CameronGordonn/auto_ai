@@ -136,3 +136,68 @@ describe("the being's body", () => {
     expect(big.radius).toBeGreaterThan(small.radius * 2);
   });
 });
+
+describe("the being's petals", () => {
+  /** How far a point (world space) stands off the body's core segments, in body units: 0 when inside or on one. */
+  const offBody = (c: ReturnType<typeof buildCreature>, p: THREE.Vector3) => {
+    const first = c.body.children.find((o) => (o as THREE.Mesh).isMesh) as THREE.Mesh;
+    const segments = c.body.children.filter((o) => (o as THREE.Mesh).geometry === first.geometry) as THREE.Mesh[];
+    const ray = new THREE.Raycaster();
+    return Math.min(
+      ...segments.map((s) => {
+        const centre = s.getWorldPosition(new THREE.Vector3());
+        // A ray straight through a vertex can slip between faces, so a miss is retried a hair to one side.
+        for (const nudge of [0, 1e-4]) {
+          const dir = p.clone().sub(centre).add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3)).normalize();
+          ray.set(centre.clone().addScaledVector(dir, 50), dir.clone().negate());
+          const hit = ray.intersectObject(s, false)[0];
+          if (hit) return Math.max(0, p.distanceTo(centre) - hit.point.distanceTo(centre)) / c.group.scale.x;
+        }
+        return Infinity;
+      }),
+    );
+  };
+
+  it('grow from the body: every petal is rooted inside it, whatever the shape, placement or number', () => {
+    const loose: string[] = [];
+    // Measured from each segment's middle, which a torus doesn't have (its middle is the hole).
+    for (const shape of CORE_SHAPES.filter((s) => s !== 'torus'))
+      for (const segments of [1, 2, 3])
+        for (const placement of PLACEMENTS)
+          for (const count of [1, 4, 6]) {
+            const spec: BodySpec = { ...murmel, core: { ...murmel.core, shape, segments }, appendages: [{ kind: 'petal', count, length: 0.4, placement }] };
+            const c = buildCreature(spec);
+            c.update(0, false);
+            c.group.updateMatrixWorld(true);
+            let petals = 0;
+            c.group.traverse((o) => {
+              const m = o as THREE.Mesh;
+              if (!m.isMesh || (m.material as THREE.Material).side !== THREE.DoubleSide) return;
+              petals++;
+              const pos = m.geometry.attributes.position;
+              for (let i = 0; i < pos.count; i++) {
+                if (Math.abs(pos.getY(i)) > 1e-6) continue; // the base edge of the leaf
+                const off = offBody(c, new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+                // Its root (the middle of the base) is inside; a corner may stand a hair off a curved or pointed surface.
+                const limit = Math.abs(pos.getX(i)) < 1e-6 ? 0.005 : 0.08;
+                if (off > limit) loose.push(`${shape}, ${segments} segments, ${count} on the ${placement}: ${off.toFixed(3)} off`);
+              }
+            });
+            expect(petals).toBe(count);
+            c.dispose();
+          }
+    expect(loose).toEqual([]);
+  }, 30_000);
+
+  it('have a base with some width, so they read as joined to the body', () => {
+    const c = buildCreature({ ...murmel, appendages: [{ kind: 'petal', count: 1, length: 1, placement: 'top' }] });
+    let base = 0;
+    c.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m.material as THREE.Material).side !== THREE.DoubleSide) return;
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i)) < 1e-6) base = Math.max(base, Math.abs(pos.getX(i)));
+    });
+    expect(base).toBeGreaterThan(0.1); // half its widest
+  });
+});
