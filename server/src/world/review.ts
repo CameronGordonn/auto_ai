@@ -4,7 +4,7 @@ import type { DB } from '../db.js';
 import type { WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
-import type { Metrics } from './metrics.js';
+import { arrivals, arrivalsText, type Metrics, type ViaSource } from './metrics.js';
 
 export interface ReviewDeps {
   db: DB;
@@ -28,7 +28,7 @@ export interface Review {
   money: { balanceUsd: number; runwayDays: number | null; burnPerDayUsd: number; spentUsd: number; earnedUsd: number; topUpsUsd: number; hibernating: boolean };
   shop: Array<ShopLine & { clicks: number }>;
   donateClicks: number;
-  visitors: { visits: number; chats: number; offerings: number; studioOpens: number; workOpens: Record<string, number> };
+  visitors: { visits: number; chats: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
   perDay: Record<string, Record<string, number>>;
   worksMade: Record<string, number>;
   abilityRequests: ReviewDeps['requests'];
@@ -67,7 +67,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     },
     shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
     donateClicks: totals.donate ?? 0,
-    visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens },
+    visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
@@ -82,7 +82,7 @@ export function weekInNumbers(r: Review): string {
   const best = [...sold].sort((a, b) => b.clicks - a.clicks)[0];
   const lines = [
     `Made: ${made.length ? made.join(', ') : 'nothing new'}.`,
-    `Visitors: ${r.visitors.visits} visits, ${r.visitors.chats} messages to you, ${r.visitors.offerings} offerings.`,
+    `Visitors: ${r.visitors.visits} visits, ${r.visitors.chats} messages to you, ${r.visitors.offerings} offerings.${arrivalsText(r.visitors.arrivedVia) ? ` Came through: ${arrivalsText(r.visitors.arrivedVia)}.` : ''}`,
     `Shop: ${sold.length} listing${sold.length === 1 ? '' : 's'}; people clicked to buy ${sold.reduce((s, l) => s + l.clicks, 0)} times${best && best.clicks ? ` (most: "${best.title}", ${best.clicks})` : ''}; ${r.donateClicks} clicked to donate.`,
     `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}${r.money.runwayDays !== null ? `, about ${r.money.runwayDays} days at this pace` : ''}.`,
   ];

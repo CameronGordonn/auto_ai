@@ -528,6 +528,19 @@ async function loadStudio() {
   else if (highlighted !== null) $('studio').querySelector(`[data-id="${highlighted}"]`)?.classList.add('shared');
 }
 
+// Arrived by a tagged link (?via=bluesky, mastodon, rss or share): count it once, then tidy the address
+// so a reload or a copied link doesn't count again. Counted here, not on the server, so link-preview bots don't count.
+{
+  const params = new URLSearchParams(location.search);
+  const via = params.get('via');
+  if (via) {
+    if (/^(bluesky|mastodon|rss|share)$/.test(via)) report(`via:${via}`);
+    params.delete('via');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  }
+}
+
 /** Arrived through a work's share page (/work/<id>): show that work. */
 const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
 let sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
@@ -593,7 +606,7 @@ async function openText(id: number): Promise<string> {
 }
 
 async function shareWork(id: number, title: string) {
-  const url = `${location.origin}/work/${id}`;
+  const url = `${location.origin}/work/${id}?via=share`;
   try {
     if (navigator.share) return await navigator.share({ title, url });
     await navigator.clipboard.writeText(url);

@@ -9,14 +9,30 @@ import { Gateway } from '../server/src/gateway/queue';
 import type { DecideRequest, Decision } from '../server/src/llm/provider';
 import { Studio } from '../server/src/studio/artifacts';
 import { dayBounds } from '../server/src/world/digest';
-import { isClickKey, Metrics } from '../server/src/world/metrics';
+import { arrivals, arrivalsText, isClickKey, Metrics, withVia } from '../server/src/world/metrics';
 import { buildReview, weekInNumbers } from '../server/src/world/review';
 import { World } from '../server/src/world/world';
 
 describe('click counting', () => {
   it('accepts only known keys', () => {
-    for (const k of ['donate', 'studio_open', 'buy:3', 'work_open:12']) expect(isClickKey(k)).toBe(true);
-    for (const k of ['buy:', 'buy:x', 'visits', 'donate ', 'buy:1234567', '<script>', null, 7]) expect(isClickKey(k)).toBe(false);
+    for (const k of ['donate', 'studio_open', 'buy:3', 'work_open:12', 'via:bluesky', 'via:mastodon', 'via:rss', 'via:share']) expect(isClickKey(k)).toBe(true);
+    for (const k of ['buy:', 'buy:x', 'visits', 'donate ', 'buy:1234567', '<script>', null, 7, 'via:', 'via:twitter', 'via:share ', 'via:bluesky|x']) expect(isClickKey(k)).toBe(false);
+  });
+
+  it('tags only links to the island itself with ?via=', () => {
+    const o = 'https://murmel.example';
+    expect(withVia(o, o, 'bluesky')).toBe('https://murmel.example/?via=bluesky');
+    expect(withVia(`${o}/work/7`, o, 'mastodon')).toBe('https://murmel.example/work/7?via=mastodon');
+    expect(withVia('https://shop.example/l/abc', o, 'bluesky')).toBe('https://shop.example/l/abc');
+    expect(withVia('https://murmel.example.evil.com/', o, 'bluesky')).toBe('https://murmel.example.evil.com/');
+    expect(withVia(`${o}/`, '', 'bluesky')).toBe(`${o}/`);
+  });
+
+  it('sums arrivals by source, in plain words', () => {
+    const a = arrivals({ visits: 9, 'via:bluesky': 3, 'via:share': 1, 'via:rss': 0 });
+    expect(a).toEqual({ bluesky: 3, share: 1 });
+    expect(arrivalsText(a)).toBe('Bluesky 3, links visitors shared 1');
+    expect(arrivalsText({})).toBe('');
   });
 
   it('counts per local day and key', () => {
@@ -41,7 +57,7 @@ describe('the week in numbers', () => {
     db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.5, '{}'), (?, 'income', 2.1, 'sale'), (?, 'support', 10, '')").run(now - 3600_000, now - 7200_000, now - 9000_000);
     studio.create({ kind: 'music', title: 'Lantern Song', statement: 'x', content: '{}', source: '' }, now - 86400_000);
     db.prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)').run(now - 5000, 'chat', 'visitor', 'my secret is 1234', JSON.stringify({ visitor: 'Sam Private' }));
-    for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate']) metrics.bump(k, now - 1000);
+    for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate', 'via:bluesky', 'via:share']) metrics.bump(k, now - 1000);
     const r = buildReview(
       {
         db,
@@ -63,7 +79,7 @@ describe('the week in numbers', () => {
     expect(r.money).toMatchObject({ spentUsd: 0.5, earnedUsd: 2.1, topUpsUsd: 10 });
     expect(r.shop[0].clicks).toBe(2);
     expect(r.donateClicks).toBe(1);
-    expect(r.visitors).toMatchObject({ visits: 2, chats: 1 });
+    expect(r.visitors).toMatchObject({ visits: 2, chats: 1, arrivedVia: { bluesky: 1, share: 1 } });
     expect(r.worksMade).toEqual({ music: 1 });
     expect(r.mind.journal.map((j) => j.text)).toEqual(['A good week.']);
     const json = JSON.stringify(r);
@@ -71,6 +87,7 @@ describe('the week in numbers', () => {
 
     const text = weekInNumbers(r);
     expect(text).toContain('Made: 1 piece of music.');
+    expect(text).toContain('Came through: Bluesky 1, links visitors shared 1.');
     expect(text).toContain('clicked to buy 2 times (most: "A Tiny Echo", 2)');
     expect(text).toContain('spent $0.50 thinking, earned $2.10, your keeper added $10.00');
   });

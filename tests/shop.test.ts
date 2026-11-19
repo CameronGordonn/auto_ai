@@ -128,12 +128,14 @@ describe('market sense', () => {
     metrics.bump(`work_open:${poem.id}`, now, 1);
     metrics.bump(`buy:${listing.id}`, now, 2);
     metrics.bump('donate', now);
+    metrics.bump('via:mastodon', now, 2);
     metrics.bump('visits', now - 10 * DAY, 50); // older than a week: left out
     const ctx = { world, memory, studio, gateway, abilities, metrics, now };
     const r = executeAction(ctx, { name: 'check_shop', input: {} });
     expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom".*, 2 buy clicks this week`));
     expect(r.result).toMatch(/Past 7 days: 9 visits to your island, Studio opened 3 times, support button clicked 1 times\./);
     expect(r.result).toMatch(/Works opened: "Sun Bloom" 4, "Low Tide" 1\./);
+    expect(r.result).toMatch(/Came through: Mastodon 2\./);
   });
 
   it('shows attention even before anything is for sale', () => {

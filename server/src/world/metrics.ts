@@ -3,9 +3,32 @@
 import type { DB } from '../db.js';
 import { dayOf } from './digest.js';
 
+/** Where a visitor arrived from, when the link said so (?via=...). Counted once per arrival, never who. */
+export const VIA_SOURCES = ['bluesky', 'mastodon', 'rss', 'share'] as const;
+export type ViaSource = (typeof VIA_SOURCES)[number];
+const VIA_LABEL: Record<ViaSource, string> = { bluesky: 'Bluesky', mastodon: 'Mastodon', rss: 'the RSS feed', share: 'links visitors shared' };
+
 /** Keys a browser may report with /api/click. Anything else is ignored. */
-const CLICK_KEY = /^(donate|studio_open|buy:\d{1,6}|work_open:\d{1,6})$/;
+const CLICK_KEY = new RegExp(`^(donate|studio_open|buy:\\d{1,6}|work_open:\\d{1,6}|via:(${VIA_SOURCES.join('|')}))$`);
 export const isClickKey = (k: unknown): k is string => typeof k === 'string' && CLICK_KEY.test(k);
+
+/** Arrivals per source from metric totals (sources with none are left out). */
+export function arrivals(totals: Record<string, number>): Partial<Record<ViaSource, number>> {
+  return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`via:${v}`]).map((v) => [v, totals[`via:${v}`]]));
+}
+
+/** "Bluesky 3, links visitors shared 1", or '' when nobody came by a tagged link. */
+export function arrivalsText(a: Partial<Record<ViaSource, number>>): string {
+  return VIA_SOURCES.filter((v) => a[v]).map((v) => `${VIA_LABEL[v]} ${a[v]}`).join(', ');
+}
+
+/** Add ?via=<source> to a link to the island itself (other links are returned unchanged). */
+export function withVia(url: string, origin: string, via: ViaSource): string {
+  if (!origin || !(url === origin || url.startsWith(`${origin}/`))) return url;
+  const u = new URL(url);
+  u.searchParams.set('via', via);
+  return u.toString();
+}
 
 export class Metrics {
   constructor(private db: DB) {
