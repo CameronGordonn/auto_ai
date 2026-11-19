@@ -259,8 +259,9 @@ function appendage(kind: Appendage['kind'], len: number, mat: THREE.Material, fl
       return { obj: m };
     }
     case 'petal': {
+      // Wide where it leaves the body, so it reads as growing from it rather than floating beside it.
       const m = new THREE.Mesh(
-        leafGeometry((v) => Math.pow(Math.sin(Math.PI * v), 0.8) * 0.27 * (1 - 0.45 * v), 0.5, 0.2),
+        leafGeometry((v) => Math.pow(Math.sin(Math.PI * (0.18 + 0.82 * v)), 0.8) * 0.27 * (1 - 0.45 * v), 0.5, 0.2),
         flat,
       );
       m.scale.setScalar(len * 0.85);
@@ -303,11 +304,22 @@ const ray = new THREE.Raycaster();
 /** Where a ray from far out along dir, aimed back at `from`, first meets the body: point and outward normal. */
 function surface(meshes: THREE.Mesh[], from: THREE.Vector3, dir: THREE.Vector3): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
   const d = dir.clone().normalize();
-  ray.set(from.clone().addScaledVector(d, 6), d.clone().negate());
-  const hit = ray.intersectObjects(meshes, false)[0];
+  // A ray aimed exactly along a seam between two faces can slip through it, so a miss is retried a hair to one side.
+  let hit: THREE.Intersection | undefined;
+  for (const nudge of [0, 1e-3, -1e-3]) {
+    const aim = d.clone().add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3)).normalize();
+    ray.set(from.clone().addScaledVector(aim, 6), aim.negate());
+    hit = ray.intersectObjects(meshes, false)[0];
+    if (hit?.face) break;
+  }
   if (!hit?.face) return null;
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
   return { point: hit.point, normal };
+}
+
+/** The segment whose middle is closest to a point. */
+function nearest(segments: THREE.Mesh[], p: THREE.Vector3): THREE.Mesh {
+  return segments.reduce((a, b) => (b.position.distanceTo(p) < a.position.distanceTo(p) ? b : a));
 }
 
 /** light: whether its glow lights its surroundings after dark (off on low-quality devices, to save their GPU). */
@@ -473,6 +485,7 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
   // ----- appendages, rooted on the surface -----
   const parts: Part[] = [];
   const midZ = -length / 2;
+  const lastZ = segments[segments.length - 1].position.z; // the middle of the rearmost segment
   const r = 0.45; // where to aim for the attach point, before finding the surface
   for (const a of spec.appendages) {
     const thin = a.kind === 'tentacle' || a.kind === 'tail' || a.kind === 'antenna' || a.kind === 'horn' || a.kind === 'leg';
@@ -500,13 +513,15 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
           side = i % 2 === 0 ? 1 : -1;
           const k = Math.floor(i / 2);
           const pairs = Math.ceil(a.count / 2);
-          holder.position.set(side * r, 0.05, -(pairs > 1 ? (k / (pairs - 1)) * length : length * 0.3));
+          // Spread along the body, from the head's middle to the rearmost segment's (a lone body: around its middle).
+          const [front, back] = segments.length > 1 ? [0, lastZ] : [0.2, -0.2];
+          holder.position.set(side * r, 0.05, pairs > 1 ? front + (k / (pairs - 1)) * (back - front) : (front + back) / 2);
           holder.rotation.set(0, 0, -side * 1.2);
           out.set(side, 0, 0);
           break;
         }
         case 'back':
-          holder.position.set((f - 0.5) * 0.4, 0, z + 0.15);
+          holder.position.set((f - 0.5) * 0.4 * segments[segments.length - 1].scale.x, 0, z + 0.15); // spread to fit the rearmost segment
           holder.rotation.set(-Math.PI / 2 - 0.2, 0, (f - 0.5) * 0.9);
           out.set(0, 0, -1);
           break;
@@ -523,10 +538,16 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
           break;
         }
       }
-      // Root it on the body's real surface (just inside, so no seam shows), whatever the shape.
-      const along = holder.position.clone().sub(out.clone().multiplyScalar(holder.position.dot(out)));
-      const hit = surface(segments, along, out);
-      if (hit) holder.position.copy(hit.point).addScaledVector(out, -0.03);
+      // Root it on the body's real surface (just inside, so no seam shows), whatever the shape. Petals, fins and
+      // wings have a broad base, so they sit deeper: the whole base stays inside, with no gap from any side.
+      // Aim through the segment it belongs to (the nearest), keeping only its sideways offset from that segment's middle.
+      const target = holder.position.clone();
+      target.z = THREE.MathUtils.clamp(target.z, lastZ, 0); // never aim past the ends of the body
+      const seg = nearest(segments, target).position;
+      const along = target.clone().sub(out.clone().multiplyScalar(target.clone().sub(seg).dot(out)));
+      const hit = surface(segments, along, out) ?? surface(segments, seg, out);
+      const broad = a.kind === 'petal' || a.kind === 'fin' || a.kind === 'wing';
+      if (hit) holder.position.copy(hit.point).addScaledVector(out, broad ? -0.09 : -0.03);
       body.add(holder);
       parts.push({
         obj: holder,
