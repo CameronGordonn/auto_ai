@@ -415,8 +415,13 @@ describe('server endpoints', () => {
       const page = await fetch(`${base}${path}`, { headers });
       expect(page.headers.get('content-type')).toMatch(/^text\/html/);
       expect(page.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
-      expect(await page.text()).toMatch(/^<!doctype html>[\s\S]*paste this address into a feed reader/);
+      expect(page.headers.get('content-security-policy')).toMatch(/font-src 'self'/);
+      expect(await page.text()).toMatch(/^<!doctype html>[\s\S]*To follow along in a feed reader/);
     }
+    const font = await fetch(`${base}/fonts/crimson-italic.ttf`);
+    expect(font.headers.get('content-type')).toBe('font/ttf');
+    expect((await font.arrayBuffer()).byteLength).toBeGreaterThan(10_000);
+    expect((await fetch(`${base}/fonts/crimson-bold.ttf`)).status).toBe(404);
   });
 });
 
