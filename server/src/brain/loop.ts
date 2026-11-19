@@ -5,6 +5,7 @@ import { kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
+import type { Metrics } from '../world/metrics.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
@@ -82,6 +83,8 @@ const MAX_BELIEFS = 12;
 export class Brain {
   /** The being's own social accounts, if its keeper set them up. */
   social?: SocialGateway;
+  /** Daily counts of visits, opens and clicks, so it can see whether anyone noticed its work (set by the server). */
+  metrics?: Metrics;
   /** The week in numbers, for its Sunday-evening look-back (set by the server). */
   weekInNumbers?: () => string;
   private busy = false;
@@ -276,7 +279,7 @@ export class Brain {
     this.lastResults = [];
     let wentToSleep = false;
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
-      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, now }, call);
+      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, now }, call);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
     }

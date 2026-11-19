@@ -90,6 +90,7 @@ const social = new SocialGateway(db, socialClients, {
   },
 });
 brain.social = social;
+brain.metrics = metrics;
 const pollSocial = async () => {
   const { delivered, skipped } = await social.poll();
   // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.

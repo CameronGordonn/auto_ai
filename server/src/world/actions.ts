@@ -13,6 +13,8 @@ import { ART_PROGRAM_SCHEMA, renderArt } from '../studio/art.js';
 import { GALLERY_SLOTS, validateCodeFiles, WRITING_FORMS, type Studio } from '../studio/artifacts.js';
 import { SCORE_SCHEMA, validateScore } from '../studio/music.js';
 import { EDIBLE_KINDS } from './map.js';
+import type { Metrics } from './metrics.js';
+import { lastDays } from './review.js';
 import {
   COMPASS,
   MAX_PATH_LENGTH,
@@ -51,6 +53,8 @@ export interface ActionContext {
   abilities: AbilityBook;
   /** The being's own social accounts, when its keeper has set them up. */
   social?: SocialGateway;
+  /** Daily counts of visits, opens and clicks (no names or text), when the server provides them. */
+  metrics?: Metrics;
   now: number;
   /** Set while a ritual runs, so rituals cannot nest. */
   inRitual?: boolean;
@@ -204,7 +208,7 @@ export const WORLD_TOOLS: ToolDef[] = [
   },
   {
     name: 'check_shop',
-    description: 'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold.',
+    description: 'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold. Also how much attention you got in the past 7 days: visits, Studio and work opens, buy and support clicks.',
     input_schema: { type: 'object', additionalProperties: false, properties: {} },
   },
   {
@@ -653,16 +657,16 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     }
     case 'check_shop': {
       const lines = ctx.gateway.shopReport(now);
-      if (!lines.length) return okr('nothing of yours is for sale yet');
+      const clicks = ctx.metrics?.totals(lastDays(7, now)) ?? null;
       const ago = (t: number | null) => (t === null ? 'never sold' : `last sale ${Math.max(0, Math.round((now - t) / 86400_000))} days ago`);
-      return okr(
-        lines
-          .map(
+      const shop = lines.length
+        ? lines.map(
             (l) =>
-              `[listing ${l.listingId}] ${l.kind === 'work' ? '' : `${l.kind.replace('_', ' ')} `}"${l.title}": $${l.priceUsd.toFixed(2)}${l.payWhatYouWant ? '+' : ''}${l.kind === 'membership' ? '/month' : ''}, listed ${l.daysListed} days, ${l.sales} ${l.kind === 'membership' ? 'payments' : 'sold'}, earned $${l.revenueUsd.toFixed(2)}, ${ago(l.lastSaleAt)}`,
+              `[listing ${l.listingId}] ${l.kind === 'work' ? '' : `${l.kind.replace('_', ' ')} `}"${l.title}": $${l.priceUsd.toFixed(2)}${l.payWhatYouWant ? '+' : ''}${l.kind === 'membership' ? '/month' : ''}, listed ${l.daysListed} days, ${l.sales} ${l.kind === 'membership' ? 'payments' : 'sold'}, earned $${l.revenueUsd.toFixed(2)}, ${ago(l.lastSaleAt)}` +
+              (clicks ? `, ${clicks[`buy:${l.listingId}`] ?? 0} buy clicks this week` : ''),
           )
-          .join('\n'),
-      );
+        : ['nothing of yours is for sale yet'];
+      return okr([...shop, ...(clicks ? attentionLines(clicks, ctx.studio) : [])].join('\n'));
     }
     case 'set_price':
       return ctx.gateway.reprice(Number(input.listing_id), Number(input.price_usd), input.pay_what_you_want === true, now);
@@ -965,4 +969,19 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
     default:
       return fail(`unknown action ${call.name}`);
   }
+}
+
+
+/** The past week's attention, from counts only: visits, opens and clicks (never who). */
+function attentionLines(t: Record<string, number>, studio: Studio): string[] {
+  const opened = Object.entries(t)
+    .filter(([k]) => k.startsWith('work_open:'))
+    .map(([k, n]) => ({ title: studio.get(Number(k.slice(10)))?.title, n }))
+    .filter((w): w is { title: string; n: number } => !!w.title)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 5);
+  return [
+    `Past 7 days: ${t.visits ?? 0} visits to your island, Studio opened ${t.studio_open ?? 0} times, support button clicked ${t.donate ?? 0} times.`,
+    opened.length ? `Works opened: ${opened.map((w) => `"${w.title}" ${w.n}`).join(', ')}.` : 'No one opened a work this week.',
+  ];
 }
