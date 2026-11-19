@@ -344,7 +344,9 @@ export const WORLD_TOOLS: ToolDef[] = [
   },
   {
     name: 'plant',
-    description: `Plant a seed you are holding at your current location. Plants grow in real time and, once grown, regularly give food. berry_bush: berries (grows in ${PLANT_GROWTH.berry_bush.matureHours}h); flower: nectar (${PLANT_GROWTH.flower.matureHours}h); seed_grass: more seeds (${PLANT_GROWTH.seed_grass.matureHours}h).`,
+    description: `Plant a seed you are holding at your current location. Plants grow in real time and, once grown, regularly give food (one at a time, where they grow). ${(['berry_bush', 'flower', 'seed_grass'] as const)
+      .map((k) => `${k}: ${PLANT_GROWTH[k].yields.name} every ${PLANT_GROWTH[k].yieldEveryHours}h once grown (grows in ${PLANT_GROWTH[k].matureHours}h)`)
+      .join('; ')}.`,
     input_schema: {
       type: 'object',
       additionalProperties: false,
@@ -538,7 +540,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.itemsChanged();
       world.agentChanged();
       world.emit({ type: 'ate', actor: 'agent', text: `${name} eats the ${it.name}.`, data: { itemId: it.id } });
-      return okr(`you ate the ${it.name}; you feel fuller`);
+      return okr(`you ate the ${it.name}; you feel fuller (satiety ${Math.round(a.needs.satiety * 100)}%)`);
     }
     case 'say': {
       const text = String(input.text ?? '').slice(0, 280).trim();
