@@ -106,6 +106,9 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 .ev.system { color: var(--accent); font-size: 12px; }
 #journal .entry { margin-bottom: 12px; white-space: pre-wrap; }
 #journal .entry time { display: block; font-size: 11px; color: var(--muted); }
+#journal .journal-page { font-size: 12px; margin: 4px 0 12px; }
+#journal .journal-page a { color: var(--accent); text-decoration: none; }
+#journal .journal-page a:hover { text-decoration: underline; }
 #beliefs li { margin-bottom: 6px; }
 form { display: flex; gap: 6px; }
 input, select { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
