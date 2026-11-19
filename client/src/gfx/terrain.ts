@@ -5,7 +5,7 @@ import { fbm, noise2, smoothstep } from './noise';
 import { groundGrain, noiseNormal } from './textures';
 
 export const ISLAND_R = 52;
-const SIZE = 150;
+const SIZE = 150; // the ground (and seabed) is a square this wide
 const SEG = 300;
 export const SEA_LEVEL = -0.28;
 /** How far the coast reaches past the old round shore, at most. */
@@ -169,10 +169,17 @@ const SEA = {
  * The sea's surface: a disc with its rings packed close around the island, where colour changes, and spread out
  * toward the horizon. Each vertex is coloured by the depth of water below it.
  */
+/** How see-through the sea is at a distance from the middle: clear enough over the shallows for the sand to show,
+ * then opaque well before the square seabed ends, so its corners never show through as pale wedges. */
+export function seaAlpha(r: number): number {
+  return SEA_CLARITY + (1 - SEA_CLARITY) * smoothstep(60, SIZE / 2 - 2, r);
+}
+const SEA_CLARITY = 0.82;
+
 export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry {
   const g = new THREE.RingGeometry(0.01, 1, 160, 56);
   const pos = g.attributes.position;
-  const col = new Float32Array(pos.count * 3);
+  const col = new Float32Array(pos.count * 4);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x0 = pos.getX(i);
@@ -185,9 +192,9 @@ export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry 
     const z = -y; // where this vertex lands once the disc is laid flat
     const depth = SEA_LEVEL - ground.heightAt(x, z);
     c.copy(SEA.shallow).lerp(SEA.sea, smoothstep(0.1, 1.6, depth)).lerp(SEA.deep, smoothstep(70, 220, r));
-    col.set([c.r, c.g, c.b], i * 3);
+    col.set([c.r, c.g, c.b, seaAlpha(r)], i * 4);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 4)); // with alpha: the vertex colours carry the sea's clarity
   g.rotateX(-Math.PI / 2);
   g.computeVertexNormals();
   return g;
@@ -258,8 +265,7 @@ export function buildTerrain(ground: Ground): Terrain {
       vertexColors: true,
       roughness: 0.16,
       metalness: 0,
-      transparent: true,
-      opacity: 0.82,
+      transparent: true, // how much, per vertex: seaAlpha
       normalMap: ripples,
       normalScale: new THREE.Vector2(0.3, 0.3),
       clearcoat: 1,
