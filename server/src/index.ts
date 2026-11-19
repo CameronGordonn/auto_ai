@@ -108,6 +108,7 @@ const sales = process.env.GUMROAD_TOKEN
       productTitle: (id) => gateway.titleForListing(id),
       income: (amount, detail, now, productId) => {
         ledger.credit(amount, detail, now);
+        world.feelMet(0.12, now); // a sale, tip or patron payment: someone valued its work
         const kindOf = productId ? gateway.listingFor(productId)?.kind : undefined;
         void alerts.send(`sale-${now}-${detail}`, kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!', `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`, { priority: 'high', tags: ['moneybag'] });
         const what = detail.replace(/^sale: /, '');
