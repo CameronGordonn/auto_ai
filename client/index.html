@@ -96,20 +96,19 @@
         <div id="status-line"><span id="mode-badge"></span> <span id="where"></span></div>
       </header>
       <section id="needs">
-        <label title="Rest. It sleeps when this runs low.">energy <meter id="energy" min="0" max="1"></meter></label>
-        <label title="Hunger. It looks for food when this runs low.">fed <meter id="satiety" min="0" max="1"></meter></label>
-        <label title="How it feels, from low to bright.">mood <meter id="mood" min="-1" max="1"></meter></label>
+        <label title="Rest. It sleeps when this runs low.">Energy <meter id="energy" min="0" max="1"></meter></label>
+        <label title="Hunger. It looks for food when this runs low.">Fed <meter id="satiety" min="0" max="1"></meter></label>
+        <label title="How it feels, from low to bright.">Mood <meter id="mood" min="-1" max="1"></meter></label>
       </section>
       <section id="wallet"></section>
       <nav id="tabs" role="tablist" aria-label="What to see">
-        <button type="button" role="tab" aria-selected="true" aria-controls="feed" data-tab="feed" class="active">Mind</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="journal" data-tab="journal">Journal</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="beliefs" data-tab="beliefs">Beliefs</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="studio" data-tab="studio">Studio</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="posts" data-tab="posts">Posts</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="abilities" data-tab="abilities">Abilities</button>
+        <button type="button" role="tab" aria-selected="true" aria-controls="feed" data-tab="feed" class="active" title="Its thoughts and what happens around it, as it happens">Mind</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="journal" data-tab="journal" title="What it writes when it looks back, with a short summary of each day">Journal</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="beliefs" data-tab="beliefs" title="What it has come to think about itself and the world">Beliefs</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="studio" data-tab="studio" title="Everything it has made. Some of it is for sale">Studio</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="posts" data-tab="posts" title="What it shares on its own social media accounts">Posts</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="abilities" data-tab="abilities" title="New things it asked to be able to do, and its rules for itself">Abilities</button>
       </nav>
-      <p id="tab-hint" class="tab-hint">Its thoughts and what happens around it, as it happens.</p>
       <section id="feed" class="tab active" role="tabpanel" aria-live="polite" aria-relevant="additions"></section>
       <section id="journal" class="tab" role="tabpanel"></section>
       <section id="beliefs" class="tab" role="tabpanel"></section>

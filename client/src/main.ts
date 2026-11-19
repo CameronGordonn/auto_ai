@@ -7,6 +7,7 @@ import { buildCreature, type Creature } from './creature/builder';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
+import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -306,7 +307,7 @@ function renderAgent(a: AgentState) {
   if (!offerWhereTouched && !a.travel) ($('offer-where') as HTMLSelectElement).value = a.locationId;
 }
 let offerWhereTouched = false;
-const MODE_LABEL: Record<string, string> = { awake: 'awake', sleeping: 'asleep', hibernating: 'hibernating', unborn: 'not born yet' };
+const MODE_LABEL: Record<string, string> = { awake: 'Awake', sleeping: 'Asleep', hibernating: 'Hibernating', unborn: 'Not born yet' };
 $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
@@ -323,7 +324,7 @@ function addEvent(e: WorldEvent) {
   const who = e.type === 'chat' ? `${esc(String(e.data?.visitor ?? 'visitor'))}: ` : e.type === 'said' ? `${esc(agent?.identity.name ?? '')}: ` : '';
   div.innerHTML = `<time>${fmtTime(e.at)}</time>${who}${esc(e.text)}`;
   // Someone's post elsewhere: link to it rather than repeat their words here.
-  if (e.type === 'social' && typeof e.data?.url === 'string' && safeUrl(e.data.url)) div.insertAdjacentHTML('beforeend', ` <a href="${esc(e.data.url)}" target="_blank" rel="noopener nofollow ugc">see it ↗</a>`);
+  if (e.type === 'social' && typeof e.data?.url === 'string' && safeUrl(e.data.url)) div.insertAdjacentHTML('beforeend', ` <a href="${esc(e.data.url)}" target="_blank" rel="noopener nofollow ugc">see it</a>`);
   if (e.type === 'performed' && e.data?.kind === 'writing') {
     const pre = document.createElement('blockquote');
     pre.textContent = String(e.data.text ?? '');
@@ -351,11 +352,15 @@ async function loadWallet() {
   try {
     const { status } = await (await fetch('/api/wallet')).json();
     const days = status.burnPerDay > 0 ? Math.floor(status.balance / status.burnPerDay) : null;
-    const runway = days === null ? '' : ` · lasts about ${days} day${days === 1 ? '' : 's'} at this pace`;
-    const state = status.hibernating ? ' · <b>out of money, hibernating</b>' : '';
+    const usd = (n: number) => `$${n.toFixed(2)}`;
+    const runway = status.hibernating
+      ? ', not enough to think, so it is hibernating'
+      : days === null
+        ? ''
+        : `, enough to think for about ${days} day${days === 1 ? '' : 's'}`;
     $('wallet').innerHTML =
-      `<div title="Real money. Every thought costs a little.">Its wallet <b>$${status.balance.toFixed(2)}</b> pays for its thinking${runway}${state}</div>` +
-      `<div>Spent today $${status.spentToday.toFixed(2)} · earned this week $${status.incomeLast7d.toFixed(2)}</div>`;
+      `<p title="Real money. Every thought costs a little.">Its wallet holds ${usd(status.balance)}${runway}. ` +
+      `It spent ${usd(status.spentToday)} today and earned ${usd(status.incomeLast7d)} this week.</p>`;
   } catch {
     /* server restarting */
   }
@@ -388,7 +393,7 @@ async function loadJournal() {
   const [entries, card] = await Promise.all([(await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>, digestCard()]);
   $('journal').innerHTML =
     card +
-    '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page →</a></p>' +
+    '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>' +
     (entries.length
       ? entries.reverse().map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`).join('')
       : '<p class="ev">Nothing written yet. It writes in its journal when it stops to look back on its day.</p>');
@@ -426,7 +431,7 @@ interface Listing {
 let listings: Listing[] = [];
 const safeUrl = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
 const priceText = (l: Listing) =>
-  l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} / month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0}+` : `$${l.priceUsd ?? '?'}`;
+  l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} a month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0} or more` : `$${l.priceUsd ?? '?'}`;
 
 /** What's for sale, for the Support popover and the Studio's Buy links. */
 interface SocialPost {
@@ -449,10 +454,10 @@ async function loadFollowLinks() {
   }
   const links = accounts.filter((a) => safeUrl(a.url));
   const anchors = (cls = '') =>
-    links.map((a) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(cls ? ' ' : ' · ');
+    links.map((a) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(cls ? ' ' : ', ');
   const name = agent?.identity.name || 'it';
   $('follow-links').hidden = false;
-  $('follow-links').innerHTML = `Follow it: ${links.length ? `${anchors()} · ` : ''}<a href="/feed.xml" target="_blank" rel="noopener">RSS</a>`;
+  $('follow-links').innerHTML = `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>.`;
   $('welcome-follow').hidden = !links.length;
   $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
   const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
@@ -466,8 +471,8 @@ async function loadFollowLinks() {
               (p.artifactId !== null ? `<img class="post-art" loading="lazy" alt="" src="/api/artifacts/${p.artifactId}/art.svg" />` : '') +
               `<div class="post-links">${p.links
                 .filter((l) => safeUrl(l.url))
-                .map((l) => `<a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">on ${esc(l.platform)} ↗</a>`)
-                .join(' · ')}</div></div>`,
+                .map((l) => `<a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">on ${esc(l.platform)}</a>`)
+                .join(', ')}</div></div>`,
           )
           .join('')
       : `<p class="ev">${links.length ? 'Nothing posted yet.' : 'It has no social accounts yet.'}</p>`);
@@ -486,7 +491,7 @@ async function loadListings() {
   const support = listings.filter((l) => l.kind === 'membership');
   const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
   const row = (l: Listing) =>
-    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">${l.kind === 'membership' ? '♥ ' : ''}${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
   const donate = $('donate') as HTMLAnchorElement;
   donate.hidden = !tip;
   if (tip) {
@@ -503,7 +508,7 @@ async function loadListings() {
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
 const buyLink = (id: number) => {
   const l = listingFor(id);
-  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy · ${esc(priceText(l))}</a>` : '';
+  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy it for ${esc(priceText(l))}</a>` : '';
 };
 
 async function loadStudio() {
@@ -521,7 +526,7 @@ async function loadStudio() {
         .map((w) =>
           w.kind === 'art'
             ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ' · ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
@@ -560,7 +565,7 @@ const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">s
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
   const s = listingFor(w.id) ? 'for sale' : ({ draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<string, string>)[w.status] ?? w.status;
-  return esc(s) + (w.exhibitSlot !== null ? ' · on the gallery wall' : '');
+  return esc(s) + (w.exhibitSlot !== null ? ', on the gallery wall' : '');
 }
 
 /** Count a click on the server (per day, never who). Never blocks the click. */
@@ -576,7 +581,6 @@ document.addEventListener('click', (e) => {
   if (a?.dataset.click) report(a.dataset.click);
 });
 
-const WORK_ICON: Record<string, string> = { code: '⌨', writing: '✎', music: '♪', art: '◐' };
 /** Writing the visitor has opened stays open when the studio list refreshes. */
 const openWriting = new Map<number, string>();
 
@@ -623,7 +627,7 @@ async function loadAbilities() {
     const rows = (list as Array<{ name: string; kind: string; description: string; why: string; status: string; note: string; uses: number }>)
       .map(
         (a) =>
-          `<div class="ability ev"><b>${esc(a.name)}</b> <span class="status">${esc(a.kind)} · ${esc(a.status)}${a.kind === 'ritual' ? ` · used ${a.uses}×` : ''}</span><br>${esc(a.description)}<br><em>Why: ${esc(a.why)}</em>${a.note ? `<br>Keeper: ${esc(a.note)}` : ''}</div>`,
+          `<div class="ability ev"><b>${esc(a.name)}</b> <span class="status">${esc(a.kind)}, ${esc(a.status)}${a.kind === 'ritual' ? `, used ${a.uses} time${a.uses === 1 ? '' : 's'}` : ''}</span><br>${esc(a.description)}<br><em>Why: ${esc(a.why)}</em>${a.note ? `<br>Keeper: ${esc(a.note)}` : ''}</div>`,
       )
       .join('');
     $('abilities').innerHTML = `<p class="hint">Abilities it chose for itself. Rituals combine things it can already do; requests ask for something new to be built.</p>${rows || '<p class="ev">It has not asked for anything yet.</p>'}<details><summary>Its charter</summary><pre class="charter">${esc(charter)}</pre></details>`;
@@ -654,19 +658,10 @@ async function loadBeliefs() {
 }
 
 let activeTab = 'feed';
-const TAB_HINT: Record<string, string> = {
-  feed: 'Its thoughts and what happens around it, as it happens.',
-  journal: 'What it writes when it looks back, with a short summary of each day.',
-  beliefs: 'What it has come to think about itself and the world.',
-  studio: 'Everything it has made. Some of it is for sale.',
-  posts: 'What it shares on its own social media accounts.',
-  abilities: 'New things it asked to be able to do, and its rules for itself.',
-};
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   b.addEventListener('click', () => {
     activeTab = b.dataset.tab!;
     document.querySelectorAll('#tabs button').forEach((x) => (x.classList.toggle('active', x === b), x.setAttribute('aria-selected', String(x === b))));
-    $('tab-hint').textContent = TAB_HINT[activeTab] ?? '';
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
     if (activeTab === 'journal') void loadJournal();
     if (activeTab === 'beliefs') void loadBeliefs();
@@ -867,6 +862,15 @@ setInterval(loadWallet, 15_000);
 setInterval(loadListings, 5 * 60_000);
 
 // ---------- frame loop ----------
+// The panel takes the island's day or night, checked about once a second from the sky.
+let shownTheme: IslandTheme | null = null;
+let themeClock = -1;
+function syncTheme(night: number | null) {
+  const next = islandTheme(night, shownTheme, matchMedia('(prefers-color-scheme: dark)').matches);
+  if (next !== shownTheme) document.documentElement.dataset.island = shownTheme = next;
+}
+syncTheme(null);
+
 const timer = new THREE.Timer();
 const target = new THREE.Vector3();
 renderer.setAnimationLoop((ts) => {
@@ -885,6 +889,10 @@ renderer.setAnimationLoop((ts) => {
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel);
     world.update(dayPhase, t);
+    if (t - themeClock > 1) {
+      themeClock = t;
+      syncTheme(world.night());
+    }
     marker.visible = agent.mode !== 'unborn';
     marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
     wisp.visible = !nav.following && nav.walkedRecently();

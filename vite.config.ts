@@ -11,6 +11,7 @@ export default defineConfig({
     proxy: {
       '/ws': { target: `ws://localhost:${api}`, ws: true },
       '/api': `http://localhost:${api}`,
+      '/fonts': `http://localhost:${api}`,
     },
   },
   build: {
