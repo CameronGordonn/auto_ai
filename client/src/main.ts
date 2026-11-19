@@ -4,6 +4,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
+import { contactShadow } from './creature/shadow';
 import { helloText } from './hello';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
@@ -233,6 +234,11 @@ const tag = new CSS2DObject(tagEl);
 tag.center.set(0.5, 1); // anchored at its bottom edge, just above the being
 let tagHeight = 1.6;
 
+// A soft shadow on the ground right under it, so it reads as hovering over the island.
+const creatureShadow = contactShadow();
+/** The ground's height, or the water's surface where the ground dips below it. */
+const groundAt = (x: number, z: number) => Math.max(world!.heightAt(x, z), -0.2);
+
 const marker = new THREE.Group();
 const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
 const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 48).rotateX(-Math.PI / 2), ringMat);
@@ -271,6 +277,9 @@ function ensureCreature(a: AgentState) {
   creature = buildCreature(a.identity.form, { light: quality === 'high' });
   const box = new THREE.Box3().setFromObject(creature.group);
   tagHeight = Math.max(1.2, box.max.y + 0.35);
+  // Its shadow spans its body, not its antennae and tails: the core's own width.
+  creatureShadow.setHalfWidth(new THREE.Box3().setFromObject(creature.body.children.find((o) => (o as THREE.Mesh).isMesh)!).getSize(new THREE.Vector3()).x / 2);
+  if (!creatureShadow.mesh.parent) world.scene.add(creatureShadow.mesh);
   creature.group.add(tag);
   tag.position.set(0, tagHeight, 0);
   world.scene.add(creature.group);
@@ -934,6 +943,8 @@ renderer.setAnimationLoop((ts) => {
     }
     marker.visible = agent.mode !== 'unborn';
     marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
+    creatureShadow.mesh.visible = agent.mode !== 'unborn';
+    creatureShadow.place(shownPos.x, shownPos.z, groundAt, creature.group.position.y, world.night());
     wisp.visible = !nav.following && nav.walkedRecently();
     if (wisp.visible) {
       wisp.position.copy(controls.target).setY(controls.target.y + 0.3 + Math.sin(t * 2.4) * 0.12);
