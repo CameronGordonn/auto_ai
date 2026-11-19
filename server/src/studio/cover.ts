@@ -1,5 +1,6 @@
-// A generated cover for writing and music (art is its own cover): the title set in the bundled serif
-// over a dusk sky from the island, with a small motif drawn from the work itself.
+// A generated cover for writing and music (art is its own cover): a page of Murmel's notebook, its title
+// set in the island's typeface on sea-mist paper, over a strip of the island's own sky and sea as they
+// were at the hour the work was made. Music adds its notes as lights over the water.
 import { Resvg } from '@resvg/resvg-js';
 import type { Artifact } from './artifacts.js';
 import { FONT_FAMILY, allFontPaths } from './fonts.js';
@@ -7,13 +8,26 @@ import { validateScore } from './music.js';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** HSL to #rrggbb (resvg doesn't read fractional hsl()). */
-function hex(h: number, sat: number, l: number): string {
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = sat * Math.min(l, 1 - l);
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return `#${[f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+/** The island's sky and sea, from the scene (client/src/gfx/sky.ts and terrain.ts). */
+const SKIES = {
+  day: { top: '#3f7fc4', horizon: '#bcd6e8', light: '#fff2d0', seaTop: '#2f7f95', seaLow: '#2e5e66', glint: '#e8f3f6' },
+  dusk: { top: '#33466f', horizon: '#f2a173', light: '#ffcf8a', seaTop: '#2e5e66', seaLow: '#1d3440', glint: '#ffd9a0' },
+  night: { top: '#050913', horizon: '#152038', light: '#e2e8e5', seaTop: '#0c1424', seaLow: '#070b14', glint: '#b9c7d6' },
+} as const;
+export type CoverSky = keyof typeof SKIES;
+
+/** The island's sky at the hour something was made (the island keeps the server's local time). */
+export function coverSky(at: number): CoverSky {
+  const h = new Date(at).getHours();
+  if (h >= 8 && h < 17) return 'day';
+  if ((h >= 17 && h < 20) || (h >= 5 && h < 8)) return 'dusk';
+  return 'night';
 }
+
+/** The page and its ink, as on the journal. */
+const PAPER = '#edf1ef';
+const INK = '#17323a';
+const STONE = '#56686b';
 
 function rng(seed: number) {
   let s = (seed * 2654435761) >>> 0 || 1;
@@ -48,7 +62,7 @@ export function wrapWords(text: string, maxChars: number, maxLines: number): str
 const KIND_LABEL: Record<string, string> = { poem: 'a poem', story: 'a story', letter: 'a letter', essay: 'an essay', lyrics: 'lyrics', journal_zine: 'a zine' };
 
 /** Notes of a score as small glowing marks, like lights on water. */
-function scoreMotif(a: Artifact, x0: number, y0: number, w: number, h: number): string {
+function scoreMotif(a: Artifact, x0: number, y0: number, w: number, h: number, colour: string): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(a.content);
@@ -71,7 +85,7 @@ function scoreMotif(a: Artifact, x0: number, y0: number, w: number, h: number): 
       const x = x0 + (n.beat / end) * w;
       const y = y0 + h - ((ps[i] - lo) / (hi - lo)) * h;
       const len = Math.max(6, (n.length / end) * w);
-      return `<rect x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}" width="${len.toFixed(1)}" height="6" rx="3" fill="#ffd9a0" opacity="${(0.35 + (n.velocity ?? 0.7) * 0.6).toFixed(2)}"/>`;
+      return `<rect x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}" width="${len.toFixed(1)}" height="6" rx="3" fill="${colour}" opacity="${(0.35 + (n.velocity ?? 0.7) * 0.6).toFixed(2)}"/>`;
     })
     .join('');
 }
@@ -80,36 +94,54 @@ export function coverSvg(a: Artifact, beingName: string, square = false): string
   const W = square ? 1000 : 1500;
   const H = 1000;
   const r = rng(a.id + 17);
-  const hue = Math.floor(r() * 50); // small per-work shift of the dusk colours
-  const top = hex(230 + hue * 0.4, 0.38, 0.16);
-  const mid = hex(300 + hue * 0.3, 0.22, 0.3);
-  const low = hex(18 + hue * 0.3, 0.62, 0.6);
-  const stars = Array.from({ length: 60 }, () => `<circle cx="${(r() * W).toFixed(0)}" cy="${(r() * H * 0.5).toFixed(0)}" r="${(0.8 + r() * 1.6).toFixed(1)}" fill="#fff6e0" opacity="${(0.25 + r() * 0.55).toFixed(2)}"/>`).join('');
-  const glints = Array.from({ length: 26 }, () => `<rect x="${(r() * W).toFixed(0)}" y="${(830 + r() * 160).toFixed(0)}" width="${(14 + r() * 50).toFixed(0)}" height="3" rx="1.5" fill="#ffd08a" opacity="${(0.12 + r() * 0.4).toFixed(2)}"/>`).join('');
+  const when = coverSky(a.at);
+  const sky = SKIES[when];
+  const left = square ? 90 : 120;
 
-  const size = square ? 84 : 96;
-  const lines = wrapWords(a.title, square ? 18 : 24, 3);
-  const lineH = size * 1.12;
-  const blockTop = 380 - ((lines.length - 1) * lineH) / 2;
-  const title = lines.map((l, i) => `<text x="${W / 2}" y="${(blockTop + i * lineH).toFixed(0)}" font-size="${size}" font-weight="bold" text-anchor="middle" fill="#fff8ec">${esc(l)}</text>`).join('');
-  const label = a.kind === 'music' ? 'a piece of music' : (KIND_LABEL[a.source] ?? 'a piece of writing');
-  const motif = a.kind === 'music' ? scoreMotif(a, W * 0.18, 610, W * 0.64, 150) : '';
+  // The page: what it is, its title, who made it.
+  const size = square ? 84 : 100;
+  const lines = wrapWords(a.title, square ? 17 : 23, 3);
+  const lineH = size * 1.08;
+  const firstLine = 300;
+  const title = lines.map((l, i) => `<text x="${left}" y="${(firstLine + i * lineH).toFixed(0)}" font-size="${size}" fill="${INK}">${esc(l)}</text>`).join('');
+  const byY = firstLine + (lines.length - 1) * lineH + 86;
+  const label = a.kind === 'music' ? 'A piece of music' : (KIND_LABEL[a.source] ?? 'a piece of writing').replace(/^./, (c) => c.toUpperCase());
+
+  // The window: the island's sky and sea at the hour it was made.
+  const bandTop = 650;
+  const seaTop = 890;
+  const lightX = W * 0.74;
+  const lightY = when === 'day' ? bandTop + 70 : when === 'dusk' ? seaTop - 6 : bandTop + 80;
+  const lightR = when === 'night' ? 26 : 46;
+  const halo = when === 'night' ? 0.18 : 0.5;
+  const stars =
+    when === 'night'
+      ? Array.from({ length: square ? 40 : 60 }, () => `<circle cx="${(r() * W).toFixed(0)}" cy="${(bandTop + 8 + r() * (seaTop - bandTop - 30)).toFixed(0)}" r="${(0.8 + r() * 1.5).toFixed(1)}" fill="#e2e8e5" opacity="${(0.25 + r() * 0.55).toFixed(2)}"/>`).join('')
+      : '';
+  const glints = Array.from({ length: square ? 18 : 26 }, () => `<rect x="${(r() * W).toFixed(0)}" y="${(seaTop + 12 + r() * (H - seaTop - 24)).toFixed(0)}" width="${(14 + r() * 50).toFixed(0)}" height="3" rx="1.5" fill="${sky.glint}" opacity="${(0.15 + r() * 0.4).toFixed(2)}"/>`).join('');
+  const motif = a.kind === 'music' ? scoreMotif(a, W * 0.1, bandTop + 40, W * 0.56, seaTop - bandTop - 90, sky.light) : '';
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${FONT_FAMILY}">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="0.6" stop-color="${mid}"/><stop offset="1" stop-color="${low}"/></linearGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d4560"/><stop offset="1" stop-color="#1d2440"/></linearGradient>
-    <radialGradient id="halo"><stop offset="0" stop-color="#ffe7a8" stop-opacity="0.5"/><stop offset="1" stop-color="#ff9a4a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky.top}"/><stop offset="1" stop-color="${sky.horizon}"/></linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky.seaTop}"/><stop offset="1" stop-color="${sky.seaLow}"/></linearGradient>
+    <radialGradient id="halo"><stop offset="0" stop-color="${sky.light}" stop-opacity="${halo}"/><stop offset="1" stop-color="${sky.light}" stop-opacity="0"/></radialGradient>
+    <clipPath id="window"><rect y="${bandTop}" width="${W}" height="${H - bandTop}"/></clipPath>
   </defs>
-  <rect width="${W}" height="${H}" fill="url(#sky)"/>
-  ${stars}
-  <circle cx="${W / 2}" cy="400" r="${square ? 430 : 520}" fill="url(#halo)"/>
-  <rect y="810" width="${W}" height="190" fill="url(#sea)"/>
-  ${glints}
-  ${motif}
-  <text x="${W / 2}" y="190" font-size="40" font-style="italic" text-anchor="middle" fill="#ffe2b8" opacity="0.9">${esc(label)}</text>
+  <rect width="${W}" height="${H}" fill="${PAPER}"/>
+  <text x="${left}" y="160" font-size="40" font-style="italic" fill="${STONE}">${esc(label)}</text>
+  <text x="${W - left}" y="160" font-size="28" font-style="italic" text-anchor="end" fill="${STONE}">made by an AI</text>
   ${title}
-  <text x="${W / 2}" y="${a.kind === 'music' ? 900 : 700}" font-size="44" text-anchor="middle" fill="#ffe9cc">by ${esc(beingName)}</text>
-  <text x="${W / 2}" y="960" font-size="26" text-anchor="middle" fill="#ffe9cc" opacity="0.75">made by an AI</text>
+  <text x="${left}" y="${byY.toFixed(0)}" font-size="46" font-style="italic" fill="${INK}">by ${esc(beingName)}</text>
+  <g clip-path="url(#window)">
+    <rect y="${bandTop}" width="${W}" height="${seaTop - bandTop}" fill="url(#sky)"/>
+    ${stars}
+    <circle cx="${lightX.toFixed(0)}" cy="${lightY}" r="${lightR * 5}" fill="url(#halo)"/>
+    <circle cx="${lightX.toFixed(0)}" cy="${lightY}" r="${lightR}" fill="${sky.light}"/>
+    <rect y="${seaTop}" width="${W}" height="${H - seaTop}" fill="url(#sea)"/>
+    ${glints}
+    ${motif}
+  </g>
 </svg>`;
 }
 
