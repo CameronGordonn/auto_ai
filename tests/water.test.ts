@@ -1,0 +1,45 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { Ground, seaGeometry } from '../client/src/gfx/terrain';
+
+describe("the island's sea", () => {
+  const ground = new Ground();
+  ground.setLocations([]);
+  const sea = seaGeometry(ground);
+  const pos = sea.attributes.position;
+  const col = sea.attributes.color;
+  /** The colour of the sea vertex nearest a point. */
+  const colourAt = (x: number, z: number) => {
+    let best = Infinity;
+    let k = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const d = Math.hypot(pos.getX(i) - x, pos.getZ(i) - z);
+      if (d < best) [best, k] = [d, i];
+    }
+    return new THREE.Color(col.getX(k), col.getY(k), col.getZ(k));
+  };
+
+  it('lies flat at the sea level and reaches the horizon', () => {
+    let far = 0;
+    for (let i = 0; i < pos.count; i++) {
+      expect(pos.getY(i)).toBeCloseTo(0);
+      far = Math.max(far, Math.hypot(pos.getX(i), pos.getZ(i)));
+    }
+    expect(far).toBeCloseTo(600, 0);
+  });
+
+  it('is turquoise over the shallows and deepens to blue out to sea', () => {
+    // Just off the old round shore, where the water is shallow over sand, then open water far out.
+    const shallow = colourAt(52, 0).getHSL({ h: 0, s: 0, l: 0 });
+    const open = colourAt(400, 0).getHSL({ h: 0, s: 0, l: 0 });
+    expect(shallow.l).toBeGreaterThan(open.l);
+    expect(shallow.h).toBeLessThan(open.h); // greener near the shore, bluer out at sea
+  });
+
+  it('packs its detail close to the island, where the colour changes', () => {
+    let near = 0;
+    for (let i = 0; i < pos.count; i++) if (Math.hypot(pos.getX(i), pos.getZ(i)) < 80) near++;
+    expect(near / pos.count).toBeGreaterThan(0.35);
+    expect(pos.count).toBeLessThan(10_000); // still cheap to draw
+  });
+});
