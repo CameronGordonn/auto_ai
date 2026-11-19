@@ -8,6 +8,21 @@ export const ISLAND_R = 52;
 const SIZE = 150;
 const SEG = 300;
 export const SEA_LEVEL = -0.28;
+/** How far the coast reaches past the old round shore, at most. */
+export const COAST_REACH = 7;
+
+/**
+ * How far the coast reaches out past the island's old round shore in this direction: 0 in the coves, up to
+ * COAST_REACH on the headlands. It only ever adds land, so every place and path stays where it was.
+ * Noise sampled around a circle, so it joins up all the way round.
+ */
+export function coastOffset(x: number, z: number): number {
+  const r = Math.hypot(x, z) || 1;
+  const nx = x / r;
+  const nz = z / r;
+  const n = fbm(nx * 1.4 + 5.3, nz * 1.4 - 2.9, 3);
+  return COAST_REACH * smoothstep(0.32, 0.68, n);
+}
 
 interface Seg {
   ax: number;
@@ -66,7 +81,7 @@ export class Ground {
 
   /** Ground height at a point. Places and paths sit on flat ground at y≈0. */
   heightAt(x: number, z: number): number {
-    const r = Math.hypot(x, z);
+    const r = Math.hypot(x, z) - coastOffset(x, z);
     let h = (fbm(x * 0.03 + 3, z * 0.03 - 7, 4) - 0.42) * 4.2;
     h = Math.max(h, 0.02); // inland ground stays above the sea
     const flatPlace = smoothstep(7, 15, this.nearestPlace(x, z).d);
@@ -81,13 +96,13 @@ export class Ground {
 
   /** Is this spot clear for a tree, rock or tuft of grass? */
   clearAt(x: number, z: number, pathMargin = 1.4, placeMargin = 6): boolean {
-    if (Math.hypot(x, z) > ISLAND_R - 6) return false;
+    if (Math.hypot(x, z) - coastOffset(x, z) > ISLAND_R - 6) return false;
     if (this.pathDist(x, z) < pathMargin) return false;
     return this.nearestPlace(x, z).d > placeMargin;
   }
 
   colorAt(x: number, z: number, h: number, out: THREE.Color): THREE.Color {
-    const r = Math.hypot(x, z);
+    const r = Math.hypot(x, z) - coastOffset(x, z);
     const n = fbm(x * 0.08, z * 0.08, 3);
     const n2 = noise2(x * 0.5, z * 0.5);
     // Grass, with drier patches and darker hollows.
@@ -144,6 +159,27 @@ export interface Terrain {
   update(t: number): void;
 }
 
+/** A thin band around the coast, inner edge at the waterline, outer edge a little out to sea. */
+export function foamBand(segments = 360, inner = 50.2, outer = 51.6): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    const x = Math.cos(a);
+    const z = Math.sin(a);
+    const o = coastOffset(x, z);
+    pos.push(x * (inner + o), 0, z * (inner + o), x * (outer + o), 0, z * (outer + o));
+    if (i < segments) {
+      const k = i * 2;
+      index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); // facing up
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return g;
+}
+
 export function buildTerrain(ground: Ground): Terrain {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
   geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
@@ -191,9 +227,9 @@ export function buildTerrain(ground: Ground): Terrain {
   sea.position.y = SEA_LEVEL;
   sea.receiveShadow = true;
 
-  // A soft band of foam along the shore.
+  // A soft band of foam where the water meets the shore, following the coast round its headlands and coves.
   const foamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false });
-  const foam = new THREE.Mesh(new THREE.RingGeometry(50.2, 51.6, 128).rotateX(-Math.PI / 2), foamMat);
+  const foam = new THREE.Mesh(foamBand(), foamMat);
   foam.position.y = SEA_LEVEL + 0.03;
 
   const update = (t: number) => {

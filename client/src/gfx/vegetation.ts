@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
 import { glowDot, noiseNormal } from './textures';
-import type { Ground } from './terrain';
+import { coastOffset, type Ground } from './terrain';
 
 export interface Vegetation {
   group: THREE.Group;
@@ -176,9 +176,9 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     r = rng(13);
     let k = 0;
     for (let tries = 0; tries < 800 && k < 70; tries++) {
-      const x = (r() * 2 - 1) * 50;
-      const z = (r() * 2 - 1) * 50;
-      const shore = Math.hypot(x, z);
+      const x = (r() * 2 - 1) * 57; // as far as the furthest headland
+      const z = (r() * 2 - 1) * 57;
+      const shore = Math.hypot(x, z) - coastOffset(x, z);
       if (!(shore > 44 && shore < 51) && !ground.clearAt(x, z, 1.8, 6.5)) continue;
       if (r() < 0.5 && shore < 44) continue;
       const sc = 0.3 + r() * 0.9;
