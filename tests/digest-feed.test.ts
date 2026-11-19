@@ -140,4 +140,36 @@ describe('journal page', () => {
   it('points to the island when there is nothing yet', () => {
     expect(buildFeedPage(info, [])).toContain("Murmel hasn't written anything yet. <a href=\"/\">Visit the island</a>");
   });
+
+  it("opens on the island's sky and sea as they are now, and follows the island's day and night", () => {
+    const noon = buildFeedPage(info, items, 50, 'UTC', at('2027-02-03', 12));
+    const dusk = buildFeedPage(info, items, 50, 'UTC', at('2027-02-03', 18));
+    const night = buildFeedPage(info, items, 50, 'UTC', at('2027-02-03', 23));
+    // The view comes first, before the title.
+    expect(noon.indexOf('<svg class="horizon"')).toBeLessThan(noon.indexOf('<h1>'));
+    expect(noon).toContain('<html lang="en" data-island="day">');
+    expect(noon).toContain('stop-color="#3f7fc4"'); // the island's day sky
+    expect(noon).toContain('aria-label="The sea and sky at the island now, at midday."');
+    expect(dusk).toContain('stop-color="#f2a173"');
+    expect(dusk).toContain('data-island="day"');
+    expect(night).toContain('<html lang="en" data-island="night">');
+    expect(night).toContain('stop-color="#050913"');
+    expect(night).toContain('url(#lantern)'); // a lantern lit on the island after dark
+    expect(noon).not.toContain('url(#lantern)');
+  });
+
+  it('draws the view with plain shapes only: nothing loaded, nothing to follow', () => {
+    const page = buildFeedPage(info, items, 50, 'UTC', at('2027-02-03', 23));
+    const svg = page.slice(page.indexOf('<svg'), page.indexOf('</svg>'));
+    expect(svg).not.toMatch(/href|<image|<script|<text|<foreignObject|url\((?!#)/);
+  });
+
+  it('keeps the same view for the whole of a day, and a new one the next', () => {
+    const svgAt = (t: number) => {
+      const p = buildFeedPage(info, items, 50, 'UTC', t);
+      return p.slice(p.indexOf('<svg'), p.indexOf('</svg>'));
+    };
+    expect(svgAt(at('2027-02-03', 12))).toBe(svgAt(at('2027-02-03', 13)));
+    expect(svgAt(at('2027-02-03', 12))).not.toBe(svgAt(at('2027-02-04', 12)));
+  });
 });
