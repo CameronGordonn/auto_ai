@@ -6,6 +6,7 @@ import type { MemoryRow } from './memory.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import type { ShopLine } from '../gateway/queue.js';
+import { isPhotograph } from '../studio/photo.js';
 
 /** Rough per-moment cost of each thinking mode, shown to the being so it can budget. */
 export const MODE_COST_HINT = { quick: 0.001, normal: 0.015, deep: 0.05 };
@@ -184,7 +185,7 @@ export function perception(p: PerceptionInput): string {
     lines.push(
       'Your recent work:\n' +
         p.work
-          .map((w) => `- #${w.id} ${WORK_NOUN[w.kind] ?? w.kind}${w.kind === 'writing' ? ` (${w.source})` : ''} "${w.title}" (${w.status}${w.exhibitSlot !== null ? `, hanging in gallery slot ${w.exhibitSlot}` : ''})`)
+          .map((w) => `- #${w.id} ${isPhotograph(w) ? 'photograph' : (WORK_NOUN[w.kind] ?? w.kind)}${w.kind === 'writing' ? ` (${w.source})` : ''} "${w.title}" (${w.status}${w.exhibitSlot !== null ? `, hanging in gallery slot ${w.exhibitSlot}` : ''})`)
           .join('\n'),
     );
   }

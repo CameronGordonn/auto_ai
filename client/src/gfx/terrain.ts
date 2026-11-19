@@ -1,84 +1,17 @@
 // The island: rolling ground that flattens around places, paths worn into it, a beach, and the sea.
 import * as THREE from 'three';
-import type { GroundKind, Location } from '../../../shared/types';
 import { fbm, noise2, smoothstep } from './noise';
+import { coastOffset, PlaceLayout } from './layout';
 import { groundGrain, noiseNormal } from './textures';
 
-export const ISLAND_R = 52;
+export { COAST_REACH, coastOffset, ISLAND_R } from './layout';
+
 const SIZE = 150; // the ground (and seabed) is a square this wide
 const SEG = 300;
 export const SEA_LEVEL = -0.28;
-/** How far the coast reaches past the old round shore, at most. */
-export const COAST_REACH = 7;
-
-/**
- * How far the coast reaches out past the island's old round shore in this direction: 0 in the coves, up to
- * COAST_REACH on the headlands. It only ever adds land, so every place and path stays where it was.
- * Noise sampled around a circle, so it joins up all the way round.
- */
-export function coastOffset(x: number, z: number): number {
-  const r = Math.hypot(x, z) || 1;
-  const nx = x / r;
-  const nz = z / r;
-  const n = fbm(nx * 1.4 + 5.3, nz * 1.4 - 2.9, 3);
-  return COAST_REACH * smoothstep(0.32, 0.68, n);
-}
-
-interface Seg {
-  ax: number;
-  az: number;
-  bx: number;
-  bz: number;
-}
 
 /** Everything the ground shape depends on: where places are and where paths run. */
-export class Ground {
-  private places: Array<{ x: number; z: number; ground?: GroundKind; founded: boolean }> = [];
-  private segs: Seg[] = [];
-
-  setLocations(locations: Location[]) {
-    this.places = locations.map((l) => ({ x: l.position[0], z: l.position[2], ground: l.ground, founded: !!l.foundedAt }));
-    const byId = new Map(locations.map((l) => [l.id, l]));
-    const seen = new Set<string>();
-    this.segs = [];
-    for (const l of locations) {
-      for (const n of l.neighbors) {
-        const key = [l.id, n].sort().join('|');
-        const o = byId.get(n);
-        if (!o || seen.has(key)) continue;
-        seen.add(key);
-        this.segs.push({ ax: l.position[0], az: l.position[2], bx: o.position[0], bz: o.position[2] });
-      }
-    }
-  }
-
-  /** Distance to the nearest path's center line. */
-  pathDist(x: number, z: number): number {
-    let best = Infinity;
-    for (const s of this.segs) {
-      const dx = s.bx - s.ax;
-      const dz = s.bz - s.az;
-      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
-      best = Math.min(best, Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)));
-    }
-    // Paths wander a little, like trodden ones do.
-    return best + (noise2(x * 0.3, z * 0.3) - 0.5) * 0.5;
-  }
-
-  /** Distance to the nearest place's center, and that place. */
-  nearestPlace(x: number, z: number) {
-    let best = Infinity;
-    let place: (typeof this.places)[number] | null = null;
-    for (const p of this.places) {
-      const d = Math.hypot(x - p.x, z - p.z);
-      if (d < best) {
-        best = d;
-        place = p;
-      }
-    }
-    return { d: best, place };
-  }
-
+export class Ground extends PlaceLayout {
   /** Ground height at a point. Places and paths sit on flat ground at y≈0. */
   heightAt(x: number, z: number): number {
     const r = Math.hypot(x, z) - coastOffset(x, z);
@@ -92,13 +25,6 @@ export class Ground {
     // The shore: down to the beach, then the sea floor.
     h = h * (1 - smoothstep(42, 49, r)) - smoothstep(46, 54, r) * 0.55 - smoothstep(53, 72, r) * 4;
     return h;
-  }
-
-  /** Is this spot clear for a tree, rock or tuft of grass? */
-  clearAt(x: number, z: number, pathMargin = 1.4, placeMargin = 6): boolean {
-    if (Math.hypot(x, z) - coastOffset(x, z) > ISLAND_R - 6) return false;
-    if (this.pathDist(x, z) < pathMargin) return false;
-    return this.nearestPlace(x, z).d > placeMargin;
   }
 
   colorAt(x: number, z: number, h: number, out: THREE.Color): THREE.Color {

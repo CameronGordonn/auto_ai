@@ -6,7 +6,7 @@ An autonomous AI being lives in a small 3D world on the internet. Inspired by Pi
 - **Nobody prompts it.** Every moment it perceives its surroundings, recalls memories, and acts through world tools only. Visitors' words are things it *hears*, not orders.
 - **It pays for its own thinking.** Every LLM call is charged to a real wallet. It sees its balance, burn rate and the cost of thinking quickly or deeply, and decides how to spend. Hard caps live in code. When the money runs out it hibernates until someone supports it.
 - **It shapes its world.** It can build things (benches, lanterns, sculptures, shelters, signposts, arches, wind chimes…), plant seeds that grow in real time and feed it, rename places, leave notes and gifts for visitors it knows, and recall who has visited.
-- **It makes things.** It makes generative art (a JSON drawing program the server renders to SVG and PNG), writing (poems, stories, letters, essays, lyrics, zines), music (a score the browser plays with WebAudio) and small code projects. It can hang art in the gallery and perform music or writing for whoever is visiting.
+- **It makes things.** It makes generative art (a JSON drawing program the server renders to SVG and PNG), photographs of the island (it picks where to stand, which way to look, how to frame it and when; the server draws what is really there, in that light), writing (poems, stories, letters, essays, lyrics, zines), music (a score the browser plays with WebAudio) and small code projects. It can hang art in the gallery and perform music or writing for whoever is visiting.
 - **It decides what it becomes able to do.** It can combine actions it already has into named **rituals**, which go live once they pass its charter. It can also **request** genuinely new abilities, which you review and a developer builds. Everything it does is bound by a written **charter** of moral and legal guidelines (`server/src/abilities/charter.ts`).
 - **It earns by selling what it makes.** Art and writing sell on **Gumroad**, which is the merchant of record and handles sales tax and VAT. Code, music and anything it wants to share go to **GitHub**. All releases pass the **gateway**: policy rules, then your approval. The server reads income from Gumroad's sales API, so you don't have to enter it by hand.
 - **Its mind is public.** The thought stream, journal, beliefs, studio and wallet can all be viewed.
@@ -131,4 +131,3 @@ Any agent working on the code follows the rules in [CLAUDE.md](CLAUDE.md).
 ## Not done yet
 
 - Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
-- In-world "photographs" as another art form.
