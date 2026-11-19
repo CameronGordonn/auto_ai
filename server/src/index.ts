@@ -19,6 +19,7 @@ import { clientIp, RateLimiter } from './net/limits.js';
 import { cleanInput } from './safety/text.js';
 import { Alerts } from './notify/alerts.js';
 import { coverPng } from './studio/cover.js';
+import { fontBytes } from './studio/fonts.js';
 import { Metrics, isClickKey } from './world/metrics.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { buildFeed, buildFeedPage, FEED_PAGE_CSP, titleFrom, type FeedInfo, type FeedItem } from './net/feed.js';
@@ -254,7 +255,7 @@ function feedEntries(now: number): NonNullable<typeof feedCache> {
     const day = dayOf(now - i * 86400_000);
     const d = buildDigest(db, day, name);
     const b = dayBounds(day);
-    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '), kind: 'digest' });
+    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '), pageText: d.sentences.join(' '), kind: 'digest' });
   }
   const info: FeedInfo = { title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml`, name };
   return (feedCache = { at: now, info, items });
@@ -279,6 +280,13 @@ const server = createServer(async (req, res) => {
     // ----- public, read-only -----
     if (req.method === 'GET') {
       if (path === '/api/journal') return json(res, 200, memory.journal(50));
+      const font = path.match(/^\/fonts\/crimson-(regular|italic)\.ttf$/);
+      if (font) {
+        // Its own typeface (Crimson Text, SIL OFL), served from the island for the journal page.
+        const body = fontBytes(font[1] as 'regular' | 'italic');
+        res.writeHead(200, { 'content-type': 'font/ttf', 'content-length': body.length, 'cache-control': 'public, max-age=604800', 'x-content-type-options': 'nosniff' });
+        return res.end(body);
+      }
       if (path === '/api/review') {
         const days = Math.max(1, Math.min(31, Number(url.searchParams.get('days') ?? 7) || 7));
         const key = String(days);

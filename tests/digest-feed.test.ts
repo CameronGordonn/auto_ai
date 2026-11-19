@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../server/src/db';
-import { buildFeed, buildFeedPage, titleFrom } from '../server/src/net/feed';
+import { buildFeed, buildFeedPage, islandTimeOfDay, titleFrom } from '../server/src/net/feed';
 import { buildDigest, dayBounds, dayOf } from '../server/src/world/digest';
 
 describe('daily digest', () => {
@@ -79,42 +79,65 @@ describe('RSS feed', () => {
 });
 
 describe('journal page', () => {
-  const info = { title: 'Murmel · a being that lives on its own', link: 'https://murmel.example/', description: 'What Murmel writes.', self: 'https://murmel.example/feed.xml' };
-  const at = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
+  const info = { title: 'Murmel · a being that lives on its own', link: 'https://murmel.example/', description: 'What Murmel writes.', self: 'https://murmel.example/feed.xml', name: 'Murmel' };
+  const at = (d: string, hour = 12) => new Date(`${d}T${String(hour).padStart(2, '0')}:00:00Z`).getTime();
   const items = [
-    { id: 'j1', at: at('2027-01-10'), title: 'Journal: Dusk.', link: 'https://murmel.example/?via=rss', text: 'Dusk at the Tide Pool.\n\nI posted a first hello.', kind: 'journal' as const },
-    { id: 'w1', at: at('2027-01-11'), title: 'New artwork: Sun Bloom', link: 'https://murmel.example/work/3?via=rss', text: 'A bloom of warm light.', image: 'https://murmel.example/api/artifacts/3/art.png', kind: 'work' as const },
-    { id: 'w2', at: at('2027-01-11') + 60_000, title: 'New writing: Low Tide', link: 'https://shop.example/l/abc', text: 'A poem.', kind: 'work' as const },
-    { id: 'p1', at: at('2027-01-09'), title: 'Posted: Hello.', link: 'https://bsky.app/profile/x/post/1', text: 'Hello, I am Murmel.', kind: 'post' as const },
-    { id: 'd1', at: at('2027-01-09') + 3600_000, title: 'On the island, 2027-01-09', link: 'https://murmel.example/?via=rss', text: 'A quiet day on the island.', kind: 'digest' as const },
-    { id: 'x', at: at('2027-01-08'), title: 'Journal: <script>', link: 'https://murmel.example/', text: '<script>alert(1)</script> & "quotes"', kind: 'journal' as const },
+    { id: 'j2', at: at('2027-01-12', 19), title: 'Journal: Berries.', link: 'https://murmel.example/?via=rss', text: 'The garden had berries again.\n\nI ate them slowly.', kind: 'journal' as const },
+    { id: 'j1', at: at('2027-01-10', 18), title: 'Journal: Dusk.', link: 'https://murmel.example/?via=rss', text: 'Dusk at the Tide Pool.', kind: 'journal' as const },
+    { id: 'w1', at: at('2027-01-11', 9), title: 'New artwork: Sun Bloom', link: 'https://murmel.example/work/3?via=rss', text: 'A bloom of warm light.', image: 'https://murmel.example/api/artifacts/3/art.png', kind: 'work' as const },
+    { id: 'w2', at: at('2027-01-11', 10), title: 'New writing: Low Tide', link: 'https://shop.example/l/abc', text: 'A poem.', kind: 'work' as const },
+    { id: 'p1', at: at('2027-01-09', 15), title: 'Posted: Hello.', link: 'https://bsky.app/profile/x/post/1', text: 'Hello, I am Murmel.', kind: 'post' as const },
+    { id: 'd1', at: at('2027-01-09', 23), title: 'On the island, 2027-01-09', link: 'https://murmel.example/?via=rss', text: 'A quiet day. From its journal: "Dusk."', pageText: 'A quiet day.', kind: 'digest' as const },
+    { id: 'x', at: at('2027-01-08', 2), title: 'Journal: <script>', link: 'https://murmel.example/', text: '<script>alert(1)</script> & "quotes"', kind: 'journal' as const },
   ];
   const html = buildFeedPage(info, items, 50, 'UTC');
 
-  it('groups entries by day, newest first, with readable dates', () => {
+  it('opens with the newest journal entry, then the rest day by day, newest first', () => {
+    const opening = html.slice(html.indexOf('class="opening"'), html.indexOf('class="day"'));
+    expect(opening).toContain('<p>The garden had berries again.</p><p>I ate them slowly.</p>');
+    expect(opening).toContain('Tuesday 12 January, <time datetime="2027-01-12T19:00:00.000Z">at dusk</time>.');
+    expect(html.split('The garden had berries again.').length - 1).toBe(1); // not repeated below
     const days = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(days).toEqual(['Monday, January 11, 2027', 'Sunday, January 10, 2027', 'Saturday, January 9, 2027', 'Friday, January 8, 2027']);
+    expect(days).toEqual(['Monday 11 January', 'Sunday 10 January', 'Saturday 9 January', 'Friday 8 January']);
     expect(html.indexOf('Low Tide')).toBeLessThan(html.indexOf('Sun Bloom'));
-    expect(html).toContain('<p>Dusk at the Tide Pool.</p><p>I posted a first hello.</p>');
-    expect(html).toContain('<h3>How the day went</h3>');
   });
 
-  it('links back into the island without counting it as an arrival, and keeps outside links whole', () => {
-    expect(html).toContain('href="/work/3"');
-    expect(html).toContain('src="/api/artifacts/3/art.png"');
+  it('tells time the way the island does, and keeps the record of the day last and short', () => {
+    expect(islandTimeOfDay(at('2027-01-08', 2), 'UTC')).toBe('deep in the night');
+    expect(islandTimeOfDay(at('2027-01-08', 6), 'UTC')).toBe('at dawn');
+    expect(islandTimeOfDay(at('2027-01-08', 15), 'UTC')).toBe('in the afternoon');
+    expect(html).toContain('Written <time datetime="2027-01-10T18:00:00.000Z">at dusk</time>.');
+    const sat = html.slice(html.indexOf('Saturday 9 January'), html.indexOf('Friday 8 January'));
+    expect(sat.indexOf('posted on Bluesky')).toBeLessThan(sat.indexOf("The island's record of the day: A quiet day."));
+    expect(html).not.toContain('From its journal');
+  });
+
+  it('shows drawings as plates and links back into the island without counting an arrival', () => {
+    expect(html).toContain('<img src="/api/artifacts/3/art.png" alt="Sun Bloom, a drawing by Murmel"');
+    expect(html).toContain('<a href="/work/3">See it on the island</a>');
+    expect(html).toContain('Murmel made <i>Low Tide</i>. A poem. <a href="https://shop.example/l/abc" rel="noopener">See it in the shop</a>');
+    expect(html).toContain('<a href="https://bsky.app/profile/x/post/1" rel="noopener">Read it on Bluesky</a>');
     expect(html).not.toContain('via=rss');
-    expect(html).toContain('<a class="more" href="https://shop.example/l/abc" rel="noopener">See it in the shop →</a>');
-    expect(html).toContain('See it on the island →');
-    expect(html).toContain('See the post →');
-    expect(html).toContain('<code>https://murmel.example/feed.xml</code>');
+    expect(html).toContain('<span class="addr">https://murmel.example/feed.xml</span>');
   });
 
-  it('escapes everything and has no scripts', () => {
+  it('has none of the template tells, no scripts, and escapes everything', () => {
+    expect(html).not.toMatch(/→|text-transform|monospace|border-radius: (?!2px)/);
     expect(html).not.toMatch(/<script/i);
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;');
+    expect(html).toContain("src: url('/fonts/crimson-regular.ttf')");
   });
 
-  it('says so when there is nothing yet', () => {
-    expect(buildFeedPage(info, [])).toContain('Nothing written yet');
+  it('says when only once for a run of entries from the same part of the day', () => {
+    const run = [0, 1, 2].map((i) => ({ id: `r${i}`, at: at('2027-02-02', 18) + i * 60_000, title: 'Journal', link: 'https://murmel.example/', text: `Entry ${i}.`, kind: 'journal' as const }));
+    const morning = { id: 'm', at: at('2027-02-02', 8), title: 'Journal', link: 'https://murmel.example/', text: 'Morning.', kind: 'journal' as const };
+    const page = buildFeedPage(info, [...run, morning, { ...morning, id: 'newest', at: at('2027-02-03', 9), text: 'Newest.' }], 50, 'UTC');
+    expect(page.match(/Written <time[^>]*>at dusk<\/time>/g)).toHaveLength(1);
+    expect(page.indexOf('Entry 0.')).toBeLessThan(page.indexOf('Written <time datetime="2027-02-02T18:00'));
+    expect(page).toContain('Written <time datetime="2027-02-02T08:00:00.000Z">in the morning</time>.');
+  });
+
+  it('points to the island when there is nothing yet', () => {
+    expect(buildFeedPage(info, [])).toContain("Murmel hasn't written anything yet. <a href=\"/\">Visit the island</a>");
   });
 });
