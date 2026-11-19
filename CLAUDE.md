@@ -31,7 +31,7 @@ BRAIN_ALL=mock DB_PATH=/tmp/t.db npm run server:once
 1. **The being never holds credentials, keys or tokens.** It has no outgoing-payment tool and no tool to contact a person directly. Everything outward goes through the gateway (`server/src/gateway/`): its policy checks, then the keeper's approval or rate limits.
 2. **Never weaken** the charter, the gateway policy, the social policy (`gateway/social/policy.ts`), the input cleaning in `safety/`, rate limits, or admin authentication.
 3. **Never read, print or change secrets:** `.env`, tokens, passwords.
-4. **Never deploy** and never touch the server. The keeper merges and runs `deploy/deploy.sh`.
+4. **Deploying needs the keeper's go-ahead.** In an interactive session, ask the keeper before merging, running `deploy/deploy.sh` or touching the server, every time. An earlier approval doesn't carry over to the next deploy. The weekly builder and any other unattended routine **never** deploy, merge or touch the server.
 5. **No new external services, paid APIs or new dependencies** without the keeper agreeing in the issue. Keep running costs low: the keeper's budget is about $20–25 a month. Prefer changes that cost nothing per call.
 6. **Privacy:** never store or expose visitors' names, IPs, chat text or the text of social mentions in anything public, including `/api/review`, the digest and the RSS feed.
 7. **One issue per pull request, with small diffs.** Add or update tests for every behaviour change.
