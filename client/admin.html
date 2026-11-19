@@ -4,67 +4,104 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Keeper's Desk</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%222%22 width=%2212%22 height=%2212%22 rx=%223%22 fill=%22%23b5643c%22/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%222%22 width=%2212%22 height=%2212%22 rx=%223%22 fill=%22%2322687a%22/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
     <style>
+      /* The keeper's desk: the island's typeface and colours, following the device's light or dark. */
       html, body { overflow: auto; }
-      main { max-width: 900px; margin: 0 auto; padding: 20px 16px 60px; }
-      h1 { font-size: 1.6rem; margin: 0 0 4px; }
-      .sub { color: var(--muted); margin: 0 0 18px; }
-      .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; display: grid; grid-template-columns: 160px 1fr; gap: 14px; }
-      .card img { width: 160px; height: 160px; border-radius: 8px; background: #fff; }
-      .card pre { max-height: 160px; overflow: auto; font-size: 11px; background: rgba(0,0,0,0.05); padding: 6px; border-radius: 6px; margin: 0; }
-      .card h3 { margin: 0 0 4px; }
-      .meta { font-size: 12px; color: var(--muted); }
-      .desc { white-space: pre-wrap; font-size: 13px; margin: 8px 0; }
-      .row { display: flex; gap: 6px; flex-wrap: wrap; }
-      button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
-      button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
-      section { margin-top: 26px; }
-      #login { display: flex; gap: 6px; max-width: 420px; }
-      .warn { color: #b3261e; font-weight: 600; }
-      .post { border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 13px; display: flex; gap: 10px; align-items: flex-start; }
-      .post > div { flex: 1; white-space: pre-wrap; }
-      @media (max-width: 600px) { .card { grid-template-columns: 1fr; } }
+      body { font-size: 17px; line-height: 1.45; }
+      main { max-width: 860px; margin: 0 auto; padding: 32px 20px 72px; }
+      h1, h2, h3 { font-weight: 400; }
+      h1 { font-size: 22px; font-style: italic; color: var(--muted); margin: 0; }
+      /* What waits for the keeper: the one large line on the desk. */
+      .lede { font-size: 34px; line-height: 1.15; margin: 6px 0 12px; max-width: 24em; text-wrap: balance; }
+      .sub { color: var(--muted); font-size: 15px; margin: 0 0 8px; max-width: 40em; }
+      section { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
+      section > h2 { font-size: 22px; margin: 0 0 4px; }
+      h3 { font-size: 17px; font-style: italic; margin: 22px 0 4px; }
+      .meta { font-size: 15px; color: var(--muted); margin: 2px 0; }
+      .note-line { font-size: 15px; color: var(--muted); margin: 4px 0 8px; max-width: 40em; }
+      .item { display: grid; grid-template-columns: 128px 1fr; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+      .item.plain { grid-template-columns: 1fr; }
+      .item:last-child { border-bottom: 0; }
+      .item h3 { margin: 0 0 2px; font-style: normal; font-size: 20px; line-height: 1.2; }
+      .item img { width: 128px; height: 128px; display: block; background: var(--foam); }
+      .item pre, .files pre { max-height: 180px; overflow: auto; margin: 0; padding: 8px; background: var(--foam); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+      .files .file { font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+      .files .file:first-child { margin-top: 0; }
+      .thumbs { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
+      .thumbs img, .thumbs .text-thumb { width: 62px; height: 62px; }
+      .text-thumb { overflow: hidden; font-size: 12px; font-style: italic; line-height: 1.2; padding: 4px; background: var(--foam); }
+      .offer { font-size: 15px; padding: 8px; background: var(--foam); }
+      .desc { white-space: pre-wrap; margin: 8px 0; }
+      .why { font-style: italic; }
+      .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+      .row input:not([type='checkbox']) { min-width: 160px; }
+      button, .button {
+        font: inherit; font-size: 15px; line-height: 1.2; padding: 5px 12px; border-radius: 4px; cursor: pointer;
+        border: 1px solid var(--edge); background: transparent; color: var(--ink);
+      }
+      button:hover { border-color: var(--accent); }
+      button.go { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
+      button:disabled { opacity: 0.55; cursor: progress; }
+      a { color: var(--accent); }
+      #login { display: flex; gap: 6px; max-width: 420px; margin-top: 14px; }
+      .warn { color: var(--warn); }
+      .post { padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .post:last-child { border-bottom: 0; }
+      .post .text { white-space: pre-wrap; margin: 2px 0 0; }
+      .post .row { margin-top: 4px; }
+      #history p { margin: 0 0 6px; font-size: 15px; }
+      details > summary { cursor: pointer; color: var(--accent); font-size: 15px; margin-top: 10px; }
+      label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 15px; color: var(--muted); }
+      :root { --warn: #9c2f1f; }
+      @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --warn: #f2a08c; } }
+      :root[data-theme='dark'] { --warn: #f2a08c; }
+      @media (max-width: 600px) {
+        main { padding-top: 22px; }
+        .lede { font-size: 28px; }
+        .item { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
     <main>
       <h1>Keeper's desk</h1>
+      <p id="waiting" class="lede">Unlock the desk to see what is waiting for you.</p>
       <p class="sub">Shop releases wait here for your approval. Social posts go out on their own within fixed rules; you can pause them or take any down. The being can't move money or see any password.</p>
-      <form id="login"><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
+      <form id="login"><label class="sr-only" for="token">Admin token</label><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
         <section><h2>Waiting for review</h2><div id="pending"></div></section>
-        <section><h2>Approved for the shop: finish these listings</h2><p class="meta">Only shows works that weren't listed automatically: Gumroad isn't configured, or it saved them as drafts.</p><div id="listing"></div></section>
+        <section><h2>Approved for the shop: finish these listings</h2><p class="note-line">Only shows works that weren't listed automatically: Gumroad isn't configured, or it saved them as drafts.</p><div id="listing"></div></section>
         <section>
           <h2>Abilities it asked for</h2>
-          <p class="meta">Rituals combine actions it already has. Requests ask for something new: if you accept one, a developer builds it, then you mark it built.</p>
+          <p class="note-line">Rituals combine actions it already has. Requests ask for something new: if you accept one, a developer builds it, then you mark it built.</p>
           <div id="abilities"></div>
         </section>
         <section>
           <h2>Talk to it</h2>
           <form id="tell" class="row">
             <input id="tell-text" maxlength="600" style="flex:1;min-width:260px" placeholder="A message from you, its keeper. It hears it like anything else, and decides what to do." />
-            <label class="meta"><input id="tell-wake" type="checkbox" /> wake it if asleep</label>
+            <label class="check"><input id="tell-wake" type="checkbox" /> Wake it if it's asleep</label>
             <button class="go">Send</button>
           </form>
         </section>
         <section>
           <h2>Wallet</h2>
-          <p id="wallet-line" class="meta"></p>
-          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send test alert</button></p>
+          <p id="wallet-line"></p>
+          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send a test alert</button></p>
           <form id="credit" class="row">
             <select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select>
             <input id="amount" type="number" min="0.01" max="500" step="0.01" placeholder="Amount (USD)" />
             <input id="note" placeholder="Note (optional)" />
             <button class="go">Add to wallet</button>
           </form>
-          <p class="meta">Top-ups count toward its balance but not toward what it has earned. Tip: match the remaining credit in the Anthropic console.</p>
+          <p class="note-line">Top-ups count toward its balance but not toward what it has earned. Match them with the remaining credit in the Anthropic console.</p>
           <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button><span id="poll-result" class="meta"></span></div>
         </section>
         <section>
           <h2>Tip jar</h2>
-          <p id="tipjar-state" class="meta"></p>
+          <p id="tipjar-state"></p>
           <form id="tipjar" class="row" hidden>
             <input id="tj-title" maxlength="80" value="Keep Murmel thinking" placeholder="Title" />
             <input id="tj-desc" maxlength="1000" style="flex:1;min-width:260px" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." placeholder="Description" />
@@ -74,15 +111,15 @@
         </section>
         <section>
           <h2>Social</h2>
-          <div id="social-accounts" class="meta"></div>
+          <p id="social-accounts"></p>
           <div class="row" style="margin:8px 0"><button id="social-pause" type="button"></button></div>
           <div id="social-posts"></div>
-          <h3 style="margin-top:18px">Mentions</h3>
-          <p class="meta">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
+          <h3>Mentions</h3>
+          <p class="note-line">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
           <div id="social-muted" class="meta"></div>
           <div id="social-mentions"></div>
         </section>
-        <section><h2>History</h2><div id="history" class="meta"></div></section>
+        <section><h2>History</h2><div id="history"></div></section>
       </div>
     </main>
     <script type="module" src="/src/admin.ts"></script>

@@ -1,4 +1,5 @@
 // The keeper's desk: review the being's release proposals and record income.
+import { asSentence, count, listing, offerLine, platformName, usd, waitingLine } from './desk-words';
 interface Proposal {
   id: number;
   at: number;
@@ -15,10 +16,20 @@ interface Proposal {
   payWhatYouWant: boolean;
 }
 
-const KIND_LABEL: Record<Proposal['kind'], string> = { work: 'work', bundle: 'collection', membership: 'membership (monthly)', tip_jar: 'tip jar' };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** A date the way a person writes it: 18 Nov, 6:51 pm. */
+const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+const STATUS_WORDS: Record<string, string> = {
+  pending: 'waiting for you',
+  accepted: 'accepted, to be built',
+  awaiting_listing: 'approved, to be listed',
+  rejected: 'declined',
+  declined: 'declined',
+};
+const status = (s: string) => STATUS_WORDS[s] ?? s.replace(/_/g, ' ');
 
 let token = '';
 try {
@@ -40,17 +51,17 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 
 async function preview(p: Proposal): Promise<string> {
   if (p.kind === 'membership' || p.kind === 'tip_jar') {
-    return `<pre>${p.kind === 'membership' ? 'Monthly gift' : 'One-off gift'}\n$${p.priceUsd.toFixed(2)}${p.kind === 'membership' ? ' / month' : ' minimum'}\n\nNo files. Supporters get nothing\nbut thanks; the gateway adds\na "not an investment" note.</pre>`;
+    return `<p class="offer">${p.kind === 'membership' ? `A monthly gift of ${usd(p.priceUsd)}` : `A one-off gift, from ${usd(p.priceUsd)}`}. No files: supporters get only thanks, and the gateway adds a note that it is not an investment.</p>`;
   }
   if (p.kind === 'bundle') {
     const thumbs = await Promise.all(
       p.artifactIds.map(async (id) => {
         const t = await fetch(`/api/artifacts/${id}/text`);
-        if (t.ok) return `<div class="meta" style="width:76px;height:76px;overflow:hidden;font-size:9px;border:1px solid var(--line);border-radius:6px;padding:3px">✎ ${esc((await t.json()).title)}</div>`;
-        return `<img src="/api/artifacts/${id}/art.svg" alt="" style="width:76px;height:76px" />`;
+        if (t.ok) return `<div class="text-thumb">${esc((await t.json()).title)}</div>`;
+        return `<img src="/api/artifacts/${id}/art.svg" alt="" />`;
       }),
     );
-    return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start">${thumbs.join('')}</div>`;
+    return `<div class="thumbs">${thumbs.join('')}</div>`;
   }
   return workPreview(p.artifactId);
 }
@@ -61,7 +72,7 @@ async function workPreview(artifactId: number): Promise<string> {
   const files = await fetch(`/api/artifacts/${p.artifactId}/files`);
   if (files.ok) {
     const list: Array<{ path: string; content: string }> = await files.json();
-    return `<pre>${list.map((f) => `── ${esc(f.path)}\n${esc(f.content.slice(0, 2000))}`).join('\n\n')}</pre>`;
+    return `<div class="files">${list.map((f) => `<div class="file">${esc(f.path)}</div><pre>${esc(f.content.slice(0, 2000))}</pre>`).join('')}</div>`;
   }
   const text = await fetch(`/api/artifacts/${p.artifactId}/text`);
   if (text.ok) {
@@ -71,7 +82,7 @@ async function workPreview(artifactId: number): Promise<string> {
   const score = await fetch(`/api/artifacts/${p.artifactId}/score`);
   if (score.ok) {
     const sc: { instrument: string; tempo: number; notes: unknown[] } = await score.json();
-    return `<pre>music · ${esc(sc.instrument)} · ${sc.tempo} bpm · ${sc.notes.length} notes</pre>`;
+    return `<p class="offer">Music for ${esc(sc.instrument)} at ${sc.tempo} beats a minute, ${sc.notes.length} notes.</p>`;
   }
   return `<img src="/api/artifacts/${p.artifactId}/art.svg" alt="" />`;
 }
@@ -99,23 +110,25 @@ function abilityCard(a: Ability): string {
           ? `<button data-ability="retire">Retire</button>`
           : '';
   const steps = a.kind === 'ritual' ? `<pre>${a.steps.map((s, i) => `${i + 1}. ${esc(s.tool)} ${esc(JSON.stringify(s.input))}`).join('\n')}</pre>` : '';
-  return `<div class="card" style="grid-template-columns:1fr" data-ability-id="${a.id}">
+  const uses = a.kind === 'ritual' ? `, used ${a.uses === 1 ? 'once' : `${a.uses} times`}` : '';
+  return `<div class="item plain" data-ability-id="${a.id}">
     <div>
       <h3>${esc(a.name)}</h3>
-      <div class="meta">${a.kind} · <b>${esc(a.status)}</b>${a.kind === 'ritual' ? ` · used ${a.uses}×` : ''} · ${new Date(a.at).toLocaleString()}</div>
-      <div class="desc">${esc(a.description)}\n<i>Why: ${esc(a.why)}</i>${a.note ? `\nYour note: ${esc(a.note)}` : ''}</div>
+      <p class="meta">A ${a.kind}, ${esc(status(a.status))}${uses}. Asked ${when(a.at)}.</p>
+      <div class="desc">${esc(a.description)}\n<span class="why">Why: ${esc(a.why)}</span>${a.note ? `\nYour note: ${esc(a.note)}` : ''}</div>
       ${steps}
       ${buttons ? `<div class="row"><input class="note" placeholder="Note to the being (optional)" />${buttons}</div>` : ''}
     </div>
   </div>`;
 }
 
+
 async function card(p: Proposal, actions: string): Promise<string> {
-  return `<div class="card" data-id="${p.id}">
-    ${await preview(p)}
+  return `<div class="item card" data-id="${p.id}">
+    <div>${await preview(p)}</div>
     <div>
       <h3>${esc(p.title)}</h3>
-      <div class="meta">#${p.id} · ${KIND_LABEL[p.kind] ?? p.kind}${p.kind === 'work' ? ` #${p.artifactId}` : p.kind === 'bundle' ? ` of ${p.artifactIds.length} works` : ''} · ${p.channel}${p.channel === 'shop' ? ` · $${p.priceUsd.toFixed(2)}${p.payWhatYouWant ? ' or more' : ''}${p.kind === 'membership' ? '/month' : ''}` : ''} · ${new Date(p.at).toLocaleString()}</div>
+      <p class="meta">${offerLine(p)} Proposed ${when(p.at)}, proposal ${p.id}.</p>
       <div class="desc">${esc(p.description)}</div>
       ${actions}
     </div>
@@ -130,14 +143,14 @@ async function render() {
   const listing = all.filter((p) => p.status === 'awaiting_listing');
   $('pending').innerHTML = pending.length
     ? (await Promise.all(pending.map((p) => card(p, `<div class="row"><input class="note" placeholder="Note to the being (optional)" /><button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button></div>`)))).join('')
-    : '<p class="meta">Nothing waiting.</p>';
+    : '<p class="meta">Nothing to review.</p>';
   $('listing').innerHTML = listing.length
     ? (
         await Promise.all(
           listing.map((p) =>
             card(
               p,
-              `<div class="meta">${esc(p.note)}</div><div class="row">${(p.kind === 'work' ? [p.artifactId] : p.kind === 'bundle' ? p.artifactIds : []).map((id) => `<a href="/api/artifacts/${id}/art.png" download="work-${id}.png">PNG #${id}</a><a href="/api/artifacts/${id}/text" target="_blank" rel="noopener">text #${id}</a>`).join('')}<input class="url" placeholder="https://… listing URL" /><input class="product" placeholder="Gumroad product id (to match sales)" /><button class="go" data-act="listed">Mark listed</button></div>`,
+              `<p class="meta">${esc(asSentence(p.note))}</p><div class="row">${(p.kind === 'work' ? [p.artifactId] : p.kind === 'bundle' ? p.artifactIds : []).map((id) => `<a href="/api/artifacts/${id}/art.png" download="work-${id}.png">Picture of work ${id}</a> <a href="/api/artifacts/${id}/text" target="_blank" rel="noopener">Text of work ${id}</a>`).join(' ')}<input class="url" placeholder="https://… listing URL" /><input class="product" placeholder="Gumroad product id (to match sales)" /><button class="go" data-act="listed">Mark listed</button></div>`,
             ),
           ),
         )
@@ -146,15 +159,16 @@ async function render() {
   const abilities = await api<Ability[]>('/api/admin/abilities');
   const open = abilities.filter((a) => ['pending', 'accepted'].includes(a.status));
   const rest = abilities.filter((a) => !['pending', 'accepted'].includes(a.status));
-  $('abilities').innerHTML = (open.length ? open.map(abilityCard).join('') : '<p class="meta">Nothing waiting.</p>') + (rest.length ? `<details><summary class="meta">${rest.length} decided</summary>${rest.map(abilityCard).join('')}</details>` : '');
-  await renderWallet(all);
+  $('abilities').innerHTML = (open.length ? open.map(abilityCard).join('') : '<p class="meta">No requests waiting.</p>') + (rest.length ? `<details><summary>Show ${count(rest.length, 'decided ability', 'decided abilities')}</summary>${rest.map(abilityCard).join('')}</details>` : '');
+  const topUpDue = await renderWallet(all);
+  $('waiting').textContent = waitingLine({ review: pending.length, listings: listing.length, abilities: open.filter((a) => a.status === 'pending').length, topUpDue });
   await renderSocial();
   await renderMentions();
   await renderAlerts();
   $('history').innerHTML = all
     .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
-    .map((p) => `<div>#${p.id} ${esc(p.title)}: <b>${esc(p.status)}</b>${p.url ? ` · <a href="${esc(p.url)}" rel="noopener" target="_blank">link</a>` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</div>`)
-    .join('');
+    .map((p) => `<p>${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`)
+    .join('') || '<p class="meta">Nothing decided yet.</p>';
 }
 
 document.addEventListener('click', async (e) => {
@@ -225,18 +239,20 @@ interface WalletInfo {
   status: { spentToday: number; dailyCap: number; burnPerDay: number; incomeLast7d: number };
 }
 
-async function renderWallet(all: Proposal[]) {
+async function renderWallet(all: Proposal[]): Promise<boolean> {
   const w = await api<WalletInfo>('/api/admin/wallet');
   const days = w.lastSupport ? Math.floor((Date.now() - w.lastSupport.at) / 86400_000) : null;
   const due = days === null || days >= 30;
   $('wallet-line').innerHTML =
-    `Balance <b>$${w.balance.toFixed(2)}</b> · spending about $${w.status.burnPerDay.toFixed(2)}/day (limit $${w.status.dailyCap.toFixed(2)}) · earned $${w.status.incomeLast7d.toFixed(2)} this week · ` +
-    `<span class="${due ? 'warn' : ''}">${w.lastSupport ? `last top-up $${w.lastSupport.amount.toFixed(2)}, ${days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`}` : 'no top-up recorded yet'}${due ? ' · a monthly top-up is due' : ''}</span>`;
+    `Its wallet holds ${usd(w.balance)}. It spends about ${usd(w.status.burnPerDay)} a day, with a limit of ${usd(w.status.dailyCap)}, and earned ${usd(w.status.incomeLast7d)} this week. ` +
+    `${w.lastSupport ? `Your last top-up was ${usd(w.lastSupport.amount)}, ${days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`}.` : 'No top-up is recorded yet.'}` +
+    `${due ? ' <span class="warn">A monthly top-up is due.</span>' : ''}`;
   const open = all.find((p) => p.kind === 'tip_jar' && ['pending', 'awaiting_listing', 'published', 'publishing'].includes(p.status));
   $('tipjar-state').innerHTML = open
-    ? `Its tip jar "${esc(open.title)}" is <b>${esc(open.status.replace('_', ' '))}</b>${open.url ? ` · <a href="${esc(open.url)}" target="_blank" rel="noopener">open it</a>` : ''}. Visitors see a ☕ Donate button.`
-    : 'No tip jar yet. Opening one creates a pay-what-you-want product on Gumroad (with a thank-you card from the island) and shows a ☕ Donate button to visitors.';
+    ? `Its tip jar, “${esc(open.title)}”, is ${esc(status(open.status))}.${open.url ? ` <a href="${esc(open.url)}" target="_blank" rel="noopener">Open it</a>.` : ''} Visitors see a Leave a tip button.`
+    : 'No tip jar yet. Opening one creates a pay-what-you-want product on Gumroad, with a thank-you card from the island, and shows visitors a Leave a tip button.';
   $('tipjar').hidden = !!open;
+  return due;
 }
 
 $('tell').addEventListener('submit', async (e) => {
@@ -303,18 +319,18 @@ async function renderSocial() {
   const s = await api<SocialInfo>('/api/admin/social');
   socialPaused = s.paused;
   $('social-accounts').innerHTML = s.accounts.length
-    ? s.accounts.map((a) => `${esc(a.platform)} <b>@${esc(a.handle || '…')}</b> · ${a.followers ?? '?'} followers`).join(' &nbsp;·&nbsp; ')
+    ? `Posting as ${listing(s.accounts.map((a) => `@${esc(a.handle || '…')} on ${esc(platformName(a.platform))}${a.followers === null ? '' : `, with ${a.followers} follower${a.followers === 1 ? '' : 's'}`}`))}.`
     : 'No accounts configured. Add BLUESKY_HANDLE + BLUESKY_APP_PASSWORD and/or MASTODON_URL + MASTODON_TOKEN to the server .env, then restart.';
   const pause = $<HTMLButtonElement>('social-pause');
-  pause.textContent = s.paused ? '▶ Let it post again' : '⏸ Pause all posting';
+  pause.textContent = s.paused ? 'Let it post again' : 'Pause all posting';
   pause.className = s.paused ? 'go' : '';
   pause.hidden = !s.accounts.length;
   $('social-posts').innerHTML = s.posts.length
     ? s.posts
         .map(
           (p) =>
-            `<div class="post" data-post="${p.id}"><span class="meta">${new Date(p.at).toLocaleString()}<br>${esc(p.platform)} ${p.kind}<br><b>${esc(p.status)}</b></span><div>${esc(p.text)}${p.note ? `\n<span class="meta">${esc(p.note)}</span>` : ''}</div>` +
-            `${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">view</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete</button>' : ''}</div>`,
+            `<div class="post" data-post="${p.id}"><p class="meta">A ${p.kind} on ${esc(platformName(p.platform))}, ${esc(status(p.status))}, ${when(p.at)}.</p><p class="text">${esc(p.text)}</p>${p.note ? `<p class="meta">${esc(asSentence(p.note))}</p>` : ''}` +
+            `${p.url || p.status === 'posted' ? `<div class="row">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">View it</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete</button>' : ''}</div>` : ''}</div>`,
         )
         .join('')
     : '<p class="meta">Nothing posted yet.</p>';
@@ -335,17 +351,17 @@ interface Mention {
 async function renderMentions() {
   const r = await api<{ muted: string[]; mentions: Mention[] }>('/api/admin/social/mentions');
   $('social-muted').innerHTML = r.muted.length
-    ? `Muted: ${r.muted.map((h) => `@${esc(h)} <button data-unmute="${esc(h)}">Unmute</button>`).join(' ')}`
+    ? `Muted: ${r.muted.map((h) => `@${esc(h)} <button data-unmute="${esc(h)}">Unmute</button>`).join(', ')}`
     : '';
   const safe = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
   $('social-mentions').innerHTML = r.mentions.length
     ? r.mentions
         .map(
           (m) =>
-            `<div class="post"><span class="meta">${new Date(m.at).toLocaleString()}<br>${esc(m.platform)} ${esc(m.kind)}<br><b>${m.held ? `held: ${esc(m.held)}` : m.replied ? 'it replied' : 'delivered'}</b></span>` +
-            `<div><b>@${esc(m.author)}</b>: ${esc(m.text)}</div>` +
-            `${safe(m.url) ? `<a href="${esc(safe(m.url)!)}" target="_blank" rel="noopener">view</a>` : ''}` +
-            `${r.muted.includes(m.author.toLowerCase()) ? '' : `<button data-mute="${esc(m.author)}">Mute</button>`}</div>`,
+            `<div class="post"><p class="meta">@${esc(m.author)} on ${esc(platformName(m.platform))}, a ${esc(m.kind)}, ${when(m.at)}. ${m.held ? `Held: ${esc(m.held)}.` : m.replied ? 'It replied.' : 'It has heard it.'}</p>` +
+            `<p class="text">${esc(m.text)}</p><div class="row">` +
+            `${safe(m.url) ? `<a href="${esc(safe(m.url)!)}" target="_blank" rel="noopener">View it</a>` : ''}` +
+            `${r.muted.includes(m.author.toLowerCase()) ? '' : `<button data-mute="${esc(m.author)}">Mute</button>`}</div></div>`,
         )
         .join('')
     : '<p class="meta">No mentions yet.</p>';

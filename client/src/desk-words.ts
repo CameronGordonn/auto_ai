@@ -1,0 +1,52 @@
+// The keeper's desk in words: plain sentences instead of dotted strings. Pure, so it can be tested.
+
+/** What a proposal offers, as much as a sentence about it needs. */
+export interface Offer {
+  kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
+  channel: 'github' | 'shop';
+  artifactId: number;
+  artifactIds: number[];
+  priceUsd: number;
+  payWhatYouWant: boolean;
+}
+
+export const usd = (n: number) => `$${n.toFixed(2)}`;
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+export const count = (n: number, one: string, many: string) => `${NUMBER_WORDS[n] ?? n} ${n === 1 ? one : many}`;
+/** "a, b and c" */
+export const listing = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+/** The desk's opening line: what is waiting for the keeper. */
+export function waitingLine(w: { review: number; listings: number; abilities: number; topUpDue: boolean }): string {
+  const parts = [
+    w.review ? count(w.review, 'release to review', 'releases to review') : '',
+    w.listings ? count(w.listings, 'listing to finish', 'listings to finish') : '',
+    w.abilities ? count(w.abilities, 'ability request', 'ability requests') : '',
+    w.topUpDue ? 'a monthly top-up' : '',
+  ].filter(Boolean);
+  return parts.length ? `Waiting for you: ${listing(parts)}.` : 'Nothing is waiting for you.';
+}
+
+/** What is being offered, in a sentence. */
+export function offerLine(p: Offer): string {
+  const what =
+    p.kind === 'work'
+      ? `Work ${p.artifactId}`
+      : p.kind === 'bundle'
+        ? `A collection of ${count(p.artifactIds.length, 'work', 'works')}`
+        : p.kind === 'membership'
+          ? 'A monthly membership'
+          : 'A tip jar';
+  if (p.channel !== 'shop') return `${what} for GitHub.`;
+  const price = p.kind === 'membership' ? `${usd(p.priceUsd)} a month` : p.kind === 'tip_jar' ? `from ${usd(p.priceUsd)}` : `${usd(p.priceUsd)}${p.payWhatYouWant ? ' or more' : ''}`;
+  return `${what} for the shop, ${price}.`;
+}
+
+/** A platform's proper name: bluesky → Bluesky. */
+export const platformName = (p: string) => ({ bluesky: 'Bluesky', mastodon: 'Mastodon', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ?? p.charAt(0).toUpperCase() + p.slice(1);
+
+/** A stored note as a sentence of its own: "listed on Gumroad" → "Listed on Gumroad." */
+export const asSentence = (s: string) => {
+  const t = s.trim();
+  return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '';
+};
