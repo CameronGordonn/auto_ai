@@ -97,6 +97,44 @@ describe('world rules', () => {
     expect(world.agent.needs.satiety).toBeCloseTo(0.55);
   });
 
+  it('wild food gathers again in the garden, one at a time, after it is taken', () => {
+    const { world, act, now } = setup();
+    const H = 3600_000;
+    const wild = (kind: string) => world.itemsAt('garden').filter((i) => i.kind === kind && i.origin === 'world');
+    world.agent.locationId = 'garden';
+    // While the starting berries lie there, no more appear, however long it waits.
+    world.tick(1000, now + 30 * H);
+    expect(wild('berry')).toHaveLength(1);
+    expect(act('eat', { item_id: 'i-berry-1' }, now + 30 * H).ok).toBe(true);
+    expect(act('pick_up', { item_id: 'i-seeds-1' }, now + 30 * H).ok).toBe(true);
+    // The clock starts once it's taken: nothing yet after 11h.
+    world.tick(1000, now + 41 * H);
+    expect(wild('berry')).toHaveLength(0);
+    world.tick(1000, now + 42 * H + 1);
+    expect(wild('berry')).toHaveLength(1);
+    expect(wild('seed')).toHaveLength(0); // seeds take 24h
+    world.tick(1000, now + 54 * H + 1);
+    expect(wild('seed')).toHaveLength(1);
+    expect(wild('berry')).toHaveLength(1); // never more than one lying there
+  });
+
+  it('wild food respects the item cap and its clock survives a restart', () => {
+    const { db, world, now } = setup();
+    const H = 3600_000;
+    for (const id of ['i-berry-1', 'i-seeds-1']) world.items.delete(id);
+    for (let i = 0; i < 12; i++) world.items.set(`x${i}`, { id: `x${i}`, kind: 'pebble', name: 'pebble', description: '', locationId: 'garden', heldByAgent: false, origin: 'world', createdAt: now });
+    world.tick(1000, now + 13 * H);
+    expect(world.itemsAt('garden').some((i) => i.kind === 'berry')).toBe(false);
+    for (let i = 0; i < 12; i++) world.items.delete(`x${i}`);
+    world.tick(1000, now + 14 * H);
+    expect(world.itemsAt('garden').filter((i) => i.kind === 'berry')).toHaveLength(1);
+    world.save();
+    // After a restart the seed clock carries on from where it was, not from the restart.
+    const again = new World(db, now + 20 * H);
+    again.tick(1000, now + 24 * H + 1);
+    expect(again.itemsAt('garden').filter((i) => i.kind === 'seed')).toHaveLength(1);
+  });
+
   it('sleeps and wakes on schedule, restoring energy', () => {
     const { world, act, now } = setup();
     world.agent.needs.energy = 0.2;

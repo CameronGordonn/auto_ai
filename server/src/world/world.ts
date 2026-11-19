@@ -60,6 +60,12 @@ export const PLANT_GROWTH: Record<PlantKind, { matureHours: number; yieldEveryHo
   seed_grass: { matureHours: 6, yieldEveryHours: 12, yields: { kind: 'seed', name: 'grass seeds', description: 'Seeds from grass you planted. Edible, or plant them.' } },
 };
 
+/** Wild food that gathers again in the garden, one at a time: a sparse safety net, not a feast. */
+export const WILD_FOOD: Array<{ kind: string; name: string; description: string; locationId: string; everyHours: number }> = [
+  { kind: 'berry', name: 'blue berries', description: 'A cluster of sour blue berries. Edible.', locationId: 'garden', everyHours: 12 },
+  { kind: 'seed', name: 'handful of seeds', description: 'Small speckled seeds. Edible, or plant them.', locationId: 'garden', everyHours: 24 },
+];
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export class World {
@@ -73,6 +79,8 @@ export class World {
   agent: AgentState;
   private listeners = new Set<Listener>();
   private dirty = false;
+  /** When each kind of wild food last gathered again (kind → ms). */
+  private lastWildAt: Record<string, number>;
 
   constructor(
     private db: DB,
@@ -97,6 +105,9 @@ export class World {
       if (l) this.locations.set(id, { ...l, name });
     }
     this.agent = kvGet<AgentState>(db, 'agent') ?? World.newAgent(this.loc('burrow').position);
+    // A fresh clock starts now, so a restart never makes food appear at once.
+    const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
+    this.lastWildAt = Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now]));
     this.save();
   }
 
@@ -357,6 +368,7 @@ export class World {
 
     if (a.travel && a.mode === 'awake') this.advanceTravel(dt);
     this.growPlants(now);
+    this.regrowWild(now);
     this.agentChanged();
   }
 
@@ -383,6 +395,24 @@ export class World {
     }
     if (changed) this.worldChanged();
     if (itemsChanged) this.itemsChanged();
+  }
+
+  private regrowWild(now: number): void {
+    for (const w of WILD_FOOD) {
+      const here = this.itemsAt(w.locationId);
+      if (here.some((i) => i.kind === w.kind && i.origin === 'world')) {
+        this.lastWildAt[w.kind] = now; // one at a time: the next starts growing once this one is taken
+        continue;
+      }
+      if (now - this.lastWildAt[w.kind] < w.everyHours * 3600_000) continue;
+      if (here.length >= MAX_ITEMS_PER_LOCATION) continue;
+      this.lastWildAt[w.kind] = now;
+      const id = `w-${now.toString(36)}-${w.kind}`;
+      this.items.set(id, { id, kind: w.kind, name: w.name, description: w.description, locationId: w.locationId, heldByAgent: false, origin: 'world', createdAt: now });
+      const what = w.kind === 'berry' ? 'Wild berries have ripened' : 'Wild seeds have gathered';
+      this.emit({ type: 'grew', actor: 'world', text: `${what} in ${this.loc(w.locationId).name}.`, data: { itemId: id } });
+      this.itemsChanged();
+    }
   }
 
   private advanceTravel(dt: number): void {
@@ -423,6 +453,7 @@ export class World {
     kvSet(this.db, 'items', [...this.items.values()]);
     kvSet(this.db, 'structures', [...this.structures.values()]);
     kvSet(this.db, 'plants', [...this.plants.values()]);
+    kvSet(this.db, 'wild', this.lastWildAt);
     kvSet(this.db, 'visitors', [...this.visitors.values()]);
     this.dirty = false;
   }
