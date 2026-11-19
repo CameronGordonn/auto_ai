@@ -452,9 +452,9 @@ describe('work share pages', async () => {
   const env = { PUBLIC_BASE_URL: 'https://murmel.example.com' };
 
   it("puts the work's own title, description, address and image into the link preview", () => {
-    const html = withWorkMeta(page, { title: 'Low Tide · by Murmel', description: 'A poem about waiting.', path: '/work/7', image: '/api/artifacts/7/cover.png' }, env);
-    expect(html).toContain('<title>Low Tide · by Murmel</title>');
-    expect(html).toContain('<meta property="og:title" content="Low Tide · by Murmel" />');
+    const html = withWorkMeta(page, { title: 'Low Tide, by Murmel', description: 'A poem about waiting.', path: '/work/7', image: '/api/artifacts/7/cover.png' }, env);
+    expect(html).toContain('<title>Low Tide, by Murmel</title>');
+    expect(html).toContain('<meta property="og:title" content="Low Tide, by Murmel" />');
     expect(html).toContain('<meta property="og:description" content="A poem about waiting." />');
     expect(html).toContain('<meta name="description" content="A poem about waiting." />');
     expect(html).toContain('<meta property="og:url" content="https://murmel.example.com/work/7" />');
@@ -474,7 +474,7 @@ describe('work share pages', async () => {
   it('serves /work/<id> as the island page, 404 (still the page) for an unknown work', () => {
     const dir = mkdtempSync(join(tmpdir(), 'share-'));
     writeFileSync(join(dir, 'index.html'), page);
-    const statics = staticFiles(dir, undefined, (id) => (id === 3 ? { title: 'Sun Bloom · by Murmel', description: 'Warm.', path: '/work/3', image: '/api/artifacts/3/art.png' } : null));
+    const statics = staticFiles(dir, undefined, (id) => (id === 3 ? { title: 'Sun Bloom, by Murmel', description: 'Warm.', path: '/work/3', image: '/api/artifacts/3/art.png' } : null));
     const get = (path: string) => {
       let status = 0;
       let body = '';
@@ -484,7 +484,7 @@ describe('work share pages', async () => {
     };
     const ok = get('/work/3');
     expect(ok).toMatchObject({ handled: true, status: 200 });
-    expect(ok.body).toContain('Sun Bloom · by Murmel');
+    expect(ok.body).toContain('Sun Bloom, by Murmel');
     const missing = get('/work/99');
     expect(missing).toMatchObject({ handled: true, status: 404 });
     expect(missing.body).toContain('id="studio"');

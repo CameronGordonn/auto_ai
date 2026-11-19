@@ -48,7 +48,7 @@ const statics = staticFiles(
     const name = world.agent.identity.name || 'an AI';
     const what = a.kind === 'art' ? 'artwork' : a.kind === 'code' ? 'code project' : a.kind === 'music' ? 'piece of music' : (a.source ?? 'writing').replace('_', ' ');
     return {
-      title: `${a.title} · by ${name}`,
+      title: `${a.title}, by ${name}`,
       description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${name}'s own small island. Come visit.`,
       path: `/work/${a.id}`,
       // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
@@ -257,7 +257,7 @@ function feedEntries(now: number): NonNullable<typeof feedCache> {
     const b = dayBounds(day);
     if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '), pageText: d.sentences.join(' '), kind: 'digest' });
   }
-  const info: FeedInfo = { title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml`, name };
+  const info: FeedInfo = { title: `${name}, a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml`, name };
   return (feedCache = { at: now, info, items });
 }
 const thankYouPngs: Array<Buffer | undefined> = [];

@@ -87,7 +87,7 @@ let shownHeading = 0;
 
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
-// ◎ finds it and follows it; it lights up while the camera is following.
+// Find finds it and follows it; it shows as pressed while the camera is following.
 nav.onFollowChange((on) => $('find').setAttribute('aria-pressed', String(on)));
 $('find').addEventListener('click', () => nav.findBeing());
 $('overview').addEventListener('click', () => nav.overview());
@@ -496,7 +496,7 @@ async function loadListings() {
   donate.hidden = !tip;
   if (tip) {
     donate.href = safeUrl(tip.url)!;
-    donate.textContent = `☕ Donate${(tip.priceUsd ?? 0) > 1 ? ` · from $${tip.priceUsd}` : ''}`;
+    donate.textContent = `Leave a tip${(tip.priceUsd ?? 0) > 1 ? ` of $${tip.priceUsd} or more` : ''}`;
   }
   $('support-list').innerHTML = [...support, ...things.slice(-8).reverse()].map(row).join('');
   const first = safeUrl(listings[0]?.url ?? null);
@@ -638,7 +638,7 @@ async function loadAbilities() {
 
 const soundBtn = $<HTMLButtonElement>('sound');
 function syncSoundButton() {
-  soundBtn.textContent = audioReady() ? 'Sound: on' : 'Sound: off · tap to hear its music';
+  soundBtn.textContent = audioReady() ? 'Sound: on' : 'Sound: off. Turn it on to hear its music';
 }
 syncSoundButton();
 soundBtn.addEventListener('click', async () => {
