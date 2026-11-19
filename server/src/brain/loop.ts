@@ -67,6 +67,7 @@ export const REFLECT_TOOL: ToolDef = {
       insights: { type: 'array', items: { type: 'string' }, description: '1 to 5 insights about yourself, others or your world' },
       likes: { type: 'array', items: { type: 'string' }, description: 'things you have found you like (may be empty)' },
       dislikes: { type: 'array', items: { type: 'string' }, description: 'things you have found you dislike (may be empty)' },
+      retire: { type: 'array', items: { type: 'integer' }, description: 'numbers of your current beliefs that are no longer true or no longer useful to you (may be empty)' },
     },
   },
 };
@@ -329,9 +330,9 @@ export class Brain {
         perception:
           'You pause to reflect. These are your experiences since you last reflected:\n' +
           recent.map((m) => `- ${m.text}`).join('\n') +
-          (this.state.beliefs.length ? `\n\nWhat you believed until now:\n${this.state.beliefs.map((b) => `- ${b}`).join('\n')}` : '') +
+          (this.state.beliefs.length ? `\n\nWhat you believed until now, by number:\n${this.state.beliefs.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : '') +
           (focus ? `\n\n${focus}` : '') +
-          '\n\nWhat have you learned? Call reflect.',
+          '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
         tools: [REFLECT_TOOL],
         mode: this.opts.reflectMode,
       },
@@ -344,9 +345,15 @@ export class Brain {
       const insights = arr('insights').slice(0, 5);
       const likes = arr('likes').map((x) => `I like ${x}`);
       const dislikes = arr('dislikes').map((x) => `I dislike ${x}`);
+      // Beliefs it lets go of leave the list, and their reflection memories step back from recall.
+      const retire = new Set((Array.isArray(call.input.retire) ? call.input.retire : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= this.state.beliefs.length));
+      const retired = this.state.beliefs.filter((_, i) => retire.has(i + 1));
+      for (const b of retired) this.memory.fade(b);
+      const kept = this.state.beliefs.filter((_, i) => !retire.has(i + 1));
       for (const i of insights) this.memory.add('reflection', i, 7, now);
-      this.state.beliefs = dedupe([...this.state.beliefs, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
-      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}`, data: { reflection: true } });
+      this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
+      const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
+      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true } });
     }
     this.saveState();
   }

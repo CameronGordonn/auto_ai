@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AbilityBook } from '../server/src/abilities/abilities';
 import { Brain, type Decider } from '../server/src/brain/loop';
 import { Memory } from '../server/src/brain/memory';
-import { openDb } from '../server/src/db';
+import { kvGet, kvSet, openDb, recentEvents } from '../server/src/db';
 import { costOf, Ledger } from '../server/src/economy/ledger';
 import { MockProvider } from '../server/src/llm/mock';
 import type { DecideRequest, Decision } from '../server/src/llm/provider';
@@ -172,5 +172,47 @@ describe('thinking less when nothing happens', () => {
     expect(d.modes[0]).toBe('deep');
     expect(d.modes.at(-1)).toBe('normal');
     expect(d.modes.length).toBe(3);
+  });
+});
+
+describe('revising beliefs', () => {
+  /** Reflects by retiring beliefs 1 and 3 (and a number that does not exist), adding one new insight. */
+  class Reviser implements Decider {
+    seen = '';
+    async decide(req: DecideRequest): Promise<Decision> {
+      const usage = { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+      if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
+      if (req.tools.some((t) => t.name === 'reflect')) {
+        this.seen = req.perception;
+        return { thought: '', calls: [{ name: 'reflect', input: { insights: ['Food comes easily now.'], likes: [], dislikes: [], retire: [1, 3, 99] } }], usage };
+      }
+      return { thought: 'hm', calls: [{ name: 'look_around', input: {} }], usage };
+    }
+  }
+
+  it('sees its beliefs by number when it reflects, and can retire the ones that no longer hold', async () => {
+    const d = new Reviser();
+    const { db, world, memory, brain, t0 } = setup(d);
+    let now = t0;
+    await brain.step(now); // birth
+    const old = ['I dislike letting satiety fall to near zero', 'I like shells', 'Hunger got desperate because I only reacted at the edge of zero.'];
+    kvSet(db, 'brain', { ...kvGet<object>(db, 'brain'), beliefs: old });
+    const fresh = new Brain(db, world, memory, new Ledger(db, cfg, now), d, new Studio(db), new Gateway(db, new Studio(db), gatewayConfigFromEnv({}), {}, () => {}, () => 'Test'), new AbilityBook(db, () => {}), {
+      thinkIntervalMs: 1000,
+      maxActionsPerMoment: 5,
+      reflectImportanceThreshold: 40,
+      recallK: 8,
+    });
+    memory.add('reflection', old[2], 7, now - 1000);
+    for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
+    now += 6000;
+    world.tick(6000, now);
+    await fresh.step(now); // a moment, then a reflection
+    expect(d.seen).toContain(`1. ${old[0]}\n2. ${old[1]}\n3. ${old[2]}`);
+    expect(fresh.beliefs).toEqual(['I like shells', 'Food comes easily now.']);
+    // The retired reflection is still remembered, but no longer kept to the fore.
+    const row = (db.prepare("SELECT importance FROM memories WHERE kind = 'reflection' AND text = ?").get(old[2]) as { importance: number }).importance;
+    expect(row).toBe(4);
+    expect(recentEvents(db, 5).map((e) => e.text).join(' ')).toContain('let go of 2 old beliefs');
   });
 });
