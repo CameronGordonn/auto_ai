@@ -424,3 +424,52 @@ describe('page placeholders', async () => {
     expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'javascript:alert(1)' })).toBe('<meta property="og:image" content="/og.png">');
   });
 });
+
+describe('work share pages', async () => {
+  const { withWorkMeta, staticFiles } = await import('../server/src/net/static');
+  const { readFileSync, mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const page = readFileSync('client/index.html', 'utf8');
+  const env = { PUBLIC_BASE_URL: 'https://murmel.example.com' };
+
+  it("puts the work's own title, description, address and image into the link preview", () => {
+    const html = withWorkMeta(page, { title: 'Low Tide · by Murmel', description: 'A poem about waiting.', path: '/work/7', image: '/api/artifacts/7/cover.png' }, env);
+    expect(html).toContain('<title>Low Tide · by Murmel</title>');
+    expect(html).toContain('<meta property="og:title" content="Low Tide · by Murmel" />');
+    expect(html).toContain('<meta property="og:description" content="A poem about waiting." />');
+    expect(html).toContain('<meta name="description" content="A poem about waiting." />');
+    expect(html).toContain('<meta property="og:url" content="https://murmel.example.com/work/7" />');
+    expect(html).toContain('<meta property="og:image" content="https://murmel.example.com/api/artifacts/7/cover.png" />');
+    expect(html).not.toContain('og:image:width');
+  });
+
+  it('keeps the site image when the work has none, and never lets a title break out of the page', () => {
+    const html = withWorkMeta(page, { title: '"><script>alert(1)</script>', description: "it's </title>", path: '/work/8', image: null }, env);
+    expect(html).not.toContain('<script>alert(1)');
+    expect(html).toContain('<title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>');
+    expect(html).toContain('content="it&#39;s &lt;/title&gt;"');
+    expect(html).toContain('/og.jpg');
+    expect(html).toContain('og:image:width');
+  });
+
+  it('serves /work/<id> as the island page, 404 (still the page) for an unknown work', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'share-'));
+    writeFileSync(join(dir, 'index.html'), page);
+    const statics = staticFiles(dir, undefined, (id) => (id === 3 ? { title: 'Sun Bloom · by Murmel', description: 'Warm.', path: '/work/3', image: '/api/artifacts/3/art.png' } : null));
+    const get = (path: string) => {
+      let status = 0;
+      let body = '';
+      const res = { writeHead: (s: number) => (status = s), end: (b?: Buffer) => (body = b ? b.toString() : '') };
+      const handled = statics.handle({ method: 'GET' } as IncomingMessage, res as never, path);
+      return { handled, status, body };
+    };
+    const ok = get('/work/3');
+    expect(ok).toMatchObject({ handled: true, status: 200 });
+    expect(ok.body).toContain('Sun Bloom · by Murmel');
+    const missing = get('/work/99');
+    expect(missing).toMatchObject({ handled: true, status: 404 });
+    expect(missing.body).toContain('id="studio"');
+    expect(get('/work/abc').handled).toBe(false);
+  });
+});

@@ -268,7 +268,7 @@ export const WORLD_TOOLS: ToolDef[] = [
         text: str('the post, in your own voice (Bluesky allows 300 characters, Mastodon 500, including any link)'),
         artifact_id: { type: 'integer', description: 'a work of yours to share with the post' },
         platforms: { type: 'array', items: { type: 'string', enum: ['bluesky', 'mastodon'] }, description: 'where to post; leave out for all of your accounts' },
-        link: { type: 'string', enum: ['none', 'world', 'shop', 'tip_jar'], description: 'a link the gateway adds: your world, your shop (or the work\'s listing), or your tip jar' },
+        link: { type: 'string', enum: ['none', 'world', 'shop', 'tip_jar'], description: 'a link the gateway adds: your world (with artifact_id, that work\'s own page there), your shop (or the work\'s listing), or your tip jar' },
       },
     },
   },

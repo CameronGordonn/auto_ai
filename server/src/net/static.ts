@@ -36,19 +36,60 @@ export function fillPlaceholders(html: string, env: Record<string, string | unde
   return html.replaceAll('%PUBLIC_BASE_URL%', safe).replaceAll('<!--REL_ME-->', me);
 }
 
+/** A work's own link preview, for its share page /work/<id>. Paths are site-relative. */
+export interface WorkMeta {
+  title: string;
+  description: string;
+  path: string;
+  image: string | null;
+}
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/** The island page with a work's title, description, address and image in its link preview. */
+export function withWorkMeta(html: string, meta: WorkMeta, env: Record<string, string | undefined> = process.env): string {
+  const base = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  const origin = /^https?:\/\/[^\s"'<>]+$/.test(base) ? base : '';
+  const set = (key: string, value: string) => {
+    html = html.replace(new RegExp(`(<meta (?:property|name)="${key}" content=")[^"]*(")`), (_m, a: string, b: string) => a + attr(value) + b);
+  };
+  html = html.replace(/<title>[^<]*<\/title>/, `<title>${attr(meta.title)}</title>`);
+  set('description', meta.description);
+  set('og:title', meta.title);
+  set('og:description', meta.description);
+  set('og:url', origin + meta.path);
+  if (meta.image) {
+    set('og:image', origin + meta.image);
+    // The site's own preview size no longer applies; crawlers read the image's real size.
+    html = html.replace(/\s*<meta property="og:image:(?:width|height)" content="[^"]*" \/>/g, '');
+  }
+  return html;
+}
+
 export interface StaticServer {
   /** Returns true if it handled the request. */
   handle(req: IncomingMessage, res: ServerResponse, pathname: string): boolean;
   enabled: boolean;
 }
 
-export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: () => string[]): StaticServer {
+export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: () => string[], workMeta?: (id: number) => WorkMeta | null): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
 
   const handle = (req: IncomingMessage, res: ServerResponse, pathname: string): boolean => {
     if (!enabled || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
     if (pathname.startsWith('/api/') || pathname === '/ws') return false;
+    const work = pathname.match(/^\/work\/(\d{1,6})$/);
+    if (work) {
+      // A work's share page: the island itself, with that work's own link preview.
+      const meta = workMeta?.(Number(work[1])) ?? null;
+      let html = fillPlaceholders(readFileSync(join(root, 'index.html'), 'utf8'), process.env, meLinks?.() ?? []);
+      if (meta) html = withWorkMeta(html, meta);
+      const body = Buffer.from(html);
+      res.writeHead(meta ? 200 : 404, { 'content-type': TYPES['.html'], 'content-length': body.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return true;
+    }
     let rel: string;
     try {
       rel = PAGES[pathname] ?? decodeURIComponent(pathname).replace(/^\/+/, '');

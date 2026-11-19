@@ -191,7 +191,7 @@ $('welcome-support').addEventListener('click', () => {
   togglePop('support-pop', true);
 });
 $('welcome').addEventListener('click', (e) => e.target === $('welcome') && showWelcome(false));
-if (!pref.get('welcomed')) showWelcome(true);
+if (!pref.get('welcomed') && !location.pathname.startsWith('/work/')) showWelcome(true);
 
 // Walking on touch screens.
 if (touchScreen) {
@@ -519,12 +519,30 @@ async function loadStudio() {
     ? `<div class="works">${works
         .map((w) =>
           w.kind === 'art'
-            ? `<figure title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}</figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ' · ' : ''}${workStatus(w)}</span>${buyLink(w.id)}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
+            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">${WORK_ICON[w.kind]} <b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ' · ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">▶ play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">read</button>') : ''}</div>`,
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
+  if (sharedWork !== null) focusWork(sharedWork);
+  else if (highlighted !== null) $('studio').querySelector(`[data-id="${highlighted}"]`)?.classList.add('shared');
 }
+
+/** Arrived through a work's share page (/work/<id>): show that work. */
+const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
+let sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
+/** The shared work stays highlighted when the studio list refreshes. */
+let highlighted: number | null = null;
+function focusWork(id: number) {
+  sharedWork = null;
+  highlighted = id;
+  const card = $('studio').querySelector<HTMLElement>(`[data-id="${id}"]`);
+  if (!card) return;
+  card.classList.add('shared');
+  card.scrollIntoView({ block: 'center' });
+  if (card.dataset.kind === 'writing' && !openWriting.has(id)) void openText(id).then(() => refreshStudio()); // writing opens straight away
+}
+const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
   const s = listingFor(w.id) ? 'for sale' : ({ draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<string, string>)[w.status] ?? w.status;
@@ -553,19 +571,37 @@ $('studio').addEventListener('click', async (ev) => {
   const card = btn?.closest<HTMLElement>('[data-id]');
   if (!btn || !card) return;
   const id = card.dataset.id;
+  if (btn.classList.contains('share')) return void shareWork(Number(id), card.dataset.title ?? '');
   if (btn.classList.contains('play') || btn.classList.contains('read')) report(`work_open:${id}`);
   if (btn.classList.contains('play')) {
     await enableAudio();
     syncSoundButton();
     playScore(await (await fetch(`/api/artifacts/${id}/score`)).json());
   } else if (btn.classList.contains('read')) {
-    const w = await (await fetch(`/api/artifacts/${id}/text`)).json();
-    openWriting.set(Number(id), w.text);
+    const text = await openText(Number(id));
     const box = document.createElement('blockquote');
-    box.textContent = w.text;
+    box.textContent = text;
     btn.replaceWith(box);
   }
 });
+
+/** Fetch a piece of writing and keep it open across studio refreshes. */
+async function openText(id: number): Promise<string> {
+  const w = await (await fetch(`/api/artifacts/${id}/text`)).json();
+  openWriting.set(id, w.text ?? '');
+  return w.text ?? '';
+}
+
+async function shareWork(id: number, title: string) {
+  const url = `${location.origin}/work/${id}`;
+  try {
+    if (navigator.share) return await navigator.share({ title, url });
+    await navigator.clipboard.writeText(url);
+    toast('Link copied. Anyone who opens it sees this work.');
+  } catch (e) {
+    if ((e as Error)?.name !== 'AbortError') toast(url); // no clipboard: show the link to copy by hand
+  }
+}
 
 async function loadAbilities() {
   try {
@@ -625,6 +661,12 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
     if (activeTab === 'posts') void loadFollowLinks();
   }),
 );
+
+// A work's share page opens the panel at the Studio, where that work is waiting.
+if (sharedWork !== null) {
+  setPanelOpen(true);
+  document.querySelector<HTMLButtonElement>('#tabs button[data-tab="studio"]')?.click();
+}
 
 function toast(text: string) {
   const t = document.createElement('div');
