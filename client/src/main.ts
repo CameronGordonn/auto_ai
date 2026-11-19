@@ -388,6 +388,7 @@ async function loadJournal() {
   const [entries, card] = await Promise.all([(await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>, digestCard()]);
   $('journal').innerHTML =
     card +
+    '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page →</a></p>' +
     (entries.length
       ? entries.reverse().map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`).join('')
       : '<p class="ev">Nothing written yet. It writes in its journal when it stops to look back on its day.</p>');
