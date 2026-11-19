@@ -21,7 +21,7 @@ import { Alerts } from './notify/alerts.js';
 import { coverPng } from './studio/cover.js';
 import { Metrics, isClickKey } from './world/metrics.js';
 import { buildReview, weekInNumbers } from './world/review.js';
-import { buildFeed, titleFrom, type FeedItem } from './net/feed.js';
+import { buildFeed, buildFeedPage, FEED_PAGE_CSP, titleFrom, type FeedInfo, type FeedItem } from './net/feed.js';
 import { buildDigest, dayBounds, dayOf } from './world/digest.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
@@ -219,13 +219,22 @@ function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
 const pngCache = new Map<number, Buffer>();
 
 // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
-let feedCache: { at: number; xml: string } | null = null;
+// The same entries make the journal page (/journal, and /feed.xml when a browser opens it).
+let feedCache: { at: number; info: FeedInfo; items: FeedItem[]; xml?: string; page?: string } | null = null;
 function feedXml(now = Date.now()): string {
-  if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache.xml;
+  const f = feedEntries(now);
+  return (f.xml ??= buildFeed(f.info, f.items));
+}
+function feedPage(now = Date.now()): string {
+  const f = feedEntries(now);
+  return (f.page ??= buildFeedPage(f.info, f.items));
+}
+function feedEntries(now: number): NonNullable<typeof feedCache> {
+  if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache;
   const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
   const name = world.agent.identity.name || 'The being';
   const items: FeedItem[] = [
-    ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/?via=rss`, text: j.text })),
+    ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/?via=rss`, text: j.text, kind: 'journal' as const })),
     ...studio
       .list(60)
       .filter((a) => a.status === 'released')
@@ -236,19 +245,19 @@ function feedXml(now = Date.now()): string {
         link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
         text: a.statement,
         ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
+        kind: 'work' as const,
       })),
-    ...social.publicPosts(20).map((p) => ({ id: `post-${p.at}`, at: p.at, title: `Posted: ${titleFrom(p.text)}`, link: p.links[0]?.url ?? `${base}/`, text: p.text })),
+    ...social.publicPosts(20).map((p) => ({ id: `post-${p.at}`, at: p.at, title: `Posted: ${titleFrom(p.text)}`, link: p.links[0]?.url ?? `${base}/`, text: p.text, kind: 'post' as const })),
   ];
   // A digest for each of the last 7 finished days, dated at the end of that day.
   for (let i = 1; i <= 7; i++) {
     const day = dayOf(now - i * 86400_000);
     const d = buildDigest(db, day, name);
     const b = dayBounds(day);
-    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' ') });
+    if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '), kind: 'digest' });
   }
-  const xml = buildFeed({ title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml` }, items);
-  feedCache = { at: now, xml };
-  return xml;
+  const info: FeedInfo = { title: `${name} · a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml`, name };
+  return (feedCache = { at: now, info, items });
 }
 const thankYouPngs: Array<Buffer | undefined> = [];
 const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
@@ -277,9 +286,17 @@ const server = createServer(async (req, res) => {
         res.setHeader('cache-control', 'public, max-age=600');
         return json(res, 200, reviewCache.body);
       }
-      if (path === '/feed.xml') {
-        res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=600' });
-        return res.end(feedXml());
+      if (path === '/feed.xml' || path === '/journal') {
+        // A browser opening it directly (feed readers don't send Sec-Fetch-Dest) gets the readable journal page.
+        const page = path === '/journal' || req.headers['sec-fetch-dest'] === 'document';
+        res.writeHead(200, {
+          'content-type': page ? 'text/html; charset=utf-8' : 'application/rss+xml; charset=utf-8',
+          'cache-control': 'public, max-age=600',
+          'x-content-type-options': 'nosniff',
+          ...(path === '/feed.xml' ? { vary: 'Sec-Fetch-Dest' } : {}),
+          ...(page ? { 'content-security-policy': FEED_PAGE_CSP } : {}),
+        });
+        return res.end(page ? feedPage() : feedXml());
       }
       if (path === '/api/digest') {
         const today = dayOf(Date.now());

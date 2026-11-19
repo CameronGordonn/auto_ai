@@ -405,6 +405,19 @@ describe('server endpoints', () => {
     for (let i = 0; i < 40; i++) codes.push((await fetch(`${base}/api/journal`)).status);
     expect(codes).toContain(429);
   }, 30_000);
+
+  it('gives feed readers RSS and people in a browser the journal page, with no scripts allowed', async () => {
+    const rss = await fetch(`${base}/feed.xml`);
+    expect(rss.headers.get('content-type')).toMatch(/^application\/rss\+xml/);
+    expect(rss.headers.get('vary')).toBe('Sec-Fetch-Dest');
+    expect(await rss.text()).toMatch(/^<\?xml/);
+    for (const [path, headers] of [['/feed.xml', { 'sec-fetch-dest': 'document' }], ['/journal', {}]] as const) {
+      const page = await fetch(`${base}${path}`, { headers });
+      expect(page.headers.get('content-type')).toMatch(/^text\/html/);
+      expect(page.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
+      expect(await page.text()).toMatch(/^<!doctype html>[\s\S]*paste this address into a feed reader/);
+    }
+  });
 });
 
 describe('page placeholders', async () => {
