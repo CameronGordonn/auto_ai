@@ -118,6 +118,27 @@ export interface PerceptionInput {
   social?: string;
 }
 
+/** "now", "within the hour", "in about 3h". */
+export function readyIn(ms: number): string {
+  if (ms <= 0) return 'now';
+  if (ms < 3600_000) return 'within the hour';
+  return `in about ${Math.round(ms / 3600_000)}h`;
+}
+
+/** Its plants and the wild food, soonest first, so it can plan meals instead of checking places. */
+function foodLines(world: World, now: number): string {
+  return world
+    .foodOutlook(now)
+    .slice(0, 8)
+    .map((f) => {
+      const where = world.loc(f.locationId).name;
+      if (f.source === 'wild') return `- wild ${f.name} at ${where}: ${f.readyInMs === 0 ? 'ripe now' : `next ${readyIn(f.readyInMs)}`}`;
+      const growing = (f.growth ?? 1) < 1 ? ` (still growing, ${pct(f.growth ?? 0)})` : '';
+      return `- your ${f.name} at ${where}${growing}: ${growing ? 'first food' : 'next food'} ${readyIn(f.readyInMs)}`;
+    })
+    .join('\n');
+}
+
 export function perception(p: PerceptionInput): string {
   const { world, now, wallet } = p;
   const a = world.agent;
@@ -138,6 +159,7 @@ export function perception(p: PerceptionInput): string {
     `Built here:\n${world.structuresAt(here.id).map((st) => `- [${st.id}] ${st.kind.replace('_', ' ')} "${st.name}": ${st.description}`).join('\n') || '- nothing'}`,
     `Growing here:\n${world.plantsAt(here.id).map((pl) => `- ${pl.kind.replace('_', ' ')} (${pl.growth >= 1 ? 'grown' : `${pct(pl.growth)} grown`})`).join('\n') || '- nothing'}`,
     `Visitors here now: ${[...world.present.keys()].length ? [...world.present.keys()].map((k) => world.visitor(k)?.name ?? k).join(', ') : 'nobody'}.`,
+    `Food on the island (when each source next gives food):\n${foodLines(world, now)}`,
     `Your body: energy ${pct(a.needs.energy)}, satiety ${pct(a.needs.satiety)}, mood ${moodWord(a.needs.mood)}.`,
     `Your goal: ${a.goal || '(none yet)'}`,
     `Wallet: $${wallet.balance.toFixed(2)}. Spent today $${wallet.spentToday.toFixed(3)} of a $${wallet.dailyCap.toFixed(2)} daily limit. Runway: ${daysLeft}. Income in the last 7 days: $${wallet.incomeLast7d.toFixed(2)}.`,

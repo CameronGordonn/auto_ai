@@ -430,6 +430,27 @@ export class World {
     return this.plantsAt(locationId).some((p) => p.growth >= 1);
   }
 
+  /**
+   * When each source of food will next give some, soonest first: its own plants (anywhere) and the wild food.
+   * readyInMs 0 means there is food there now.
+   */
+  foodOutlook(now = Date.now()): Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> {
+    const out: Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> = [];
+    for (const p of this.plants.values()) {
+      const g = PLANT_GROWTH[p.kind];
+      const yieldMs = g.yieldEveryHours * 3600_000;
+      // Still growing: its first food comes one yield after it is grown.
+      const next = p.growth < 1 ? p.plantedAt + g.matureHours * 3600_000 + yieldMs : p.lastYieldAt + yieldMs;
+      const waiting = this.itemsAt(p.locationId).some((i) => i.origin === 'plant' && i.kind === g.yields.kind); // already given, not yet eaten
+      out.push({ source: 'plant', name: p.kind.replace('_', ' '), locationId: p.locationId, readyInMs: waiting ? 0 : Math.max(0, next - now), growth: p.growth });
+    }
+    for (const w of WILD_FOOD) {
+      const ripe = this.itemsAt(w.locationId).some((i) => i.kind === w.kind && i.origin === 'world');
+      out.push({ source: 'wild', name: w.name, locationId: w.locationId, readyInMs: ripe ? 0 : Math.max(0, this.lastWildAt[w.kind] + w.everyHours * 3600_000 - now) });
+    }
+    return out.sort((x, y) => x.readyInMs - y.readyInMs);
+  }
+
   private regrowWild(now: number): void {
     for (const w of WILD_FOOD) {
       const here = this.itemsAt(w.locationId);
