@@ -38,7 +38,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// Neutral tone mapping keeps the island's greens and blues true; ACES washed them toward pastel grey.
+renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1;
 
 /** Graphics quality: remembered per browser; phones and small screens start on low. */

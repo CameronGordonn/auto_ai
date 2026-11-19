@@ -152,8 +152,8 @@ export function buildSky(): SkyRig {
       sun.color.set('#fff1d6').lerp(new THREE.Color('#ffb070'), dusk * 0.8);
       sun.castShadow = day > 0.02;
       moon.position.copy(moonDir).multiplyScalar(120);
-      moon.intensity = 0.55 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15);
-      hemi.intensity = 0.28 + 0.75 * day;
+      moon.intensity = 0.95 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15);
+      hemi.intensity = 0.42 + 0.61 * day; // enough sky light after dark for the paths and trees to read
       hemi.color.copy(pal.horizon).lerp(new THREE.Color('#ffffff'), 0.4);
       hemi.groundColor.set('#3e4a30').multiplyScalar(0.4 + day * 0.6);
 
@@ -167,7 +167,7 @@ export function buildSky(): SkyRig {
 
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(pal.horizon).lerp(pal.top, 0.15);
-      fog.density = (quality === 'high' ? 0.0032 : 0.0042) * (1 + (1 - day) * 0.5);
+      fog.density = (quality === 'high' ? 0.0022 : 0.003) * (1 + (1 - day) * 0.6);
 
       // Rebuild reflections when the light has changed noticeably (every few minutes of world time).
       if (Math.abs(dayPhase - envPhase) > 0.004 || !envTarget) {
