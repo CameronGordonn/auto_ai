@@ -153,15 +153,30 @@ describe('world rules', () => {
     expect(wild('berry')).toHaveLength(1);
     expect(act('eat', { item_id: 'i-berry-1' }, now + 30 * H).ok).toBe(true);
     expect(act('pick_up', { item_id: 'i-seeds-1' }, now + 30 * H).ok).toBe(true);
-    // The clock starts once it's taken: nothing yet after 11h.
-    world.tick(1000, now + 41 * H);
+    // The clock starts once it's taken: berries take 6h, so nothing yet after 5h.
+    world.tick(1000, now + 35 * H);
     expect(wild('berry')).toHaveLength(0);
-    world.tick(1000, now + 42 * H + 1);
+    world.tick(1000, now + 36 * H + 1);
     expect(wild('berry')).toHaveLength(1);
     expect(wild('seed')).toHaveLength(0); // seeds take 24h
     world.tick(1000, now + 54 * H + 1);
     expect(wild('seed')).toHaveLength(1);
     expect(wild('berry')).toHaveLength(1); // never more than one lying there
+  });
+
+  it('a full stomach lasts about 16 hours awake, twice that asleep', () => {
+    const { world, now } = setup();
+    const H = 3600_000;
+    world.agent.needs.satiety = 1;
+    for (let h = 1; h <= 15; h++) world.tick(H, now + h * H);
+    expect(world.agent.needs.satiety).toBeGreaterThan(0.05); // still something left after 15h awake
+    world.tick(H, now + 16 * H);
+    expect(world.agent.needs.satiety).toBeLessThan(0.01);
+    world.agent.needs.satiety = 1;
+    world.agent.mode = 'sleeping';
+    world.agent.sleepUntil = now + 100 * H;
+    for (let h = 1; h <= 16; h++) world.tick(H, now + 16 * H + h * H);
+    expect(world.agent.needs.satiety).toBeCloseTo(0.5, 2);
   });
 
   it('wild food respects the item cap and its clock survives a restart', () => {
