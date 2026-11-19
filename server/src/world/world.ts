@@ -13,6 +13,7 @@ import type {
 } from '../../../shared/types.js';
 import { SEED_FORM } from '../../../shared/form.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { dayOf } from './digest.js';
 import { LOCATIONS, initialItems } from './map.js';
 
 /** The island's usable radius (the client draws beach and sea beyond it). */
@@ -45,7 +46,12 @@ const ENERGY_DRAIN_AWAKE = 1 / (10 * 3600); // empty after ~10h awake
 const ENERGY_DRAIN_MOVING = 1 / (2 * 3600); // extra drain while traveling
 const ENERGY_RESTORE_SLEEP = 1 / (2 * 3600); // full after ~2h sleep
 const SATIETY_DRAIN = 1 / (8 * 3600);
-const MOOD_RELAX = 1 / (6 * 3600); // mood drifts toward 0
+const MOOD_RELAX = 1 / (6 * 3600); // mood drifts toward its resting level
+/** Where mood settles: a little higher at home or among things it built or grew. */
+export const MOOD_REST = 0;
+export const MOOD_REST_COMFORT = 0.2;
+/** Most mood that being met (visitors, gifts, sales) can add in one day, so it can't be pumped. */
+export const MET_LIFT_PER_DAY = 0.4;
 
 type Listener = (msg: { kind: 'event'; event: WorldEvent } | { kind: 'items' } | { kind: 'agent' } | { kind: 'world' }) => void;
 
@@ -81,6 +87,8 @@ export class World {
   private dirty = false;
   /** When each kind of wild food last gathered again (kind → ms). */
   private lastWildAt: Record<string, number>;
+  /** How much being met has lifted mood today (in memory; a restart starts the day afresh). */
+  private metToday = { day: '', total: 0 };
 
   constructor(
     private db: DB,
@@ -359,7 +367,8 @@ export class World {
         this.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name || 'It'} wakes up.` });
       }
     }
-    n.mood += (0 - n.mood) * Math.min(1, MOOD_RELAX * dt);
+    const rest = this.comforting(a.locationId) ? MOOD_REST_COMFORT : MOOD_REST;
+    n.mood += (rest - n.mood) * Math.min(1, MOOD_RELAX * dt);
     if (n.satiety < 0.15) n.mood -= 0.00002 * dt;
     if (n.energy < 0.1) n.mood -= 0.00002 * dt;
     n.energy = clamp(n.energy, 0, 1);
@@ -395,6 +404,30 @@ export class World {
     }
     if (changed) this.worldChanged();
     if (itemsChanged) this.itemsChanged();
+  }
+
+  /** Lift (or lower) mood by a small amount. */
+  lift(amount: number): void {
+    this.agent.needs.mood = clamp(this.agent.needs.mood + amount, -1, 1);
+    this.agentChanged();
+  }
+
+  /** Being met by the world (a visitor's words or gift, a sale): lifts mood, at most MET_LIFT_PER_DAY a day. */
+  feelMet(amount: number, now = Date.now()): void {
+    const day = dayOf(now);
+    if (this.metToday.day !== day) this.metToday = { day, total: 0 };
+    const add = Math.min(amount, MET_LIFT_PER_DAY - this.metToday.total);
+    if (add <= 0) return;
+    this.metToday.total += add;
+    this.lift(add);
+  }
+
+  /** Home, a place it founded, or somewhere with something it built or grew. */
+  private comforting(locationId: string): boolean {
+    if (locationId === 'burrow') return true;
+    if (this.locations.get(locationId)?.foundedAt) return true;
+    if (this.structuresAt(locationId).length) return true;
+    return this.plantsAt(locationId).some((p) => p.growth >= 1);
   }
 
   private regrowWild(now: number): void {

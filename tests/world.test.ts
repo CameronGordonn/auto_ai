@@ -97,6 +97,52 @@ describe('world rules', () => {
     expect(world.agent.needs.satiety).toBeCloseTo(0.55);
   });
 
+  it('all its making lifts mood: writing, planting, gifts and notes', () => {
+    const { world, act } = setup();
+    const lifted = (fn: () => { ok: boolean }) => {
+      world.agent.needs.mood = 0;
+      expect(fn().ok).toBe(true);
+      return world.agent.needs.mood;
+    };
+    world.agent.locationId = 'garden';
+    expect(lifted(() => act('write', { form: 'poem', title: 'Low Tide', text: 'The water keeps its own time, and so do I.', statement: 'short' }))).toBeCloseTo(0.05);
+    act('pick_up', { item_id: 'i-seeds-1' });
+    expect(lifted(() => act('plant', { item_id: 'i-seeds-1', kind: 'flower' }))).toBeCloseTo(0.04);
+    expect(lifted(() => act('leave_note', { text: 'back soon' }))).toBeCloseTo(0.02);
+    world.touchVisitor('Ada', 1_800_000_000_000, 'arrive');
+    act('pick_up', { item_id: 'i-berry-1' });
+    expect(lifted(() => act('give_gift', { item_id: 'i-berry-1', visitor_name: 'Ada', note: '' }))).toBeCloseTo(0.04);
+  });
+
+  it('being met lifts mood, at most 0.4 a day', () => {
+    const { world, now } = setup();
+    world.agent.needs.mood = 0;
+    world.feelMet(0.12, now);
+    expect(world.agent.needs.mood).toBeCloseTo(0.12);
+    for (let i = 0; i < 20; i++) world.feelMet(0.06, now + i * 60_000);
+    expect(world.agent.needs.mood).toBeCloseTo(0.4);
+    world.feelMet(0.06, now + 86400_000); // a new day
+    expect(world.agent.needs.mood).toBeCloseTo(0.46);
+  });
+
+  it('mood settles a little higher at home and among things it grew, neutral elsewhere', () => {
+    const { world, now } = setup();
+    const settle = (loc: string) => {
+      world.agent.locationId = loc;
+      world.agent.needs = { energy: 1, satiety: 1, mood: 0 };
+      for (let h = 1; h <= 48; h++) {
+        world.agent.needs.energy = 1;
+        world.agent.needs.satiety = 1;
+        world.tick(3600_000, now + h * 3600_000);
+      }
+      return world.agent.needs.mood;
+    };
+    expect(settle('burrow')).toBeCloseTo(0.2, 2);
+    expect(settle('library')).toBeCloseTo(0, 2);
+    world.plants.set('pl1', { id: 'pl1', kind: 'flower', locationId: 'library', slot: 0, plantedAt: now - 100 * 3600_000, growth: 1, lastYieldAt: now });
+    expect(settle('library')).toBeCloseTo(0.2, 2);
+  });
+
   it('wild food gathers again in the garden, one at a time, after it is taken', () => {
     const { world, act, now } = setup();
     const H = 3600_000;

@@ -534,7 +534,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (!EDIBLE_KINDS.has(it.kind)) return fail(`the ${it.name} is not edible`);
       world.items.delete(it.id);
       a.needs.satiety = Math.min(1, a.needs.satiety + 0.35);
-      a.needs.mood = Math.min(1, a.needs.mood + 0.05);
+      world.lift(0.05);
       world.itemsChanged();
       world.agentChanged();
       world.emit({ type: 'ate', actor: 'agent', text: `${name} eats the ${it.name}.`, data: { itemId: it.id } });
@@ -609,7 +609,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (!r.ok) return fail(`the drawing did not work: ${r.error}`);
       const art = ctx.studio.create({ kind: 'art', title, statement: String(input.statement ?? '').slice(0, 1000), content: r.svg, source: JSON.stringify(input.program) }, now);
       a.needs.energy -= CREATE_ENERGY_COST;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.05);
+      world.lift(0.05);
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} made an artwork: "${title}".`, data: { artifactId: art.id, kind: 'art' } });
       memory.add('event', `I made an artwork called "${title}" (#${art.id}). ${art.statement.slice(0, 200)}`, 6, now);
@@ -719,7 +719,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       const id = `s-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       world.structures.set(id, { id, kind, name: bname, description, color: color.toLowerCase(), locationId: a.locationId, slot, builtAt: now });
       a.needs.energy -= BUILD_ENERGY_COST;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.05);
+      world.lift(0.05);
       world.agentChanged();
       world.worldChanged();
       world.emit({ type: 'built', actor: 'agent', text: `${name} builds a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
@@ -743,7 +743,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       const main = d.design.parts[0].color;
       world.structures.set(id, { id, kind: 'custom', design: d.design, name: bname, description, color: main, locationId: a.locationId, slot, builtAt: now });
       a.needs.energy -= BUILD_ENERGY_COST;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.06);
+      world.lift(0.06);
       world.agentChanged();
       world.worldChanged();
       world.emit({ type: 'built', actor: 'agent', text: `${name} builds something of its own design at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
@@ -774,7 +774,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       const from = world.loc(a.locationId).name;
       world.foundPlace(a.locationId, { id, name: pname, description, position: [spot[0], 0, spot[1]], foundedAt: now, ground, landmark: d.design });
       a.needs.energy -= FOUND_ENERGY_COST;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.1);
+      world.lift(0.1);
       world.agentChanged();
       world.emit({ type: 'built', actor: 'agent', text: `${name} founds a new place to the ${direction} of ${from}: ${pname}.`, data: { locationId: id } });
       memory.add('event', `I founded ${pname} [${id}] to the ${direction} of ${from}: ${description}`, 8, now);
@@ -830,6 +830,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.worldChanged();
       world.emit({ type: 'planted', actor: 'agent', text: `${name} plants a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`, data: { plantId: id } });
       memory.add('event', `I planted a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`, 5, now);
+      world.lift(0.04);
       return okr(`planted; it will be grown in about ${PLANT_GROWTH[kind].matureHours} hours`);
     }
     case 'name_place': {
@@ -855,6 +856,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.items.set(id, { id, kind: 'note', name: to ? `note for ${to}` : 'a note', description: text, locationId: a.locationId, heldByAgent: false, origin: 'agent', ...(to ? { forVisitor: to } : {}), createdAt: now });
       world.itemsChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} leaves a note${to ? ` for ${to}` : ''}: "${text}"`, data: { itemId: id, ...(to ? { visitor: to } : {}) } });
+      world.lift(0.02);
       return okr('note left');
     }
     case 'give_gift': {
@@ -873,6 +875,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.itemsChanged();
       world.emit({ type: 'gift', actor: 'agent', text: `${name} leaves the ${it.name} as a gift for ${v.name}.${note ? ` "${note}"` : ''}`, data: { itemId: it.id, visitor: v.name } });
       memory.add('event', `I gave ${v.name} the ${it.name}.`, 6, now);
+      world.lift(0.04);
       return okr(`the ${it.name} waits here for ${v.name}`);
     }
     case 'recall_visitor': {
@@ -901,6 +904,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} wrote a ${form.replace('_', ' ')}: "${title}".`, data: { artifactId: w.id, kind: 'writing' } });
       memory.add('event', `I wrote a ${form} called "${title}" (#${w.id}).`, 5, now);
+      world.lift(0.05);
       return okr(`wrote #${w.id}`);
     }
     case 'compose_music': {
@@ -912,7 +916,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (!v.ok) return fail(`the score does not work: ${v.error}`);
       const m = ctx.studio.create({ kind: 'music', title, statement: String(input.statement ?? '').slice(0, 1000), content: JSON.stringify(v.score), source: '' }, now);
       a.needs.energy -= CREATE_ENERGY_COST;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.05);
+      world.lift(0.05);
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} composed "${title}" (${Math.round(v.seconds)}s).`, data: { artifactId: m.id, kind: 'music' } });
       memory.add('event', `I composed a piece called "${title}" (#${m.id}).`, 5, now);
@@ -923,7 +927,7 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
       if (!w || (w.kind !== 'music' && w.kind !== 'writing')) return fail('you can perform your music or writing');
       if (a.needs.energy < 0.02) return fail('you are too tired to perform');
       a.needs.energy -= 0.02;
-      a.needs.mood = Math.min(1, a.needs.mood + 0.03);
+      world.lift(0.03);
       world.agentChanged();
       const audience = world.present.size;
       world.emit({

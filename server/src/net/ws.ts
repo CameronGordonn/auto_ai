@@ -142,6 +142,7 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
         limits.chat = now;
         if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
+        world.feelMet(0.02, now);
         count?.('chat');
       } else if (msg.type === 'offering') {
         if (typeof msg.locationId !== 'string' || !world.locations.has(msg.locationId)) return;
@@ -171,6 +172,7 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
           text: `${v.name} left a ${kind} ("${name}") at ${world.loc(msg.locationId).name}.`,
           data: { itemId: id, locationId: msg.locationId, visitor: v.name },
         });
+        world.feelMet(0.06, now);
         count?.('offering');
       }
     };
