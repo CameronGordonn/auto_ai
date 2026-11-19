@@ -5,23 +5,15 @@ import { Resvg } from '@resvg/resvg-js';
 import type { Artifact } from './artifacts.js';
 import { FONT_FAMILY, allFontPaths } from './fonts.js';
 import { validateScore } from './music.js';
+import { SKIES, type Sky, skyAtHour } from './sky.js';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** The island's sky and sea, from the scene (client/src/gfx/sky.ts and terrain.ts). */
-const SKIES = {
-  day: { top: '#3f7fc4', horizon: '#bcd6e8', light: '#fff2d0', seaTop: '#2f7f95', seaLow: '#2e5e66', glint: '#e8f3f6' },
-  dusk: { top: '#33466f', horizon: '#f2a173', light: '#ffcf8a', seaTop: '#2e5e66', seaLow: '#1d3440', glint: '#ffd9a0' },
-  night: { top: '#050913', horizon: '#152038', light: '#e2e8e5', seaTop: '#0c1424', seaLow: '#070b14', glint: '#b9c7d6' },
-} as const;
-export type CoverSky = keyof typeof SKIES;
+export type CoverSky = Sky;
 
 /** The island's sky at the hour something was made (the island keeps the server's local time). */
 export function coverSky(at: number): CoverSky {
-  const h = new Date(at).getHours();
-  if (h >= 8 && h < 17) return 'day';
-  if ((h >= 17 && h < 20) || (h >= 5 && h < 8)) return 'dusk';
-  return 'night';
+  return skyAtHour(new Date(at).getHours());
 }
 
 /** The page and its ink, as on the journal. */

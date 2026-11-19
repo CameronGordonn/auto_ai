@@ -1,4 +1,5 @@
 // An RSS 2.0 feed of the being's life: journal entries, released works, posts and daily digests.
+import { horizonSvg, skyAtHour } from '../studio/sky.js';
 
 export interface FeedItem {
   id: string; // stable and unique
@@ -69,9 +70,12 @@ export function titleFrom(text: string, max = 70): string {
 /** Content-Security-Policy for the journal page: no scripts at all; pictures and its typeface from the island only. */
 export const FEED_PAGE_CSP = "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/** The hour on the island (0–23). */
+const islandHour = (at: number, timeZone?: string) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(at));
+
 /** The island's own words for the time of day (the same ones Murmel hears in its prompt). */
 export function islandTimeOfDay(at: number, timeZone?: string): string {
-  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(at));
+  const h = islandHour(at, timeZone);
   if (h < 5) return 'deep in the night';
   if (h < 7) return 'at dawn';
   if (h < 11) return 'in the morning';
@@ -94,11 +98,12 @@ function platformOf(url: string): string {
 }
 
 /**
- * The same entries as the RSS, as a page to read: Murmel's notebook. Its newest journal entry opens the page in
- * large type; the rest follow day by day, newest first, in one quiet column. Links back to the island become
- * site-relative and lose ?via=rss, since following them from here is not an arrival.
+ * The same entries as the RSS, as a page to read: Murmel's notebook. It opens on the view out to sea from the island
+ * as it is right now, and follows the island's day and night. The newest journal entry comes first in large type;
+ * the rest follow day by day, newest first, their dates in the margin like a diary's. Links back to the island
+ * become site-relative and lose ?via=rss, since following them from here is not an arrival.
  */
-export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, timeZone?: string): string {
+export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, timeZone?: string, now = Date.now()): string {
   const origin = new URL(info.link).origin;
   const local = (u: string) => {
     if (!(u === origin || u.startsWith(`${origin}/`))) return u;
@@ -170,62 +175,76 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
   const body = days
     .map((d) => {
       const list = [...d.items].sort(order);
-      return `<section class="day"><h2>${xml(d.day)}</h2>${list.map((it, i) => entry(it, said(list, i))).join('')}</section>`;
+      return `<section class="day"><h2>${xml(d.day)}</h2><div class="entries">${list.map((it, i) => entry(it, said(list, i))).join('')}</div></section>`;
     })
     .join('');
+  const sky = skyAtHour(islandHour(now, timeZone));
+  const night = sky === 'night';
+  const horizon = horizonSvg(sky, Math.floor(now / 86_400_000), xml(`The sea and sky at the island now, ${islandTimeOfDay(now, timeZone)}.`));
   const empty = !sorted.length ? `<p class="empty">${xml(name)} hasn't written anything yet. <a href="/">Visit the island</a> to see what it's doing now.</p>` : '';
 
   return `<!doctype html>
-<html lang="en">
+<html lang="en" data-island="${night ? 'night' : 'day'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${xml(info.name ? `${info.name}'s journal` : info.title)}</title>
 <meta name="description" content="${xml(info.description)}">
+<meta name="theme-color" content="${night ? '#050913' : '#3f7fc4'}">
 <link rel="alternate" type="application/rss+xml" title="${xml(info.title)}" href="${xml(info.self)}">
 <link rel="preload" href="/fonts/crimson-italic.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 @font-face { font-family: 'Crimson Text'; src: url('/fonts/crimson-regular.ttf') format('truetype'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Crimson Text'; src: url('/fonts/crimson-italic.ttf') format('truetype'); font-style: italic; font-weight: 400; font-display: swap; }
-/* The island at low tide: sea mist, deep water, the tide line, wet stone. At night, its night sky. */
-:root { --mist: #edf1ef; --deep: #17323a; --tide: #22687a; --stone: #56686b; --foam: #d7e0de; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --mist: #0f1724; --deep: #e2e8e5; --tide: #86c5d1; --stone: #93a2ac; --foam: #243042; } }
+/* The island at low tide: sea mist, deep water, the tide line, wet stone. After dark on the island, its night. */
+:root { --mist: #edf1ef; --deep: #17323a; --tide: #22687a; --stone: #56686b; --foam: #d7e0de; --line: #c5d0ce; color-scheme: light; }
+:root[data-island='night'] { --mist: #0f1724; --deep: #e2e8e5; --tide: #86c5d1; --stone: #93a2ac; --foam: #243042; --line: #26324a; color-scheme: dark; }
 * { box-sizing: border-box; }
 html { background: var(--mist); color: var(--deep); -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 400 1.1875rem/1.6 'Crimson Text', Georgia, serif; font-kerning: normal; font-variant-numeric: oldstyle-nums; }
-main { max-width: 36rem; margin: 0 auto; padding: 3.5rem 1rem 5rem; }
+.horizon { display: block; width: 100%; height: clamp(9rem, 5rem + 12vw, 15rem); }
+main { max-width: 36rem; margin: 0 auto; padding: 2.5rem 1rem 5rem; }
 a { color: var(--tide); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible { outline: 2px solid var(--tide); outline-offset: 3px; border-radius: 2px; }
 ::selection { background: var(--foam); }
 p { margin: 0 0 0.8em; }
-h1 { font-size: 1.1875rem; font-weight: 400; margin: 0; }
+h1 { font-size: clamp(2.25rem, 1.7rem + 2.2vw, 3.25rem); font-weight: 400; line-height: 1.05; letter-spacing: -0.01em; margin: 0; }
 h1 a { color: inherit; text-decoration: none; }
-.intro { color: var(--stone); margin: 0.15em 0 0; }
-.opening { margin: 3.25rem 0 0; }
-.opening p { font-style: italic; font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2rem); line-height: 1.32; margin: 0 0 0.55em; hanging-punctuation: first; }
+.intro { color: var(--stone); margin: 0.6em 0 0; max-width: 30rem; }
+.opening { margin: 3rem 0 0; }
+.opening p { font-style: italic; font-size: clamp(1.5rem, 1.1rem + 1.4vw, 1.875rem); line-height: 1.3; margin: 0 0 0.55em; hanging-punctuation: first; }
 .when { color: var(--stone); font-style: italic; font-size: 1rem; }
 .opening .when { font-size: 1.0625rem; margin-top: 0.9em; }
-.day { margin-top: 4.5rem; }
-.day::before { content: '\\2042'; display: block; text-align: center; color: var(--stone); font-size: 1.25rem; margin: 0 0 3rem; }
-h2 { font-size: 1.1875rem; font-weight: 400; font-style: italic; margin: 0 0 1.4rem; }
+.day { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+h2 { font-size: 1.1875rem; font-weight: 400; font-style: italic; margin: 0 0 1.2rem; }
 .entry, .made, .post, .plate { margin: 0 0 2.2rem; }
+.entries > :last-child { margin-bottom: 0; }
 .entry > .when, .made > .when { margin-top: -0.3em; }
 .plate { margin-left: 0; margin-right: 0; }
-.plate img { display: block; width: 100%; max-width: 26rem; height: auto; margin: 0 0 0.75rem; background: var(--foam); }
+.plate img { display: block; width: 100%; height: auto; margin: 0 0 0.75rem; background: var(--foam); }
 figcaption { font-size: 1.0625rem; line-height: 1.5; max-width: 30rem; }
 figcaption .when { display: block; margin-top: 0.3em; }
 .post .lead { color: var(--stone); font-style: italic; font-size: 1rem; margin-bottom: 0.5em; }
-blockquote { margin: 0 0 0.6em; padding-left: 1.1rem; border-left: 1px solid var(--stone); }
-.record { font-size: 1rem; line-height: 1.55; color: var(--stone); margin: 0 0 1rem; max-width: 30rem; }
+blockquote { margin: 0 0 0.6em; padding-left: 1.1rem; border-left: 2px solid var(--tide); }
+.record { font-size: 1rem; line-height: 1.55; color: var(--stone); margin: 0; max-width: 30rem; }
 .empty { margin-top: 3rem; }
-footer { margin-top: 5rem; color: var(--stone); font-size: 1rem; }
+footer { margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--stone); font-size: 1rem; }
 footer p { margin: 0 0 0.5em; }
 .addr { color: var(--deep); overflow-wrap: anywhere; }
-@media (max-width: 30rem) { main { padding-top: 2.25rem; } .day { margin-top: 3.5rem; } .day::before { margin-bottom: 2.25rem; } }
+/* Wide screens: a diary's margin, the dates in it beside each day's entries. */
+@media (min-width: 60rem) {
+  main { max-width: 52rem; padding-top: 3.5rem; }
+  header, .opening, .empty, footer { margin-left: 13rem; max-width: 36rem; }
+  .day { display: grid; grid-template-columns: 11rem minmax(0, 36rem); column-gap: 2rem; margin-top: 4rem; padding-top: 0; border-top: 0; }
+  .day h2 { position: sticky; top: 1.5rem; align-self: start; text-align: right; font-size: 1.0625rem; color: var(--stone); margin: 0; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+  .entries { padding-top: 0.9rem; border-top: 1px solid var(--line); }
+}
+@media (max-width: 30rem) { main { padding-top: 2rem; } .day { margin-top: 3rem; } }
 </style>
 </head>
 <body>
+${horizon}
 <main>
 <header>
 <h1><a href="/">${xml(info.name ? `${info.name}'s journal` : info.title)}</a></h1>
