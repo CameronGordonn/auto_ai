@@ -216,3 +216,32 @@ describe('revising beliefs', () => {
     expect(recentEvents(db, 5).map((e) => e.text).join(' ')).toContain('let go of 2 old beliefs');
   });
 });
+
+describe('seeing how it spent its time', () => {
+  it('shows the tally of its moments when it reflects, then starts a new count', async () => {
+    const seen: string[] = [];
+    class Eater implements Decider {
+      async decide(req: DecideRequest): Promise<Decision> {
+        const usage = { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+        if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
+        if (req.tools.some((t) => t.name === 'reflect')) {
+          seen.push(req.perception);
+          return { thought: '', calls: [{ name: 'reflect', input: { insights: ['ok'], likes: [], dislikes: [] } }], usage };
+        }
+        return { thought: 'hm', calls: [{ name: 'look_around', input: {} }, { name: 'sleep_for', input: { minutes: 1 } }], usage };
+      }
+    }
+    const { db, world, memory, brain, t0 } = setup(new Eater());
+    let now = t0;
+    await brain.step(now); // birth
+    for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
+    now += 6000;
+    world.tick(6000, now);
+    await brain.step(now); // a moment (look around, sleep), then a reflection
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatch(/How you spent your time since you last reflected \(1 moment of thought\)/);
+    expect(seen[0]).toContain('- looking around: 1');
+    expect(seen[0]).toContain('- resting and sleep: 1');
+    expect(kvGet<{ tally: { moments: number } }>(db, 'brain')!.tally.moments).toBe(0); // seen; a new count starts
+  });
+});
