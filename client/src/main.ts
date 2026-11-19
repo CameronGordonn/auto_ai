@@ -87,15 +87,17 @@ let shownHeading = 0;
 
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
+/** How far to stand from the being to see it well: closer for a small one. */
+const near = (k = 1) => k * (creature ? THREE.MathUtils.clamp(creature.radius * 4.5, 8, 14) : 14);
 // Find finds it and follows it; it shows as pressed while the camera is following.
 nav.onFollowChange((on) => $('find').setAttribute('aria-pressed', String(on)));
-$('find').addEventListener('click', () => nav.findBeing());
+$('find').addEventListener('click', () => nav.findBeing(near()));
 $('overview').addEventListener('click', () => nav.overview());
 const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') return closeOverlays();
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'f' || e.key === 'F') nav.findBeing();
+  if (e.key === 'f' || e.key === 'F') nav.findBeing(near());
   if (e.key === 'o' || e.key === 'O') nav.overview();
   if (e.key === 'm' || e.key === 'M') setPanelOpen(document.body.classList.contains('panel-closed'));
 });
@@ -185,7 +187,7 @@ $('sheet-handle').addEventListener('click', () => setSheetTall(!document.body.cl
 }
 $('welcome-go').addEventListener('click', () => {
   showWelcome(false);
-  nav.findBeing(12);
+  nav.findBeing(near(0.9));
 });
 $('welcome-support').addEventListener('click', () => {
   showWelcome(false);
@@ -211,7 +213,7 @@ const tagEl = document.createElement('div');
 tagEl.className = 'being-tag';
 tagEl.innerHTML = '<div class="bubble"></div><button class="tag-pill" type="button" title="Follow it"><b></b><span></span></button>';
 const bubbleEl = tagEl.querySelector<HTMLDivElement>('.bubble')!;
-tagEl.querySelector('button')!.addEventListener('click', () => nav.findBeing(10));
+tagEl.querySelector('button')!.addEventListener('click', () => nav.findBeing(near(0.75)));
 const tag = new CSS2DObject(tagEl);
 tag.center.set(0.5, 1); // anchored at its bottom edge, just above the being
 let tagHeight = 1.6;
@@ -225,7 +227,7 @@ marker.add(ring, beam);
 
 const minimap = new MiniMap({
   onPlace: (id) => flyToPlace(id),
-  onBeing: () => nav.findBeing(),
+  onBeing: () => nav.findBeing(near()),
   onToggle: (open) => {
     $('map-close').hidden = !open;
     document.body.classList.toggle('map-open', open);
@@ -251,7 +253,7 @@ function ensureCreature(a: AgentState) {
     world.scene.remove(creature.group);
     creature.dispose();
   }
-  creature = buildCreature(a.identity.form);
+  creature = buildCreature(a.identity.form, { light: quality === 'high' });
   const box = new THREE.Box3().setFromObject(creature.group);
   tagHeight = Math.max(1.2, box.max.y + 0.35);
   creature.group.add(tag);
@@ -771,7 +773,7 @@ function onSnapshot(s: WorldSnapshot) {
     // Arrive from above the island, then glide down to it.
     camera.position.set(45, 70, 75);
     controls.target.set(0, 0, 0);
-    setTimeout(() => nav.findBeing(16), 400);
+    setTimeout(() => nav.findBeing(near(1.15)), 400);
   }
   minimap.setLocations(s.locations);
   world.syncLocations(s.locations);
@@ -830,14 +832,14 @@ nameInput.addEventListener('change', () => {
 });
 
 // Double-click anywhere, or click the being itself, to fly to it and follow.
-renderer.domElement.addEventListener('dblclick', () => nav.findBeing());
+renderer.domElement.addEventListener('dblclick', () => nav.findBeing(near()));
 const raycaster = new THREE.Raycaster();
 let downAt: [number, number] | null = null;
 renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || !creature || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   raycaster.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
-  if (raycaster.intersectObject(creature.group, true).length) nav.findBeing(10);
+  if (raycaster.intersectObject(creature.group, true).length) nav.findBeing(near(0.75));
 });
 // Place names in the world are clickable.
 labels.domElement.addEventListener('click', (e) => {
@@ -846,7 +848,7 @@ labels.domElement.addEventListener('click', (e) => {
 });
 
 const offscreen = $<HTMLButtonElement>('offscreen');
-offscreen.addEventListener('click', () => nav.findBeing());
+offscreen.addEventListener('click', () => nav.findBeing(near()));
 const projected = new THREE.Vector3();
 /** When the being is out of view, show a button at the screen edge pointing toward it. */
 function updateOffscreen() {
@@ -908,7 +910,8 @@ renderer.setAnimationLoop((ts) => {
     const groundY = Math.max(world.heightAt(shownPos.x, shownPos.z), -0.2);
     creature.group.position.set(shownPos.x, groundY + creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1), shownPos.z);
     creature.group.rotation.y = shownHeading;
-    creature.update(asleep ? t * 0.3 : t, !!agent.travel);
+    creature.update(asleep ? t * 0.3 : t, !!agent.travel, asleep);
+    creature.setNight(world.night());
     world.update(dayPhase, t);
     if (t - themeClock > 1) {
       themeClock = t;

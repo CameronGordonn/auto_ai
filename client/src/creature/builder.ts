@@ -1,52 +1,98 @@
 // Builds a Three.js creature from the being's self-chosen BodySpec.
+// Everything here is about drawing its choices faithfully: the shape, colours, material, limbs, eyes,
+// glow and way of moving are the being's own; how smooth, lit and alive they look is ours.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Appendage, BodySpec } from '../../../shared/types';
 
 export interface Creature {
   group: THREE.Group; // positioned by the caller
   body: THREE.Group; // inner group animated by locomotion (bob, roll, squash)
-  /** t: seconds; moving: currently traveling. */
-  update(t: number, moving: boolean): void;
+  /** t: seconds; moving: currently traveling; asleep: eyes closed, breathing slow. */
+  update(t: number, moving: boolean, asleep?: boolean): void;
+  /** 0 by day to 1 at night: how strongly its glow lights the ground around it. */
+  setNight(night: number): void;
   /** Height (above ground) at which the creature's center rides. */
   rideHeight: number;
+  /** Roughly how far it reaches from its center, in world units. */
+  radius: number;
   dispose(): void;
 }
 
-interface AnimatedPart {
-  obj: THREE.Object3D;
-  kind: Appendage['kind'];
-  phase: number;
-  side: number; // -1 / 1 for mirrored parts
-  base: THREE.Euler;
-  chain?: THREE.Object3D[]; // tentacle/tail segments
-}
-
-function surfaceMaterial(spec: BodySpec, color: string): THREE.Material {
+function surfaceMaterial(spec: BodySpec, color: string): THREE.MeshStandardMaterial {
   const c = new THREE.Color(color);
   switch (spec.material) {
     case 'glossy':
-      return new THREE.MeshStandardMaterial({ color: c, roughness: 0.15, metalness: 0.05 });
+      return new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 0.22,
+        clearcoat: 1,
+        clearcoatRoughness: 0.06,
+      });
     case 'metallic':
-      return new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.9 });
+      return new THREE.MeshStandardMaterial({
+        color: c,
+        roughness: 0.28,
+        metalness: 0.95,
+        envMapIntensity: 1.3,
+      });
     case 'glass':
-      return new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.05, transmission: 0.85, thickness: 0.6, ior: 1.4, transparent: true });
+      // Like sea glass: frosted inside, so light glows through it softly, under a polished skin that catches
+      // the sky on every face. Tinted through its depth by its own colour.
+      return new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 0.42,
+        transmission: 1,
+        thickness: 0.7,
+        ior: 1.4,
+        attenuationColor: c,
+        attenuationDistance: 1.2,
+        clearcoat: 1,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.4,
+      });
     case 'fuzzy':
-      return new THREE.MeshStandardMaterial({ color: c, roughness: 1, metalness: 0, flatShading: true });
+      return new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 1,
+        sheen: 1,
+        sheenRoughness: 0.45,
+        sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.55),
+      });
     default:
-      return new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0 });
+      return new THREE.MeshStandardMaterial({
+        color: c,
+        roughness: 0.8,
+        metalness: 0,
+      });
   }
 }
 
-function coreGeometry(shape: BodySpec['core']['shape']): THREE.BufferGeometry {
+/** A smooth (shared-vertex) version of a geometry, so lighting doesn't show its facets. */
+function smooth(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  const m = mergeVertices(g, 1e-5);
+  m.computeVertexNormals();
+  return m;
+}
+
+export function coreGeometry(shape: BodySpec['core']['shape']): THREE.BufferGeometry {
   switch (shape) {
     case 'capsule':
-      return new THREE.CapsuleGeometry(0.35, 0.5, 6, 16).rotateX(Math.PI / 2);
-    case 'crystal':
-      return new THREE.OctahedronGeometry(0.55, 0).scale(0.8, 1.2, 0.8);
+      return new THREE.CapsuleGeometry(0.35, 0.5, 12, 36).rotateX(Math.PI / 2);
+    case 'crystal': {
+      // A cut crystal: a six-sided point above a short girdle and a shorter point below, each face flat.
+      const profile = [new THREE.Vector2(0, -0.6), new THREE.Vector2(0.44, -0.12), new THREE.Vector2(0.44, 0.1), new THREE.Vector2(0, 0.72)];
+      const g = new THREE.LatheGeometry(profile, 6).toNonIndexed();
+      g.computeVertexNormals();
+      return g;
+    }
     case 'torus':
-      return new THREE.TorusGeometry(0.38, 0.17, 12, 28);
+      return new THREE.TorusGeometry(0.38, 0.17, 24, 64);
     case 'blob': {
-      const g = new THREE.IcosahedronGeometry(0.5, 3);
+      const g = smooth(new THREE.IcosahedronGeometry(0.5, 12));
       const p = g.attributes.position;
       const v = new THREE.Vector3();
       for (let i = 0; i < p.count; i++) {
@@ -59,11 +105,11 @@ function coreGeometry(shape: BodySpec['core']['shape']): THREE.BufferGeometry {
       return g;
     }
     case 'cube':
-      return new THREE.BoxGeometry(0.8, 0.8, 0.8, 2, 2, 2);
+      return new RoundedBoxGeometry(0.8, 0.8, 0.8, 4, 0.09);
     case 'cone':
-      return new THREE.ConeGeometry(0.45, 0.9, 20).rotateX(Math.PI / 2);
+      return new THREE.ConeGeometry(0.45, 0.9, 48, 4).rotateX(Math.PI / 2);
     default:
-      return new THREE.SphereGeometry(0.5, 24, 16);
+      return new THREE.SphereGeometry(0.5, 48, 32);
   }
 }
 
@@ -78,71 +124,199 @@ function seeded(seed: string) {
   };
 }
 
-function appendageMesh(kind: Appendage['kind'], len: number, mat: THREE.Material): { obj: THREE.Object3D; chain?: THREE.Object3D[] } {
+// ---------- limbs ----------
+
+/**
+ * One smooth, tapering tube along +Y that can bend: tentacles, tails, antennae, horns and legs.
+ * Its centerline is rebuilt from a curvature function, so it waves as one piece instead of in joints.
+ */
+export class Limb {
+  readonly mesh: THREE.Mesh;
+  readonly tip = new THREE.Vector3();
+  private readonly rings: number;
+  private readonly sides = 10;
+  private readonly radii: number[];
+  private readonly pos: THREE.BufferAttribute;
+
+  constructor(
+    readonly length: number,
+    baseRadius: number,
+    tipRadius: number,
+    mat: THREE.Material,
+    rings = 18,
+  ) {
+    this.rings = rings;
+    this.radii = Array.from({ length: rings }, (_, i) => {
+      const s = i / (rings - 1);
+      return baseRadius + (tipRadius - baseRadius) * Math.pow(s, 0.85);
+    });
+    const n = rings * this.sides + 1; // every ring, then the tip
+    this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    const index: number[] = [];
+    for (let r = 0; r < rings - 1; r++)
+      for (let k = 0; k < this.sides; k++) {
+        const a = r * this.sides + k;
+        const b = r * this.sides + ((k + 1) % this.sides);
+        index.push(a, a + this.sides, b, b, a + this.sides, b + this.sides);
+      }
+    const last = (rings - 1) * this.sides;
+    for (let k = 0; k < this.sides; k++) index.push(last + k, n - 1, last + ((k + 1) % this.sides));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', this.pos);
+    geo.setIndex(index);
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.castShadow = true;
+    this.mesh.frustumCulled = false; // it changes shape every frame
+    this.bend(() => [0, 0]);
+  }
+
+  /** curve(s) gives the bend (radians per unit length) at s in 0..1, across x and across z. */
+  bend(curve: (s: number) => [number, number]): void {
+    const p = new THREE.Vector3();
+    const d = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    const bin = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 0, 1);
+    const side = new THREE.Vector3(1, 0, 0);
+    const ds = 1 / (this.rings - 1);
+    let ax = 0;
+    let az = 0;
+    const arr = this.pos.array as Float32Array;
+    for (let r = 0; r < this.rings; r++) {
+      if (r > 0) {
+        const [kx, kz] = curve((r - 0.5) * ds);
+        ax += kx * ds;
+        az += kz * ds;
+        p.addScaledVector(d, this.length * ds);
+      }
+      d.set(-Math.sin(ax) * Math.cos(az), Math.cos(ax) * Math.cos(az), Math.sin(az)).normalize();
+      nrm.crossVectors(d, Math.abs(d.z) < 0.9 ? up : side).normalize();
+      bin.crossVectors(d, nrm);
+      const rad = this.radii[r];
+      for (let k = 0; k < this.sides; k++) {
+        const a = (k / this.sides) * Math.PI * 2;
+        const i = (r * this.sides + k) * 3;
+        arr[i] = p.x + rad * (Math.cos(a) * nrm.x + Math.sin(a) * bin.x);
+        arr[i + 1] = p.y + rad * (Math.cos(a) * nrm.y + Math.sin(a) * bin.y);
+        arr[i + 2] = p.z + rad * (Math.cos(a) * nrm.z + Math.sin(a) * bin.z);
+      }
+    }
+    // A rounded tip, just past the last ring.
+    this.tip.copy(p).addScaledVector(d, this.radii[this.rings - 1] * 0.9);
+    const t = this.rings * this.sides * 3;
+    arr[t] = this.tip.x;
+    arr[t + 1] = this.tip.y;
+    arr[t + 2] = this.tip.z;
+    this.pos.needsUpdate = true;
+    this.mesh.geometry.computeVertexNormals();
+  }
+}
+
+/**
+ * A thin curved leaf of a shape, along +Y: petals, fins and wings.
+ * width(v) gives its half-width at v in 0..1; cup curls its edges forward.
+ */
+function leafGeometry(width: (v: number) => number, cup: number, curl: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(1, 1, 12, 20);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) * 2; // -1..1 across
+    const v = p.getY(i) + 0.5; // 0..1 along
+    const w = width(v);
+    p.setXYZ(i, u * w, v, cup * u * u * w + curl * v * v);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+interface Part {
+  obj: THREE.Object3D;
+  kind: Appendage['kind'];
+  phase: number;
+  side: number; // -1 / 1 for mirrored parts
+  base: THREE.Euler;
+  limb?: Limb;
+  bulb?: THREE.Object3D; // follows the limb's tip
+}
+
+function appendage(kind: Appendage['kind'], len: number, mat: THREE.Material, flat: THREE.Material): { obj: THREE.Object3D; limb?: Limb; bulb?: THREE.Object3D } {
   // Every appendage is built pointing along +Y from its attachment point.
   switch (kind) {
     case 'wing': {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8).scale(0.12, 1, 0.45).translate(0, 0.5, 0), mat);
+      const m = new THREE.Mesh(
+        leafGeometry((v) => Math.pow(Math.sin(Math.PI * v), 0.6) * 0.42 * (1 - 0.25 * v), 0.08, 0.12),
+        flat,
+      );
       m.scale.setScalar(len);
       return { obj: m };
     }
     case 'fin': {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1, 3).scale(0.25, 1, 1).translate(0, 0.5, 0), mat);
-      m.scale.setScalar(len);
+      const m = new THREE.Mesh(
+        leafGeometry((v) => Math.pow(1 - v, 0.8) * Math.min(1, v * 6) * 0.32, 0.05, -0.18),
+        flat,
+      );
+      m.scale.setScalar(len * 0.9);
+      return { obj: m };
+    }
+    case 'petal': {
+      const m = new THREE.Mesh(
+        leafGeometry((v) => Math.pow(Math.sin(Math.PI * v), 0.8) * 0.27 * (1 - 0.45 * v), 0.5, 0.2),
+        flat,
+      );
+      m.scale.setScalar(len * 0.85);
       return { obj: m };
     }
     case 'horn': {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(0.08, 1, 10).translate(0, 0.5, 0), mat);
-      m.scale.setScalar(len * 0.6);
-      return { obj: m };
+      const limb = new Limb(len * 0.6, 0.075, 0.004, mat, 12);
+      limb.bend(() => [0, -0.9]); // curving back
+      return { obj: limb.mesh };
     }
     case 'antenna': {
       const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 1, 6).translate(0, 0.5, 0), mat));
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat);
-      tip.position.y = 1;
-      g.add(tip);
-      g.scale.setScalar(len * 0.7);
-      return { obj: g };
-    }
-    case 'petal': {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8).scale(0.3, 1, 0.06).translate(0, 0.5, 0), mat);
-      m.scale.setScalar(len * 0.8);
-      return { obj: m };
+      const limb = new Limb(len * 0.7, 0.02, 0.012, mat, 14);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), mat);
+      bulb.castShadow = true;
+      g.add(limb.mesh, bulb);
+      return { obj: g, limb, bulb };
     }
     case 'leg': {
       const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 1, 8).translate(0, 0.5, 0), mat));
-      g.scale.setScalar(len * 0.6);
-      return { obj: g };
+      const limb = new Limb(len * 0.6, 0.042, 0.03, mat, 10);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10).scale(1, 0.7, 1.3), mat);
+      foot.castShadow = true;
+      g.add(limb.mesh, foot);
+      return { obj: g, limb, bulb: foot };
     }
     case 'tentacle':
     case 'tail': {
-      // A chain of tapering segments, each a child of the previous, so they can wave.
-      const segs = 5;
-      const root = new THREE.Group();
-      const chain: THREE.Object3D[] = [];
-      let parent: THREE.Object3D = root;
-      const segLen = (len * (kind === 'tail' ? 0.9 : 0.7)) / segs;
-      for (let i = 0; i < segs; i++) {
-        const r = 0.06 * (1 - i / (segs + 1)) * (kind === 'tail' ? 1.3 : 1);
-        const joint = new THREE.Group();
-        joint.add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r, segLen, 8).translate(0, segLen / 2, 0), mat));
-        if (i > 0) joint.position.y = segLen;
-        parent.add(joint);
-        chain.push(joint);
-        parent = joint;
-      }
-      return { obj: root, chain };
+      const tail = kind === 'tail';
+      const limb = new Limb(len * (tail ? 0.9 : 0.75), tail ? 0.08 : 0.06, tail ? 0.012 : 0.008, mat, 20);
+      return { obj: limb.mesh, limb };
     }
   }
 }
 
-export function buildCreature(spec: BodySpec): Creature {
+// ---------- the surface of the body ----------
+
+const ray = new THREE.Raycaster();
+
+/** Where a ray from far out along dir, aimed back at `from`, first meets the body: point and outward normal. */
+function surface(meshes: THREE.Mesh[], from: THREE.Vector3, dir: THREE.Vector3): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+  const d = dir.clone().normalize();
+  ray.set(from.clone().addScaledVector(d, 6), d.clone().negate());
+  const hit = ray.intersectObjects(meshes, false)[0];
+  if (!hit?.face) return null;
+  const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+  return { point: hit.point, normal };
+}
+
+/** light: whether its glow lights its surroundings after dark (off on low-quality devices, to save their GPU). */
+export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): Creature {
   const rand = seeded(JSON.stringify(spec));
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
+  const glass = spec.material === 'glass';
 
   const primary = surfaceMaterial(spec, spec.palette.primary);
   const secondary = surfaceMaterial(spec, spec.palette.secondary);
@@ -152,7 +326,33 @@ export function buildCreature(spec: BodySpec): Creature {
     emissiveIntensity: 1.5,
     roughness: 0.6,
   });
-  const glowParts: THREE.Mesh[] = [];
+  // Thin parts (petals, fins, wings) are seen from both sides; glass ones are drawn as frosted film.
+  const flatOf = (m: THREE.MeshStandardMaterial) => {
+    const f =
+      glass && m !== glow
+        ? new THREE.MeshPhysicalMaterial({
+            color: m.color,
+            roughness: 0.3,
+            transparent: true,
+            opacity: 0.55,
+            side: THREE.DoubleSide,
+          })
+        : m.clone();
+    f.side = THREE.DoubleSide;
+    return f;
+  };
+  const flats = new Map<THREE.Material, THREE.Material>();
+  const flat = (m: THREE.MeshStandardMaterial) => flats.get(m) ?? flats.set(m, flatOf(m)).get(m)!;
+  // Glass too thin to see through (limbs, stalks) is drawn as polished solid glass in its colour.
+  const solidGlass = glass
+    ? new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(spec.palette.secondary).lerp(new THREE.Color('#ffffff'), 0.15),
+        roughness: 0.3,
+        clearcoat: 1,
+        clearcoatRoughness: 0.05,
+        envMapIntensity: 1.4,
+      })
+    : null;
 
   // ----- core segments, chained toward -Z (the front is +Z) -----
   const coreGeo = coreGeometry(spec.core.shape);
@@ -172,87 +372,129 @@ export function buildCreature(spec: BodySpec): Creature {
   }
   const head = segments[0];
   const length = Math.abs(z);
+  body.updateMatrixWorld(true);
+
+  /** How far the surface of a segment is from its center, along a direction; a little inside it for glass, so glow shows through. */
+  const reach = (s: THREE.Mesh, dir: THREE.Vector3, fallback = 0.48) => {
+    const hit = surface([s], s.position, dir);
+    return hit ? hit.point.distanceTo(s.position) : fallback * s.scale.x;
+  };
+  const inset = glass ? 0.62 : 1.005;
 
   // ----- glow pattern -----
+  const glowParts: THREE.Mesh[] = [];
   if (spec.glowPattern === 'pulse') {
-    for (const s of segments) {
-      const m = s.material as THREE.MeshStandardMaterial;
-      if ('emissive' in m) {
-        m.emissive = new THREE.Color(spec.palette.glow);
-        m.emissiveIntensity = 0.3;
-      }
+    for (const m of [primary, secondary]) {
+      m.emissive = new THREE.Color(spec.palette.glow);
+      m.emissiveIntensity = 0.3;
     }
   } else if (spec.glowPattern === 'spots') {
+    const spotGeo = new THREE.SphereGeometry(0.055, 14, 10).scale(1, 1, 0.4);
     for (const s of segments) {
       const n = 4 + Math.floor(rand() * 5);
       for (let i = 0; i < n; i++) {
         const dir = new THREE.Vector3(rand() - 0.5, rand() * 0.8, rand() - 0.5).normalize();
-        const spot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), glow);
-        spot.position.copy(dir.multiplyScalar(0.47 * s.scale.x)).add(s.position);
+        const spot = new THREE.Mesh(spotGeo, glow);
+        spot.position.copy(s.position).addScaledVector(dir, reach(s, dir) * inset);
+        spot.lookAt(s.position.clone().addScaledVector(dir, 10));
+        spot.scale.setScalar(s.scale.x * (0.8 + rand() * 0.5));
         body.add(spot);
         glowParts.push(spot);
       }
     }
   } else if (spec.glowPattern === 'stripes') {
     for (const s of segments) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5 * s.scale.x, 0.025, 6, 32), glow);
-      ring.position.copy(s.position);
+      // A ring that follows the segment's own outline, around its middle.
+      const pts = Array.from({ length: 48 }, (_, k) => {
+        const a = (k / 48) * Math.PI * 2;
+        const dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+        return s.position.clone().addScaledVector(dir, reach(s, dir) * (glass ? 0.7 : 1.01));
+      });
+      const ring = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.024 * s.scale.x, 8, true), glow);
       body.add(ring);
       glowParts.push(ring);
     }
   } else if (spec.glowPattern === 'veins') {
     for (const s of segments) {
-      for (let i = 0; i < 3; i++) {
-        const pts = Array.from({ length: 5 }, (_, k) => {
-          const a = rand() * Math.PI * 2;
-          const y = -0.4 + k * 0.2;
-          const r = Math.sqrt(Math.max(0, 0.25 - y * y)) + 0.01;
-          return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(s.scale.x).add(s.position);
+      for (let i = 0; i < (glass ? 4 : 3); i++) {
+        // A vein wanders up the body from below, following (or, in glass, glowing just under) its surface.
+        let a = rand() * Math.PI * 2;
+        const pts = Array.from({ length: 9 }, (_, k) => {
+          a += (rand() - 0.5) * 0.7;
+          const y = -0.85 + k * 0.21;
+          const xz = Math.sqrt(Math.max(0.0001, 1 - y * y));
+          const dir = new THREE.Vector3(Math.cos(a) * xz, y, Math.sin(a) * xz);
+          return s.position.clone().addScaledVector(dir, reach(s, dir) * inset);
         });
-        const vein = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.012, 4), glow);
+        const vein = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, (glass ? 0.018 : 0.013) * s.scale.x, 6), glow);
         body.add(vein);
         glowParts.push(vein);
       }
     }
   }
 
-  // ----- eyes on the front of the head -----
-  const eyeWhite = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.3 });
-  const pupil = new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.2 });
+  // ----- eyes, set into the surface of the head -----
+  const iris = new THREE.Color('#0b1114').lerp(new THREE.Color(spec.palette.glow), 0.04);
+  const eyeMat = new THREE.MeshPhysicalMaterial({
+    color: iris,
+    roughness: 0.08,
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
+  });
+  const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  const eyes: THREE.Group[] = [];
   for (let i = 0; i < spec.eyes.count; i++) {
+    const size = spec.eyes.size;
     const spread = spec.eyes.count === 1 ? 0 : (i / (spec.eyes.count - 1) - 0.5) * 1.4;
     const row = spec.eyes.count > 4 ? (i % 2) * 0.18 : 0;
     const dir = new THREE.Vector3(Math.sin(spread), 0.25 + row, Math.cos(spread)).normalize();
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(spec.eyes.size, 12, 10), eyeWhite);
-    eye.position.copy(dir.multiplyScalar(0.48 * head.scale.x));
-    const p = new THREE.Mesh(new THREE.SphereGeometry(spec.eyes.size * 0.5, 10, 8), pupil);
-    p.position.z = spec.eyes.size * 0.62;
-    eye.add(p);
-    eye.lookAt(eye.position.clone().multiplyScalar(3));
+    // Aim at the head's middle; if that's a hole (a ring), aim at the upper rim instead.
+    const hit = surface([head], head.position, dir) ?? surface([head], head.position.clone().add(new THREE.Vector3(0, 0.38 * head.scale.x, 0)), dir);
+    const at = hit ? hit.point : dir.clone().multiplyScalar(0.48 * head.scale.x);
+    const outward = hit ? hit.normal.clone().lerp(dir, 0.35).normalize() : dir;
+    const eye = new THREE.Group();
+    eye.position.copy(at);
+    eye.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), outward);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(size, 28, 20), eyeMat);
+    ball.position.z = -size * 0.4;
+    ball.scale.z = 0.85;
+    // Two catch-lights, up and toward the light, so the eye looks wet and alive.
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(size * 0.2, 12, 8), sparkMat);
+    spark.position.set(size * 0.3, size * 0.36, size * 0.42);
+    const spark2 = new THREE.Mesh(new THREE.SphereGeometry(size * 0.09, 10, 6), sparkMat);
+    spark2.position.set(-size * 0.24, -size * 0.22, size * 0.5);
+    const lid = new THREE.Group(); // squashed to blink
+    lid.add(ball, spark, spark2);
+    eye.add(lid);
     body.add(eye);
+    eyes.push(lid);
   }
 
-  // ----- appendages -----
-  const parts: AnimatedPart[] = [];
+  // ----- appendages, rooted on the surface -----
+  const parts: Part[] = [];
   const midZ = -length / 2;
-  const r = 0.45; // attach radius
+  const r = 0.45; // where to aim for the attach point, before finding the surface
   for (const a of spec.appendages) {
-    const mat = a.kind === 'antenna' || a.kind === 'horn' ? secondary : a.kind === 'petal' ? glow : secondary;
+    const thin = a.kind === 'tentacle' || a.kind === 'tail' || a.kind === 'antenna' || a.kind === 'horn' || a.kind === 'leg';
+    const base = a.kind === 'petal' ? glow : thin && solidGlass ? solidGlass : secondary;
     for (let i = 0; i < a.count; i++) {
-      const { obj, chain } = appendageMesh(a.kind, a.length, mat);
+      const { obj, limb, bulb } = appendage(a.kind, a.length, base, flat(base));
       const holder = new THREE.Group();
       holder.add(obj);
       const f = a.count === 1 ? 0.5 : i / (a.count - 1);
       let side = 1;
+      const out = new THREE.Vector3();
       switch (a.placement) {
         case 'top':
           holder.position.set((f - 0.5) * 0.5, r, midZ + (f - 0.5) * length * 0.5);
-          holder.rotation.set(-0.3, 0, (f - 0.5) * 0.8);
+          holder.rotation.set(-0.3, 0, -(f - 0.5) * 0.8); // leaning outward, apart
+          out.set(0, 1, 0);
           break;
         case 'bottom':
           side = i % 2 === 0 ? 1 : -1;
           holder.position.set(side * 0.22, -r * 0.8, -Math.floor(i / 2) * 0.35 * Math.max(1, length / Math.max(1, a.count / 2)));
           holder.rotation.set(0, 0, Math.PI + side * 0.25);
+          out.set(0, -1, 0);
           break;
         case 'sides': {
           side = i % 2 === 0 ? 1 : -1;
@@ -260,27 +502,51 @@ export function buildCreature(spec: BodySpec): Creature {
           const pairs = Math.ceil(a.count / 2);
           holder.position.set(side * r, 0.05, -(pairs > 1 ? (k / (pairs - 1)) * length : length * 0.3));
           holder.rotation.set(0, 0, -side * 1.2);
+          out.set(side, 0, 0);
           break;
         }
         case 'back':
           holder.position.set((f - 0.5) * 0.4, 0, z + 0.15);
           holder.rotation.set(-Math.PI / 2 - 0.2, 0, (f - 0.5) * 0.9);
+          out.set(0, 0, -1);
           break;
         case 'front':
           holder.position.set((f - 0.5) * 0.4, 0.1, r);
           holder.rotation.set(Math.PI / 2 - 0.4, 0, (f - 0.5) * 0.6);
+          out.set(0, 0, 1);
           break;
         case 'around': {
           const ang = (i / a.count) * Math.PI * 2;
           holder.position.set(Math.cos(ang) * r, 0, midZ + Math.sin(ang) * r);
           holder.rotation.set(Math.sin(ang) * 1.3, 0, -Math.cos(ang) * 1.3);
+          out.set(Math.cos(ang), 0, Math.sin(ang));
           break;
         }
       }
+      // Root it on the body's real surface (just inside, so no seam shows), whatever the shape.
+      const along = holder.position.clone().sub(out.clone().multiplyScalar(holder.position.dot(out)));
+      const hit = surface(segments, along, out);
+      if (hit) holder.position.copy(hit.point).addScaledVector(out, -0.03);
       body.add(holder);
-      parts.push({ obj: holder, kind: a.kind, phase: rand() * Math.PI * 2, side, base: holder.rotation.clone(), chain });
+      parts.push({
+        obj: holder,
+        kind: a.kind,
+        phase: rand() * Math.PI * 2,
+        side,
+        base: holder.rotation.clone(),
+        limb,
+        bulb,
+      });
     }
   }
+
+  // ----- its glow, lighting what's around it after dark -----
+  const light = spec.glowPattern === 'none' || opts.light === false ? null : new THREE.PointLight(spec.palette.glow, 0, 0, 2);
+  if (light) {
+    light.position.set(0, -0.2, midZ);
+    body.add(light);
+  }
+  let night = 0;
 
   // Center the body on its own length and scale to chosen size.
   body.position.z = length / 2;
@@ -288,19 +554,41 @@ export function buildCreature(spec: BodySpec): Creature {
   const WORLD_SCALE = 2.2;
   const sizeScale = spec.core.size * WORLD_SCALE;
   group.scale.setScalar(sizeScale);
+  if (light) light.distance = 7 * Math.max(1, sizeScale);
 
   const hasLegs = spec.appendages.some((a) => a.kind === 'leg' && a.placement === 'bottom');
-  const baseHeights: Record<BodySpec['locomotion'], number> = { fly: 3.2, float: 1.4, swim: 0.9, hop: 0.5, crawl: 0.5, roll: 0.5 };
+  const baseHeights: Record<BodySpec['locomotion'], number> = {
+    fly: 3.2,
+    float: 1.4,
+    swim: 0.9,
+    hop: 0.5,
+    crawl: 0.5,
+    roll: 0.5,
+  };
   const rideHeight = (baseHeights[spec.locomotion] + (hasLegs ? 0.5 : 0)) * Math.max(0.7, spec.core.size) * WORLD_SCALE;
+  const reachOut = Math.max(0.6, ...spec.appendages.map((a) => a.length * 0.8)) + Math.max(0.5, length * 0.6);
+  const radius = reachOut * sizeScale;
 
-  const update = (t: number, moving: boolean) => {
+  // Blinks come every few seconds, from the same seeded randomness as the rest of it.
+  let nextBlink = 2 + rand() * 3;
+  const BLINK = 0.18;
+
+  const update = (t: number, moving: boolean, asleep = false) => {
     const L = spec.locomotion;
     // whole-body motion
     body.position.y = 0;
     body.rotation.set(0, 0, 0);
-    body.scale.set(1, 1, 1);
-    if (L === 'fly') body.position.y = Math.sin(t * 2) * 0.15;
-    if (L === 'float') body.position.y = Math.sin(t * 0.9) * 0.25;
+    const breath = 1 + Math.sin(t * (asleep ? 0.8 : 1.4)) * (asleep ? 0.025 : 0.015);
+    body.scale.set(breath, breath, breath);
+    if (L === 'fly') {
+      body.position.y = Math.sin(t * 2) * 0.15;
+      body.rotation.z = Math.sin(t * 1.1) * 0.06;
+    }
+    if (L === 'float') {
+      body.position.y = Math.sin(t * 0.9) * 0.25;
+      body.rotation.z = Math.sin(t * 0.6) * 0.06;
+      body.rotation.x = Math.sin(t * 0.45 + 1) * 0.05 + (moving ? 0.12 : 0); // leans into its drift
+    }
     if (L === 'swim') {
       body.rotation.y = Math.sin(t * 3) * (moving ? 0.25 : 0.08);
       body.position.y = Math.sin(t * 1.5) * 0.1;
@@ -308,7 +596,7 @@ export function buildCreature(spec: BodySpec): Creature {
     if (L === 'hop' && moving) body.position.y = Math.abs(Math.sin(t * 5)) * 0.9;
     if (L === 'crawl') {
       const s = moving ? Math.sin(t * 6) * 0.06 : Math.sin(t * 1.5) * 0.02;
-      body.scale.set(1 - s, 1 + s, 1 + s);
+      body.scale.set(breath - s, breath + s, breath + s);
     }
     if (L === 'roll' && moving) body.rotation.x = t * 4;
 
@@ -334,27 +622,69 @@ export function buildCreature(spec: BodySpec): Creature {
         default:
           break;
       }
-      if (p.chain) p.chain.forEach((j, k) => (j.rotation.z = Math.sin(t * (moving ? 5 : 2) + p.phase - k * 0.6) * 0.25));
+      if (p.limb) {
+        if (p.kind === 'tentacle' || p.kind === 'tail') {
+          // A wave travelling down the limb, quicker and wider when it moves.
+          const f = moving ? 4.5 : 1.6;
+          const amp = moving ? 1.6 : 0.9;
+          p.limb.bend((s) => [amp * Math.sin(t * f + p.phase - s * 4) * (0.3 + s), amp * 0.5 * Math.sin(t * f * 0.7 + p.phase * 1.3 - s * 3) * s]);
+        } else if (p.kind === 'antenna') {
+          p.limb.bend((s) => [0.25 * Math.sin(t * 1.7 + p.phase - s * 2), 0.9 + 0.1 * Math.sin(t + p.phase)]); // arched forward
+        } else if (p.kind === 'leg') {
+          p.limb.bend(() => [0, moving ? 0.6 * Math.sin(t * 9 + p.phase) : 0.3]);
+        }
+        p.bulb?.position.copy(p.limb.tip);
+      }
     }
+
+    // eyes: a blink every few seconds; closed while it sleeps
+    if (t > nextBlink + BLINK) nextBlink = t + 2.5 + rand() * 4;
+    const blinking = t >= nextBlink && t <= nextBlink + BLINK;
+    const open = asleep ? 0.08 : blinking ? 1 - Math.sin(((t - nextBlink) / BLINK) * Math.PI) * 0.92 : 1;
+    for (const e of eyes) e.scale.y = open;
 
     // glow
     const g = 1.2 + Math.sin(t * 2) * 0.6;
     glow.emissiveIntensity = g;
+    const glowFilm = flats.get(glow) as THREE.MeshStandardMaterial | undefined;
+    if (glowFilm) glowFilm.emissiveIntensity = g * 0.25; // thin, so lit more gently, keeping its colour
     if (spec.glowPattern === 'pulse') {
-      for (const s of segments) {
-        const m = s.material as THREE.MeshStandardMaterial;
-        if ('emissiveIntensity' in m) m.emissiveIntensity = 0.15 + (Math.sin(t * 1.6) + 1) * 0.3;
+      const k = 0.15 + (Math.sin(t * 1.6) + 1) * 0.3;
+      primary.emissiveIntensity = k;
+      secondary.emissiveIntensity = k;
+    }
+    if (glass && light && spec.glowPattern !== 'pulse') {
+      // After dark, the light of its glow scatters through frosted glass, so the whole body glows faintly.
+      for (const m of [primary, secondary]) {
+        m.emissive.set(spec.palette.glow);
+        m.emissiveIntensity = night * 0.1 * (g / 1.2);
       }
     }
+    if (light) light.intensity = night * (asleep ? 2 : 4) * (0.85 + Math.sin(t * 2) * 0.15) * Math.max(1, sizeScale);
   };
 
   const dispose = () => {
+    const mats = new Set<THREE.Material>([primary, secondary, glow, eyeMat, sparkMat, ...flats.values()]);
+    if (solidGlass) mats.add(solidGlass);
     group.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh) m.geometry.dispose();
+      if (m.isMesh) {
+        m.geometry.dispose();
+        for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x);
+      }
     });
-    for (const m of [primary, secondary, glow, eyeWhite, pupil]) m.dispose();
+    for (const m of mats) m.dispose();
+    light?.dispose();
   };
 
-  return { group, body, update, rideHeight, dispose };
+  update(0, false);
+  return {
+    group,
+    body,
+    update,
+    setNight: (n) => (night = THREE.MathUtils.clamp(n, 0, 1)),
+    rideHeight,
+    radius,
+    dispose,
+  };
 }
