@@ -10,6 +10,7 @@ import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
+import { countMoment, emptyTally, tallyText, type Tally } from './tally.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
@@ -76,6 +77,8 @@ interface BrainState {
   lastEventId: number;
   lastReflectionAt: number;
   beliefs: string[]; // distilled insights + tastes, newest last
+  /** How it spent its moments since it last reflected. */
+  tally?: Tally;
 }
 
 const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system', 'social']);
@@ -279,6 +282,7 @@ export class Brain {
 
     this.lastResults = [];
     let wentToSleep = false;
+    countMoment((this.state.tally ??= emptyTally()), d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name));
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
       const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, now }, call);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
@@ -331,6 +335,7 @@ export class Brain {
           'You pause to reflect. These are your experiences since you last reflected:\n' +
           recent.map((m) => `- ${m.text}`).join('\n') +
           (this.state.beliefs.length ? `\n\nWhat you believed until now, by number:\n${this.state.beliefs.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : '') +
+          (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
           (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
         tools: [REFLECT_TOOL],
@@ -341,6 +346,7 @@ export class Brain {
     const call = d.calls.find((c) => c.name === 'reflect');
     this.state.lastReflectionAt = now;
     if (call) {
+      this.state.tally = emptyTally(); // seen; the next count starts now
       const arr = (k: string) => (Array.isArray(call.input[k]) ? (call.input[k] as unknown[]).map(String).filter(Boolean) : []);
       const insights = arr('insights').slice(0, 5);
       const likes = arr('likes').map((x) => `I like ${x}`);
