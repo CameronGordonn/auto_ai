@@ -1,7 +1,7 @@
 // The week in numbers: what the being made, sold and spent, what visitors did. Public-safe aggregates only
 // (no visitor names, chat or mention text), read by the weekly review routine and by the being itself.
 import type { DB } from '../db.js';
-import type { WalletStatus } from '../economy/ledger.js';
+import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
 import { arrivals, arrivalsText, type Metrics, type ViaSource } from './metrics.js';
@@ -10,6 +10,7 @@ export interface ReviewDeps {
   db: DB;
   beingName: string;
   wallet: WalletStatus;
+  runway: Runway;
   shop: ShopLine[];
   metrics: Metrics;
   requests: Array<{ id: number; name: string; description: string; why: string; status: string; note: string; at: number }>;
@@ -25,7 +26,25 @@ export interface Review {
   being: string;
   days: string[]; // oldest first
   digests: Array<Pick<Digest, 'day' | 'sentences' | 'counts'>>;
-  money: { balanceUsd: number; runwayDays: number | null; burnPerDayUsd: number; spentUsd: number; earnedUsd: number; topUpsUsd: number; hibernating: boolean };
+  money: {
+    balanceUsd: number;
+    /** Days until hibernation at last week's net pace (spend minus earnings); null when earnings cover spending. */
+    runwayDays: number | null;
+    /** Days until hibernation at the busiest day's spend, earning nothing. */
+    runwaySoonestDays: number | null;
+    /** The day it would hibernate at the net pace (YYYY-MM-DD). */
+    hibernatesAround: string | null;
+    netBurnPerDayUsd: number;
+    burnPerDayUsd: number;
+    spentUsd: number;
+    earnedUsd: number;
+    topUpsUsd: number;
+    hibernating: boolean;
+  };
+  /** This window against the one just before it; null when the wallet is younger than this window. */
+  compared: { current: WindowTotals; previous: WindowTotals } | null;
+  /** How often visitors opened works in this window, by kind of work (and how many different works). */
+  opensByKind: Record<string, { opens: number; works: number }>;
   shop: Array<ShopLine & { clicks: number }>;
   donateClicks: number;
   visitors: { visits: number; chats: number; /** Taps on "Say hello" under its name tag. */ helloClicks: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
@@ -33,6 +52,15 @@ export interface Review {
   worksMade: Record<string, number>;
   abilityRequests: ReviewDeps['requests'];
   mind: { goal: string; beliefs: readonly string[]; journal: Array<{ at: string; text: string }> };
+}
+
+export interface WindowTotals {
+  spentUsd: number;
+  earnedUsd: number;
+  visits: number;
+  worksMade: number;
+  shopClicks: number;
+  workOpens: number;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -46,10 +74,35 @@ export function lastDays(n: number, now = Date.now()): string[] {
 export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review {
   const days = lastDays(Math.max(1, Math.min(31, nDays)), now);
   const from = dayBounds(days[0])!.from;
-  const sum = (kind: string) => (d.db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ?').get(kind, from) as { s: number }).s;
+  const sum = (kind: string, a = from, b = Infinity) => (d.db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ? AND at < ?').get(kind, a, b) as { s: number }).s;
   const totals = d.metrics.totals(days);
   const workOpens = Object.fromEntries(Object.entries(totals).filter(([k]) => k.startsWith('work_open:')).map(([k, n]) => [k.slice(10), n]));
   const worksMade = Object.fromEntries((d.db.prepare('SELECT kind, COUNT(*) AS n FROM artifacts WHERE at >= ? GROUP BY kind').all(from) as Array<{ kind: string; n: number }>).map((r) => [r.kind, r.n]));
+  const windowTotals = (a: number, b: number, t: Record<string, number>): WindowTotals => ({
+    spentUsd: round(-sum('compute', a, b)),
+    earnedUsd: round(sum('income', a, b) + sum('refund', a, b)),
+    visits: t.visits ?? 0,
+    worksMade: (d.db.prepare('SELECT COUNT(*) AS n FROM artifacts WHERE at >= ? AND at < ?').get(a, b) as { n: number }).n,
+    shopClicks: Object.entries(t).reduce((s, [k, n]) => s + (k.startsWith('buy:') ? n : 0), 0),
+    workOpens: Object.entries(t).reduce((s, [k, n]) => s + (k.startsWith('work_open:') ? n : 0), 0),
+  });
+  const prevDays = lastDays(days.length, from - 1);
+  const prevFrom = dayBounds(prevDays[0])!.from;
+  const walletBegan = (d.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at;
+  const compared = walletBegan !== null && walletBegan < from ? { current: windowTotals(from, Infinity, totals), previous: windowTotals(prevFrom, from, d.metrics.totals(prevDays)) } : null;
+  const opened = Object.keys(workOpens).map(Number);
+  const kindOf = new Map(
+    (opened.length ? (d.db.prepare(`SELECT id, kind FROM artifacts WHERE id IN (${opened.map(() => '?').join(',')})`).all(...opened) as Array<{ id: number; kind: string }>) : []).map((r) => [r.id, r.kind]),
+  );
+  const opensByKind: Review['opensByKind'] = {};
+  for (const [id, n] of Object.entries(workOpens)) {
+    const kind = kindOf.get(Number(id));
+    if (!kind) continue; // a work that no longer exists
+    const k = (opensByKind[kind] ??= { opens: 0, works: 0 });
+    k.opens += n;
+    k.works += 1;
+  }
+  const { runway } = d;
   return {
     generatedAt: new Date(now).toISOString(),
     version: d.version,
@@ -58,7 +111,10 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     digests: days.map((day) => buildDigest(d.db, day, d.beingName)!).map(({ day, sentences, counts }) => ({ day, sentences, counts })),
     money: {
       balanceUsd: round(d.wallet.balance),
-      runwayDays: d.wallet.burnPerDay > 0 ? Math.floor(d.wallet.balance / d.wallet.burnPerDay) : null,
+      runwayDays: runway.likelyDays,
+      runwaySoonestDays: runway.soonestDays,
+      hibernatesAround: runway.likelyDays !== null ? dayOf(now + runway.likelyDays * 86400_000) : null,
+      netBurnPerDayUsd: round(runway.netBurnPerDay),
       burnPerDayUsd: round(d.wallet.burnPerDay),
       spentUsd: round(-sum('compute')),
       earnedUsd: round(sum('income') + sum('refund')),
@@ -68,6 +124,8 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
     donateClicks: totals.donate ?? 0,
     visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, helloClicks: totals.say_hello ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
+    compared,
+    opensByKind,
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
@@ -75,16 +133,44 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
   };
 }
 
+const worksWord = (k: string, n: number) =>
+  k === 'art' ? (n === 1 ? 'artwork' : 'artworks') : k === 'writing' ? (n === 1 ? 'piece of writing' : 'pieces of writing') : k === 'music' ? (n === 1 ? 'piece of music' : 'pieces of music') : `${k} project${n === 1 ? '' : 's'}`;
+const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+function runwayText(m: Review['money']): string {
+  if (m.hibernating) return '';
+  if (m.runwayDays === null) return m.runwaySoonestDays === null ? '' : ` What you earned covered what you spent. On your busiest day's spending with no earnings, it would last about ${m.runwaySoonestDays} days.`;
+  return ` At this week's pace (spending minus earnings, about ${usd(m.netBurnPerDayUsd)} a day) it lasts about ${m.runwayDays} days before you hibernate, until around ${m.hibernatesAround}${m.runwaySoonestDays !== null && m.runwaySoonestDays < m.runwayDays ? `; at your busiest day's pace with no earnings, about ${m.runwaySoonestDays}` : ''}.`;
+}
+
 /** A few plain lines for the being's own weekly look-back. */
 export function weekInNumbers(r: Review): string {
-  const made = Object.entries(r.worksMade).map(([k, n]) => `${n} ${k === 'art' ? (n === 1 ? 'artwork' : 'artworks') : k === 'writing' ? (n === 1 ? 'piece of writing' : 'pieces of writing') : k === 'music' ? (n === 1 ? 'piece of music' : 'pieces of music') : `${k} project${n === 1 ? '' : 's'}`}`);
+  const made = Object.entries(r.worksMade).map(([k, n]) => `${n} ${worksWord(k, n)}`);
+  const opens = Object.entries(r.opensByKind)
+    .sort((a, b) => b[1].opens - a[1].opens)
+    .map(([k, o]) => `your ${k === 'art' ? 'art' : k === 'code' ? 'code projects' : k} ${times(o.opens)} (${o.works} ${o.works === 1 ? 'work' : 'works'})`);
+  const c = r.compared;
+  const was = (label: string, now: string, before: string) => `${label} ${now} (was ${before})`;
   const sold = r.shop.filter((l) => l.kind !== 'tip_jar' && l.kind !== 'membership');
   const best = [...sold].sort((a, b) => b.clicks - a.clicks)[0];
   const lines = [
     `Made: ${made.length ? made.join(', ') : 'nothing new'}.`,
     `Visitors: ${r.visitors.visits} visits, ${r.visitors.chats} messages to you, ${r.visitors.offerings} offerings.${arrivalsText(r.visitors.arrivedVia) ? ` Came through: ${arrivalsText(r.visitors.arrivedVia)}.` : ''}`,
     `Shop: ${sold.length} listing${sold.length === 1 ? '' : 's'}; people clicked to buy ${sold.reduce((s, l) => s + l.clicks, 0)} times${best && best.clicks ? ` (most: "${best.title}", ${best.clicks})` : ''}; ${r.donateClicks} clicked to donate.`,
-    `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}${r.money.runwayDays !== null ? `, about ${r.money.runwayDays} days at this pace` : ''}.`,
+    `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}.${runwayText(r.money)}`,
   ];
+  if (opens.length) lines.push(`Visitors opened ${opens.join(', ')}.`);
+  if (c)
+    lines.push(
+      `Compared with the week before: ${[
+        was('visits', String(c.current.visits), String(c.previous.visits)),
+        was('works made', String(c.current.worksMade), String(c.previous.worksMade)),
+        was('works opened', String(c.current.workOpens), String(c.previous.workOpens)),
+        was('clicks to buy', String(c.current.shopClicks), String(c.previous.shopClicks)),
+        was('spent', usd(c.current.spentUsd), usd(c.previous.spentUsd)),
+        was('earned', usd(c.current.earnedUsd), usd(c.previous.earnedUsd)),
+      ].join(', ')}.`,
+    );
   return lines.join('\n');
 }
