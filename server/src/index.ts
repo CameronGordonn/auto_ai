@@ -194,6 +194,7 @@ const review = (days = 7, now = Date.now()) =>
       db,
       beingName: world.agent.identity.name || 'The being',
       wallet: ledger.status(now),
+      runway: ledger.runway(now),
       shop: gateway.shopReport(now),
       metrics,
       requests: abilities

@@ -55,7 +55,9 @@ describe('the week in numbers', () => {
     const studio = new Studio(db);
     const metrics = new Metrics(db);
     db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.5, '{}'), (?, 'income', 2.1, 'sale'), (?, 'support', 10, '')").run(now - 3600_000, now - 7200_000, now - 9000_000);
-    studio.create({ kind: 'music', title: 'Lantern Song', statement: 'x', content: '{}', source: '' }, now - 86400_000);
+    const song = studio.create({ kind: 'music', title: 'Lantern Song', statement: 'x', content: '{}', source: '' }, now - 86400_000);
+    metrics.bump(`work_open:${song.id}`, now - 1000, 4);
+    metrics.bump('work_open:999', now - 1000); // a work that no longer exists
     db.prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)').run(now - 5000, 'chat', 'visitor', 'my secret is 1234', JSON.stringify({ visitor: 'Sam Private' }));
     for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate', 'via:bluesky', 'via:share', 'say_hello', 'say_hello', 'say_hello']) metrics.bump(k, now - 1000);
     const r = buildReview(
@@ -63,6 +65,7 @@ describe('the week in numbers', () => {
         db,
         beingName: 'Murmel',
         wallet: ledger.status(now),
+        runway: ledger.runway(now),
         shop: [{ listingId: 1, kind: 'work', title: 'A Tiny Echo', priceUsd: 2, payWhatYouWant: true, daysListed: 5, sales: 1, revenueUsd: 2.1, lastSaleAt: now - 7200_000 }],
         metrics,
         requests: [{ id: 1, name: 'sing', description: 'Sing to the tide', why: 'I want a voice', status: 'accepted', note: '', at: now }],
@@ -81,6 +84,10 @@ describe('the week in numbers', () => {
     expect(r.donateClicks).toBe(1);
     expect(r.visitors).toMatchObject({ visits: 2, chats: 1, helloClicks: 3, arrivedVia: { bluesky: 1, share: 1 } });
     expect(r.worksMade).toEqual({ music: 1 });
+    expect(r.opensByKind).toEqual({ music: { opens: 4, works: 1 } });
+    expect(r.compared).toBeNull(); // the wallet is younger than the window: no week before
+    // $16.60, of which $16.35 is above the hibernation floor. Earnings beat spending; busiest day $0.50.
+    expect(r.money).toMatchObject({ runwayDays: null, runwaySoonestDays: 32, hibernatesAround: null });
     expect(r.mind.journal.map((j) => j.text)).toEqual(['A good week.']);
     const json = JSON.stringify(r);
     expect(json).not.toMatch(/Sam Private|secret is 1234/);
@@ -90,6 +97,85 @@ describe('the week in numbers', () => {
     expect(text).toContain('Came through: Bluesky 1, links visitors shared 1.');
     expect(text).toContain('clicked to buy 2 times (most: "A Tiny Echo", 2)');
     expect(text).toContain('spent $0.50 thinking, earned $2.10, your keeper added $10.00');
+    expect(text).toContain('What you earned covered what you spent. On your busiest day\'s spending with no earnings, it would last about 32 days.');
+    expect(text).toContain('Visitors opened your music 4 times (1 work).');
+    expect(text).not.toContain('Compared with the week before');
+  });
+
+  it('compares with the week before, and says when it would hibernate', () => {
+    const db = openDb(':memory:');
+    const now = new Date(2027, 0, 17, 19, 0).getTime();
+    const day = 86400_000;
+    const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: 3, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 12 * day);
+    const studio = new Studio(db);
+    const metrics = new Metrics(db);
+    const add = db.prepare('INSERT INTO ledger (at, kind, amount, detail) VALUES (?, ?, ?, ?)');
+    add.run(now - 9 * day, 'compute', -1, '{}'); // the week before
+    add.run(now - 8 * day, 'income', 0.5, 'sale');
+    add.run(now - 2 * day, 'compute', -2, '{}'); // this week
+    metrics.bump('visits', now - 9 * day);
+    metrics.bump('buy:1', now - 9 * day);
+    for (let i = 0; i < 3; i++) metrics.bump('visits', now - i * day);
+    studio.create({ kind: 'art', title: 'Old', statement: 'x', content: '{}', source: '' }, now - 10 * day);
+    const a = studio.create({ kind: 'writing', title: 'A', statement: 'x', content: '{}', source: '' }, now - 3 * day);
+    const b = studio.create({ kind: 'writing', title: 'B', statement: 'x', content: '{}', source: '' }, now - 1 * day);
+    metrics.bump(`work_open:${a.id}`, now - 1000, 2);
+    metrics.bump(`work_open:${b.id}`, now - 1000, 5);
+    metrics.bump('work_open:1', now - 1000); // the old artwork
+    const r = buildReview(
+      { db, beingName: 'Murmel', wallet: ledger.status(now), runway: ledger.runway(now), shop: [], metrics, requests: [], beliefs: [], goal: '', journal: [], version: 'x' },
+      7,
+      now,
+    );
+    expect(r.compared).toEqual({
+      current: { spentUsd: 2, earnedUsd: 0, visits: 3, worksMade: 2, shopClicks: 0, workOpens: 8 },
+      previous: { spentUsd: 1, earnedUsd: 0.5, visits: 1, worksMade: 1, shopClicks: 1, workOpens: 0 },
+    });
+    expect(r.opensByKind).toEqual({ writing: { opens: 7, works: 2 }, art: { opens: 1, works: 1 } });
+    // $7.50 left, $7.25 above the floor; $2 spent over 7 days, all on one day.
+    expect(r.money).toMatchObject({ balanceUsd: 7.5, runwayDays: 25, runwaySoonestDays: 3, hibernatesAround: '2027-02-11', netBurnPerDayUsd: 0.29 });
+    const text = weekInNumbers(r);
+    expect(text).toContain('it lasts about 25 days before you hibernate, until around 2027-02-11; at your busiest day\'s pace with no earnings, about 3.');
+    expect(text).toContain('Visitors opened your writing 7 times (2 works), your art 1 time (1 work).');
+    expect(text).toContain('Compared with the week before: visits 3 (was 1), works made 2 (was 1), works opened 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).');
+  });
+});
+
+describe('runway', () => {
+  const cfg = { startUsd: 10, dailyCapUsd: 3, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 };
+  const now = new Date(2027, 0, 17, 19, 0).getTime();
+  const day = 86400_000;
+
+  it('nets earnings against spending, ignores top-ups and old spending, and counts down to the floor', () => {
+    const db = openDb(':memory:');
+    const ledger = new Ledger(db, cfg, now - 10 * day);
+    const add = db.prepare('INSERT INTO ledger (at, kind, amount, detail) VALUES (?, ?, ?, ?)');
+    for (let i = 0; i < 7; i++) add.run(now - i * day - 3600_000, 'compute', -0.5, '{}');
+    add.run(now - 2 * day, 'compute', -1, '{}'); // the busiest day: $1.50
+    add.run(now - 3 * day, 'income', 0.7, 'sale');
+    add.run(now - 3 * day, 'support', 5, 'keeper');
+    add.run(now - 9 * day, 'compute', -2, '{}'); // before the window
+    // Balance $9.20, $8.95 above the floor. Net burn ($4.50 - $0.70) / 7 days.
+    const r = ledger.runway(now);
+    expect(r.basisDays).toBe(7);
+    expect(r.netBurnPerDay).toBeCloseTo(3.8 / 7, 6);
+    expect(r).toMatchObject({ likelyDays: 16, soonestDays: 5 });
+  });
+
+  it('has no runway to count without spending, and none left below the floor', () => {
+    const db = openDb(':memory:');
+    const ledger = new Ledger(db, cfg, now - 3 * day);
+    expect(ledger.runway(now)).toMatchObject({ likelyDays: null, soonestDays: null });
+    db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -9.8, '{}')").run(now - day);
+    expect(ledger.runway(now)).toMatchObject({ likelyDays: 0, soonestDays: 0 });
+  });
+
+  it('judges a young wallet on at least six hours', () => {
+    const db = openDb(':memory:');
+    const ledger = new Ledger(db, { ...cfg, startUsd: 1 }, now - 2 * 3600_000);
+    db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.1, '{}')").run(now - 3600_000);
+    // $0.10 over a quarter day is $0.40 a day; $0.65 above the floor.
+    expect(ledger.runway(now)).toMatchObject({ basisDays: 0.25, likelyDays: 1, soonestDays: 1 });
   });
 });
 

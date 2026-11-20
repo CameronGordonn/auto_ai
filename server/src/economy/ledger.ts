@@ -81,6 +81,17 @@ export interface WalletStatus {
   capReached: boolean;
 }
 
+/** How long the wallet lasts, judged on the last week (or the wallet's life, if younger; at least 6 h). */
+export interface Runway {
+  basisDays: number;
+  /** Average spend minus earnings per day. The keeper's top-ups are not earnings. */
+  netBurnPerDay: number;
+  /** Days until hibernation at that net pace; null when earnings cover spending. */
+  likelyDays: number | null;
+  /** Days until hibernation at the busiest day's spend, earning nothing; null with no spending. */
+  soonestDays: number | null;
+}
+
 function startOfDay(now: number): number {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
@@ -167,6 +178,30 @@ export class Ledger {
     const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
     const days = Math.min(3, Math.max(0.25, (now - first) / 86400_000));
     return this.spentSince(now - days * 86400_000) / days;
+  }
+
+  /** Days left before hibernation, as a likely figure (net of earnings) and a soonest one (busiest day, no earnings). */
+  runway(now = Date.now()): Runway {
+    const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
+    const basisDays = Math.min(7, Math.max(0.25, (now - first) / 86400_000));
+    const from = now - basisDays * 86400_000;
+    const rows = this.db.prepare("SELECT at, kind, amount FROM ledger WHERE kind IN ('compute', 'income', 'refund') AND at >= ? AND at <= ?").all(from, now) as Array<{ at: number; kind: LedgerKind; amount: number }>;
+    let spent = 0;
+    let earned = 0;
+    const perDay = new Map<number, number>();
+    for (const r of rows) {
+      if (r.kind !== 'compute') earned += r.amount;
+      else {
+        spent -= r.amount;
+        perDay.set(startOfDay(r.at), (perDay.get(startOfDay(r.at)) ?? 0) - r.amount);
+      }
+    }
+    const netBurnPerDay = (spent - earned) / basisDays;
+    // A young wallet's only day is a partial one, so never judge the busiest day below the average pace.
+    const busiest = Math.max(spent / basisDays, ...perDay.values());
+    const usable = Math.max(0, this.balance() - this.cfg.hibernateBelowUsd);
+    const daysAt = (burn: number) => (burn > 1e-9 ? Math.floor(usable / burn) : null);
+    return { basisDays, netBurnPerDay, likelyDays: daysAt(netBurnPerDay), soonestDays: daysAt(busiest) };
   }
 
   /** Whether the being may think right now. */
