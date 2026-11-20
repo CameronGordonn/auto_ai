@@ -160,7 +160,7 @@ describe('thinking less when nothing happens', () => {
     expect(d.at[before + 1] - d.at[before]).toBe(60_000);
   });
 
-  it('reflects in normal mode by default, while birth stays deep', async () => {
+  it('reflects on a quiet stretch in quick mode, while birth stays deep', async () => {
     const d = new Idle();
     const { world, memory, brain, t0 } = setup(d);
     let now = t0;
@@ -168,10 +168,30 @@ describe('thinking less when nothing happens', () => {
     for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
     now += 6000; // the first moment comes a few seconds after birth
     world.tick(6000, now);
-    await brain.step(now); // a moment, then a reflection
+    await brain.step(now); // an idle moment, then a reflection
     expect(d.modes[0]).toBe('deep');
-    expect(d.modes.at(-1)).toBe('normal');
+    expect(d.modes.at(-1)).toBe('quick');
     expect(d.modes.length).toBe(3);
+  });
+
+  it('reflects at REFLECT_MODE every time when adaptive reflection is off', async () => {
+    const d = new Idle();
+    const { db, world, memory, t0 } = setup(d);
+    let now = t0;
+    const fixed = new Brain(db, world, memory, new Ledger(db, cfg, now), d, new Studio(db), new Gateway(db, new Studio(db), gatewayConfigFromEnv({}), {}, () => {}, () => 'Test'), new AbilityBook(db, () => {}), {
+      thinkIntervalMs: 1000,
+      maxActionsPerMoment: 5,
+      reflectImportanceThreshold: 40,
+      recallK: 8,
+      reflectMode: 'normal',
+      reflectAdaptive: false,
+    });
+    await fixed.step(now); // birth
+    for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
+    now += 6000;
+    world.tick(6000, now);
+    await fixed.step(now);
+    expect(d.modes.at(-1)).toBe('normal');
   });
 });
 
@@ -243,5 +263,8 @@ describe('seeing how it spent its time', () => {
     expect(seen[0]).toContain('- looking around: 1');
     expect(seen[0]).toContain('- resting and sleep: 1');
     expect(kvGet<{ tally: { moments: number } }>(db, 'brain')!.tally.moments).toBe(0); // seen; a new count starts
+    // Looking around and a nap is a routine stretch: a quick reflection, and the event says why.
+    const ev = recentEvents(db, 10).find((e) => (e.data as { reflection?: boolean } | undefined)?.reflection);
+    expect(ev?.data).toMatchObject({ reflection: true, mode: 'quick', why: 'routine: 1 moments, 0 idle, 2 actions of 2 kinds, making 0, people 0' });
   });
 });
