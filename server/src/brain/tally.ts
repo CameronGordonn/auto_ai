@@ -1,5 +1,6 @@
 // How the being spent its moments since it last reflected: a plain count by kind of activity, shown when it
 // reflects. It draws its own conclusions; this only lets it see its own pattern.
+import type { ThinkingMode } from '../../../shared/types.js';
 
 /** Kinds of activity, in the order they are named when none were done. */
 export const ACTIVITIES = {
@@ -90,4 +91,35 @@ export function tallyText(t: Tally): string {
     (t.idle ? `\n- moments when you did nothing: ${t.idle}` : '') +
     (none.length ? `\nNothing on: ${none.map((a) => ACTIVITIES[a]).join('; ')}.` : '')
   );
+}
+
+/** Activities that make up an ordinary stretch: getting about, resting, eating, looking, handling things. */
+const ROUTINE: readonly Activity[] = ['moving', 'rest', 'food', 'looking', 'handling'];
+const MODES: readonly ThinkingMode[] = ['quick', 'normal', 'deep'];
+const atMost = (m: ThinkingMode, ceiling: ThinkingMode): ThinkingMode => MODES[Math.min(MODES.indexOf(m), MODES.indexOf(ceiling))];
+
+/**
+ * The model a reflection on this stretch is worth, up to the keeper's ceiling. This is cost routing only: the
+ * reflection is asked the same question and shown the same things whichever model runs it.
+ * - quick: nothing done, mostly idle moments, or a routine stretch with no making and no people;
+ * - normal: several kinds of activity, or any making or time with people;
+ * - deep: a broad stretch with plenty of making and time with people.
+ * `visitors` counts visitor memories since the last reflection (people who came by, even if it didn't answer).
+ */
+export function reflectModeFor(t: Tally, ceiling: ThinkingMode, visitors = 0): { mode: ThinkingMode; why: string } {
+  const counts = Object.values(t.acts).map((n) => n ?? 0);
+  const acts = counts.reduce((s, n) => s + n, 0);
+  const kinds = counts.filter((n) => n > 0).length;
+  const making = t.acts.making ?? 0;
+  const people = (t.acts.people ?? 0) + visitors;
+  const routine = ROUTINE.reduce((s, a) => s + (t.acts[a] ?? 0), 0);
+  const facts = `${t.moments} moments, ${t.idle} idle, ${acts} actions of ${kinds} kinds, making ${making}, people ${people}`;
+  let mode: ThinkingMode;
+  let why: string;
+  if (people === 0 && (acts === 0 || (t.moments > 0 && t.idle / t.moments >= 0.6))) [mode, why] = ['quick', 'quiet'];
+  else if (making === 0 && people === 0 && routine / acts >= 0.75) [mode, why] = ['quick', 'routine'];
+  else if (kinds >= 6 && making >= 2 && people >= 1) [mode, why] = ['deep', 'full'];
+  else if (kinds >= 4 || making > 0 || people > 0) [mode, why] = ['normal', 'varied'];
+  else [mode, why] = ['quick', 'narrow'];
+  return { mode: atMost(mode, ceiling), why: `${why}: ${facts}` };
 }

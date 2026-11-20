@@ -10,7 +10,7 @@ import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
-import { countMoment, emptyTally, tallyText, type Tally } from './tally.js';
+import { countMoment, emptyTally, reflectModeFor, tallyText, type Tally } from './tally.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
@@ -26,8 +26,10 @@ export interface BrainOptions {
   recallK: number;
   /** When nothing is happening, the gap between moments doubles up to this. Keep it under 5 min so the prompt cache stays warm. */
   idleMaxIntervalMs: number;
-  /** Thinking mode used for reflection. Deep reflections were ~80% of spend in the dry run. */
+  /** The most capable mode a reflection may use (deep reflections were ~80% of spend in the dry run). */
   reflectMode: ThinkingMode;
+  /** Choose each reflection's mode from the tally, up to reflectMode; the weekly look-back always uses reflectMode. */
+  reflectAdaptive: boolean;
 }
 
 const DEFAULT_OPTS: BrainOptions = {
@@ -37,6 +39,7 @@ const DEFAULT_OPTS: BrainOptions = {
   recallK: 8,
   idleMaxIntervalMs: Number(process.env.IDLE_MAX_INTERVAL_S ?? 270) * 1000,
   reflectMode: (['quick', 'normal', 'deep'] as const).find((m) => m === process.env.REFLECT_MODE) ?? 'normal',
+  reflectAdaptive: process.env.REFLECT_ADAPTIVE !== 'false',
 };
 
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
@@ -328,6 +331,10 @@ export class Brain {
     if (!this.ledger.canThink(now).ok) return;
     const recent = this.memory.since(this.state.lastReflectionAt).slice(-60);
     if (!recent.length && !focus) return;
+    const choice =
+      focus || !this.opts.reflectAdaptive
+        ? { mode: this.opts.reflectMode, why: focus ? 'weekly look-back' : 'fixed' }
+        : reflectModeFor(this.state.tally ?? emptyTally(), this.opts.reflectMode, recent.filter((m) => m.kind === 'visitor').length);
     const d = await this.call(
       {
         system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
@@ -339,7 +346,7 @@ export class Brain {
           (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
         tools: [REFLECT_TOOL],
-        mode: this.opts.reflectMode,
+        mode: choice.mode,
       },
       now,
     );
@@ -359,7 +366,7 @@ export class Brain {
       for (const i of insights) this.memory.add('reflection', i, 7, now);
       this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
       const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
-      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true } });
+      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true, mode: choice.mode, why: choice.why } });
     }
     this.saveState();
   }
