@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { costOf } from '../server/src/economy/ledger';
 import { AnthropicProvider, clientOptionsFromEnv, MAX_TOKENS_BY_EFFORT, type MessagesClient } from '../server/src/llm/anthropic';
 import type { DecideRequest } from '../server/src/llm/provider';
+import { cachedModes, Router } from '../server/src/llm/router';
 import { runDryRun } from '../scripts/lib/dry-run-core';
 import { summarize } from '../scripts/lib/spend';
 
@@ -105,6 +106,25 @@ describe('anthropic provider', () => {
     expect((b.tools as Array<Record<string, unknown>>).map((t) => t.strict)).toEqual([true, false]);
     expect(d).toMatchObject({ thought: 'hm', calls: [{ name: 'say', input: { text: 'hi' } }], stopReason: 'tool_use' });
     expect(d.usage).toEqual({ provider: 'anthropic', model: 'claude-haiku-5-5', inputTokens: 1500, outputTokens: 300, cacheReadTokens: 9000, cacheWriteTokens: 0 });
+  });
+
+  it('leaves the cache marker off when the provider is not cached', async () => {
+    const { client, bodies } = fakeClient({ usage: usage(), content: [{ type: 'text', text: 'hm' }] as never, stop_reason: 'end_turn' });
+    await new AnthropicProvider('claude-sonnet-5-5', 'medium', { client, cache: false }).decide({ ...req, mode: 'normal' });
+    const system = (bodies[0] as unknown as { system: Array<Record<string, unknown>> }).system;
+    expect(system).toEqual([{ type: 'text', text: req.system }]);
+  });
+
+  it('caches only quick moments by default; PROMPT_CACHE_MODES overrides', () => {
+    expect(cachedModes({})).toEqual(['quick']);
+    expect(cachedModes({ PROMPT_CACHE_MODES: 'quick, normal,bogus' })).toEqual(['quick', 'normal']);
+    expect(cachedModes({ PROMPT_CACHE_MODES: '' })).toEqual([]);
+    const flags = (env: NodeJS.ProcessEnv) => {
+      const providers = (new Router({ ANTHROPIC_API_KEY: 'test', ...env }) as unknown as { providers: Record<string, { cache: boolean }> }).providers;
+      return { quick: providers.quick.cache, normal: providers.normal.cache, deep: providers.deep.cache };
+    };
+    expect(flags({})).toEqual({ quick: true, normal: false, deep: false });
+    expect(flags({ PROMPT_CACHE_MODES: 'quick,deep' })).toEqual({ quick: true, normal: false, deep: true });
   });
 
   it('gives deeper effort more room so thinking does not eat the whole budget', () => {

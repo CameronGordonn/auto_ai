@@ -24,6 +24,12 @@ export interface AnthropicOptions {
   maxRetries?: number;
   timeoutMs?: number;
   client?: MessagesClient;
+  /**
+   * Mark the system block (and the tools before it) for the prompt cache. A write costs 1.25x base input
+   * and only pays off if this model is called again within the 5-minute TTL: true for quick moments
+   * (about a minute apart), not for reflections on Sonnet/Opus, which are hours apart. Default true.
+   */
+  cache?: boolean;
 }
 
 export function clientOptionsFromEnv(env = process.env): { maxRetries: number; timeout: number } {
@@ -36,6 +42,7 @@ export function clientOptionsFromEnv(env = process.env): { maxRetries: number; t
 export class AnthropicProvider implements LLMProvider {
   readonly name = 'anthropic';
   readonly maxTokens: number;
+  readonly cache: boolean;
   private client: MessagesClient;
 
   constructor(
@@ -44,6 +51,7 @@ export class AnthropicProvider implements LLMProvider {
     opts: AnthropicOptions = {},
   ) {
     this.maxTokens = opts.maxTokens ?? MAX_TOKENS_BY_EFFORT[effort] ?? 4000;
+    this.cache = opts.cache ?? true;
     const env = clientOptionsFromEnv();
     this.client =
       opts.client ??
@@ -76,9 +84,10 @@ export class AnthropicProvider implements LLMProvider {
       // Forced tool_choice is a 400 on Opus/Sonnet 5.5; auto is required.
       tool_choice: { type: 'auto' },
       // Tools + system are byte-stable between ticks, so they're cached together (the marker on
-      // system covers the tools that precede it). Thinks every ~60s, so the 5-minute TTL stays warm.
+      // system covers the tools that precede it). Only for modes called often enough to read it back
+      // within the 5-minute TTL (see AnthropicOptions.cache).
       tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: !this.strictOff && (t.strict ?? true) })),
-      system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
+      system: [this.cache ? { type: 'text', text: req.system, cache_control: { type: 'ephemeral' } } : { type: 'text', text: req.system }],
       messages: [{ role: 'user', content: req.perception }],
     });
     const usage = usageOf(response, this.name);

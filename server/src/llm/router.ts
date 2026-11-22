@@ -13,11 +13,24 @@ const DEFAULTS: Record<ThinkingMode, string> = {
   deep: 'anthropic:claude-opus-5-5:high',
 };
 
-export function parseProvider(spec: string): LLMProvider {
+/**
+ * Modes whose calls come close enough together to read a prompt-cache write back within its 5-minute TTL.
+ * Quick moments are about a minute apart; normal/deep run reflections hours apart, where a write is a
+ * 1.25x premium never read. Override with PROMPT_CACHE_MODES, e.g. "quick,normal" (or "" for none).
+ */
+export function cachedModes(env: NodeJS.ProcessEnv = process.env): ThinkingMode[] {
+  const raw = env.PROMPT_CACHE_MODES ?? 'quick';
+  return raw.split(',').map((m) => m.trim()).filter((m): m is ThinkingMode => m === 'quick' || m === 'normal' || m === 'deep');
+}
+
+export function parseProvider(spec: string, opts: { cache?: boolean } = {}): LLMProvider {
   const [kind, model, effort] = spec.split(':');
   switch (kind) {
     case 'anthropic':
-      return new AnthropicProvider(model, (effort as Effort) || 'low', process.env.ANTHROPIC_MAX_TOKENS ? { maxTokens: Number(process.env.ANTHROPIC_MAX_TOKENS) } : {});
+      return new AnthropicProvider(model, (effort as Effort) || 'low', {
+        ...(process.env.ANTHROPIC_MAX_TOKENS ? { maxTokens: Number(process.env.ANTHROPIC_MAX_TOKENS) } : {}),
+        cache: opts.cache ?? true,
+      });
     case 'ollama':
       return new OllamaProvider(model);
     case 'mock':
@@ -42,10 +55,11 @@ export class Router {
       if (spec.startsWith('anthropic:') && noKey && !env[key] && !fallback) spec = 'mock';
       this.specs[mode] = spec;
     }
+    const cached = cachedModes(env);
     this.providers = {
-      quick: parseProvider(this.specs.quick),
-      normal: parseProvider(this.specs.normal),
-      deep: parseProvider(this.specs.deep),
+      quick: parseProvider(this.specs.quick, { cache: cached.includes('quick') }),
+      normal: parseProvider(this.specs.normal, { cache: cached.includes('normal') }),
+      deep: parseProvider(this.specs.deep, { cache: cached.includes('deep') }),
     };
   }
 
