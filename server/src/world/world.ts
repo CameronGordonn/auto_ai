@@ -86,6 +86,8 @@ export class World {
   readonly present = new Map<string, number>();
   agent: AgentState;
   private listeners = new Set<Listener>();
+  /** Tools being run right now, innermost last (a ritual runs tools inside its own call). */
+  private toolStack: string[] = [];
   private dirty = false;
   /** When each kind of wild food last gathered again (kind → ms). */
   private lastWildAt: Record<string, number>;
@@ -322,7 +324,22 @@ export class World {
     return () => this.listeners.delete(fn);
   }
 
+  /**
+   * Run a tool so that every event it emits records which tool it was (`data.tool`), for the weekly
+   * review and analysis that would otherwise have to guess the tool from the narrated sentence.
+   */
+  withTool<T>(tool: string, fn: () => T): T {
+    this.toolStack.push(tool);
+    try {
+      return fn();
+    } finally {
+      this.toolStack.pop();
+    }
+  }
+
   emit(e: Omit<WorldEvent, 'id' | 'at'> & { at?: number }): WorldEvent {
+    const tool = this.toolStack.at(-1);
+    if (tool && e.data?.tool === undefined) e = { ...e, data: { ...e.data, tool } };
     const event = insertEvent(this.db, { ...e, at: e.at ?? Date.now() });
     for (const l of this.listeners) l({ kind: 'event', event });
     return event;

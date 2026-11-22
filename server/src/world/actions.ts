@@ -499,6 +499,10 @@ function describeHere(world: World): string {
 }
 
 export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult {
+  return ctx.world.withTool(call.name, () => runAction(ctx, call));
+}
+
+function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   const { world, memory, now } = ctx;
   const a = world.agent;
   const input = call.input ?? {};
