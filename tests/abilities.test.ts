@@ -11,6 +11,7 @@ import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
 import { validateScore } from '../server/src/studio/music';
 import { executeAction } from '../server/src/world/actions';
+import { recentEvents } from '../server/src/db';
 import { World } from '../server/src/world/world';
 
 const HOUR = 3600_000;
@@ -256,5 +257,21 @@ describe('gumroad', () => {
     sales.handle({ ...base, id: 'c', created_at: '2030-01-01T00:00:00Z' }, now); // future dates are not believed
     const at = (id: string) => (db.prepare('SELECT at FROM store_sales WHERE id = ?').get(id) as { at: number }).at;
     expect([at('a'), at('b'), at('c')]).toEqual([Date.parse('2026-10-30T09:00:00Z'), now, now]);
+  });
+});
+
+describe('event data records the tool', () => {
+  it('tags each event with the tool that emitted it, including steps inside a ritual', () => {
+    const { act, db, world } = setup();
+    const before = recentEvents(db, 1).at(-1)?.id ?? 0;
+    act('set_goal', { goal: 'watch the tide come in' });
+    act('propose_ability', greeting);
+    act('perform_ritual', { name: 'morning_greeting', args: { words: 'hello, shore' } });
+    const events = recentEvents(db, 50, before);
+    expect(events.find((e) => /tide/.test(e.text))?.data?.tool).toBe('set_goal');
+    expect(events.find((e) => e.text.includes('hello, shore'))?.data?.tool).toBe('say');
+    expect(events.every((e) => typeof e.data?.tool === 'string')).toBe(true);
+    // Outside a tool, nothing is added.
+    expect(world.emit({ type: 'system', actor: 'world', text: 'Night falls.' }).data).toBeUndefined();
   });
 });
