@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
+import type { PublicRunway } from '../../shared/runway';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
 import { helloText } from './hello';
+import { walletHtml, type WalletView } from './runway-words';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
@@ -376,17 +378,10 @@ let live = false;
 
 async function loadWallet() {
   try {
-    const { status } = await (await fetch('/api/wallet')).json();
-    const days = status.burnPerDay > 0 ? Math.floor(status.balance / status.burnPerDay) : null;
-    const usd = (n: number) => `$${n.toFixed(2)}`;
-    const runway = status.hibernating
-      ? ', not enough to think, so it is hibernating'
-      : days === null
-        ? ''
-        : `, enough to think for about ${days} day${days === 1 ? '' : 's'}`;
-    $('wallet').innerHTML =
-      `<p title="Real money. Every thought costs a little.">Its wallet holds ${usd(status.balance)}${runway}. ` +
-      `It spent ${usd(status.spentToday)} today and earned ${usd(status.incomeLast7d)} this week.</p>`;
+    const { status, runway } = (await (await fetch('/api/wallet')).json()) as { status: WalletView; runway?: PublicRunway };
+    // The server's runway, so the page and the being's own numbers can't disagree. Links are checked again here.
+    const r = runway ? { ...runway, supportUrl: safeUrl(runway.supportUrl ?? '') ?? null } : undefined;
+    $('wallet').innerHTML = walletHtml(status, r, agent?.identity.name || 'it');
   } catch {
     /* server restarting */
   }

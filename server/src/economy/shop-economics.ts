@@ -1,6 +1,9 @@
 // What a sale is worth to the being after the store's fee, and how many sales or patrons would cover its
 // thinking. Facts for its own judgment: the prices and what it sells stay its own choice.
+import type { PublicRunway } from '../../../shared/runway.js';
 import type { ShopLine } from '../gateway/queue.js';
+import { dayOf } from '../world/digest.js';
+import type { Runway } from './ledger.js';
 
 /** The store's fee on one sale: a share of the price plus a fixed amount. */
 export interface FeeEstimate {
@@ -81,4 +84,21 @@ export function breakEvenText(b: BreakEven | null): string {
     `At this pace your thinking costs about $${b.costUsd.toFixed(2)} every 30 days.` +
     (options.length ? ` Covering that takes about ${options.join(' or ')}, after the store's fees.` : '')
   );
+}
+
+/** The example gift on the public page (the keeper's choice, #75): big enough that the store's fixed fee doesn't eat it. */
+export const EXAMPLE_GIFT_USD = 3;
+
+/** The runway for the public page. A gift's days come from what it leaves after the fee, at the recent net pace. */
+export function publicRunway(r: Runway, hibernating: boolean, fee: FeeEstimate, supportUrl: string | null, now: number): PublicRunway {
+  const days = hibernating ? null : r.likelyDays;
+  const kept = keptAt(EXAMPLE_GIFT_USD, fee);
+  return {
+    days,
+    untilDay: days !== null ? dayOf(now + days * 86400_000) : null,
+    selfSufficient: !hibernating && r.likelyDays === null && r.soonestDays !== null,
+    hibernating,
+    gift: r.netBurnPerDay > 0 && kept > 0 ? { usd: EXAMPLE_GIFT_USD, days: Math.floor(kept / r.netBurnPerDay) } : null,
+    supportUrl: supportUrl && /^https:\/\//.test(supportUrl) ? supportUrl : null,
+  };
 }

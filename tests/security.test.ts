@@ -435,6 +435,11 @@ describe('server endpoints', () => {
     }
   });
 
+  it('shows the public runway as aggregates only', async () => {
+    const { runway } = await (await fetch(`${base}/api/wallet`)).json();
+    expect(Object.keys(runway).sort()).toEqual(['days', 'gift', 'hibernating', 'selfSufficient', 'supportUrl', 'untilDay']);
+  });
+
   it('sends nosniff on JSON, rejects bad bodies, locks out token guessing, and rate-limits the API', async () => {
     const r = await fetch(`${base}/api/charter`);
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');

@@ -6,6 +6,7 @@ import { Brain } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb } from './db.js';
 import { configFromEnv, Ledger } from './economy/ledger.js';
+import { feeEstimateFromEnv, publicRunway } from './economy/shop-economics.js';
 import { GitHubPublisher, ManualShopPublisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv } from './gateway/policy.js';
@@ -316,7 +317,13 @@ const server = createServer(async (req, res) => {
         const next = day < today ? dayOf(dayBounds(day)!.to + 12 * 3600_000) : null;
         return json(res, 200, { ...buildDigest(db, day, world.agent.identity.name || 'It'), today: day === today, prev, next });
       }
-      if (path === '/api/wallet') return json(res, 200, { status: ledger.status(), recent: ledger.recent(30) });
+      if (path === '/api/wallet') {
+        const now = Date.now();
+        const status = ledger.status(now);
+        // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
+        const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), gateway.supportLink(), now);
+        return json(res, 200, { status, runway, recent: ledger.recent(30) });
+      }
       if (path === '/api/mind') return json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity });
       if (path === '/api/artifacts') return json(res, 200, studio.list(60).map(publicArtifact));
       if (path === '/api/releases') return json(res, 200, gateway.list('published').map(({ externalId: _e, ...p }) => p));
