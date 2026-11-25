@@ -75,6 +75,15 @@ export class Studio {
     return this.get(Number(info.lastInsertRowid))!;
   }
 
+  /** The earliest other work with this title (trimmed, ignoring case), if there is one. */
+  sameTitle(title: string, exceptId: number): Pick<Artifact, 'id' | 'kind' | 'title'> | undefined {
+    const t = title.trim();
+    if (!t) return undefined;
+    return this.db
+      .prepare('SELECT id, kind, title FROM artifacts WHERE lower(trim(title)) = lower(?) AND id <> ? ORDER BY id LIMIT 1')
+      .get(t, exceptId) as Pick<Artifact, 'id' | 'kind' | 'title'> | undefined;
+  }
+
   get(id: number): Artifact | undefined {
     return this.row(this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as Record<string, unknown> | undefined);
   }
