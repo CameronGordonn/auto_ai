@@ -589,6 +589,15 @@ function plate(w: WorkSummary): string {
   );
 }
 
+/** This browser has signed in to the keeper's desk: its visits and clicks aren't counted. */
+const KEEPER_DEVICE = (() => {
+  try {
+    return localStorage.getItem('keeper') === '1';
+  } catch {
+    return false;
+  }
+})();
+
 // Arrived by a tagged link (?via=bluesky, mastodon, rss or share): count it once, then tidy the address
 // so a reload or a copied link doesn't count again. Counted here, not on the server, so link-preview bots don't count.
 {
@@ -616,6 +625,7 @@ function workStatus(w: WorkSummary): string {
 
 /** Count a click on the server (per day, never who). Never blocks the click. */
 function report(key: string) {
+  if (KEEPER_DEVICE) return;
   try {
     navigator.sendBeacon?.(`/api/click?k=${encodeURIComponent(key)}`);
   } catch {
@@ -746,7 +756,7 @@ function storedName(): string {
 }
 
 function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${KEEPER_DEVICE ? '?keeper=1' : ''}`);
   ws.onopen = () => {
     $('reconnect').hidden = true;
     const n = storedName();

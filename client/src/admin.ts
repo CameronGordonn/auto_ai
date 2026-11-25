@@ -38,6 +38,15 @@ try {
   /* storage blocked */
 }
 
+/** Signed in: from now on the island doesn't count this browser's visits or clicks (see client/src/main.ts). */
+function markKeeperDevice() {
+  try {
+    localStorage.setItem('keeper', '1');
+  } catch {
+    /* storage blocked */
+  }
+}
+
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
@@ -212,6 +221,7 @@ $('login').addEventListener('submit', async (e) => {
   }
   try {
     await render();
+    markKeeperDevice();
   } catch (err) {
     alert((err as Error).message);
   }
@@ -415,4 +425,4 @@ $('poll-sales').addEventListener('click', async () => {
   }
 });
 
-if (token) render().catch(() => ($('login').hidden = false));
+if (token) render().then(markKeeperDevice, () => ($('login').hidden = false));
