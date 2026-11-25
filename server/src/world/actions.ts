@@ -491,6 +491,11 @@ export const SOCIAL_TOOLS = new Set(['post_update', 'reply_to_mention']);
 
 const fail = (result: string): ActionResult => ({ ok: false, result });
 const okr = (result: string): ActionResult => ({ ok: true, result });
+/** A line for a new work's result when an earlier work has the same title. Information only: the work is made either way. */
+const repeatNote = (ctx: ActionContext, title: string, id: number): string => {
+  const prev = ctx.studio.sameTitle(title, id);
+  return prev ? ` note: you already have a work called "${prev.title}" (#${prev.id}).` : '';
+};
 
 function describeHere(world: World): string {
   const here = world.loc(world.agent.locationId);
@@ -641,7 +646,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} made an artwork: "${title}".`, data: { artifactId: art.id, kind: 'art' } });
       memory.add('event', `I made an artwork called "${title}" (#${art.id}). ${art.statement.slice(0, 200)}`, 6, now);
-      return okr(`created artwork #${art.id} (${r.nodeCount} shapes)`);
+      return okr(`created artwork #${art.id} (${r.nodeCount} shapes)` + repeatNote(ctx, title, art.id));
     }
     case 'take_photograph': {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
@@ -665,7 +670,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} took a photograph: "${title}".`, data: { artifactId: photo.id, kind: 'art', photograph: true } });
       memory.add('event', `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}. In it: ${inIt}.`, 6, now);
-      return okr(`took photograph #${photo.id} (${shot.scene.sky}, ${framing}). In the picture: ${inIt}.`);
+      return okr(`took photograph #${photo.id} (${shot.scene.sky}, ${framing}). In the picture: ${inIt}.` + repeatNote(ctx, title, photo.id));
     }
     case 'create_code_project': {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
@@ -679,7 +684,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} wrote a code project: "${title}".`, data: { artifactId: proj.id, kind: 'code' } });
       memory.add('event', `I wrote a code project called "${title}" (#${proj.id}).`, 5, now);
-      return okr(`created code project #${proj.id}`);
+      return okr(`created code project #${proj.id}` + repeatNote(ctx, title, proj.id));
     }
     case 'exhibit': {
       if (a.locationId !== 'gallery') return fail('you must be at The Gallery to hang work');
@@ -959,7 +964,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       world.emit({ type: 'action', actor: 'agent', text: `${name} wrote a ${form.replace('_', ' ')}: "${title}".`, data: { artifactId: w.id, kind: 'writing' } });
       memory.add('event', `I wrote a ${form} called "${title}" (#${w.id}).`, 5, now);
       world.lift(0.05);
-      return okr(`wrote #${w.id}`);
+      return okr(`wrote #${w.id}` + repeatNote(ctx, title, w.id));
     }
     case 'compose_music': {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
@@ -974,7 +979,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} composed "${title}" (${Math.round(v.seconds)}s).`, data: { artifactId: m.id, kind: 'music' } });
       memory.add('event', `I composed a piece called "${title}" (#${m.id}).`, 5, now);
-      return okr(`composed #${m.id}, ${Math.round(v.seconds)} seconds long`);
+      return okr(`composed #${m.id}, ${Math.round(v.seconds)} seconds long` + repeatNote(ctx, title, m.id));
     }
     case 'perform': {
       const w = ctx.studio.get(Number(input.artifact_id));

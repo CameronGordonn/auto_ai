@@ -178,6 +178,22 @@ describe('writing and music', () => {
     expect(validateScore({ instrument: 'sine', tempo: 40, notes: [{ pitch: 'C4', beat: 200, length: 1 }] }).ok).toBe(false); // too long
   });
 
+  it('tells Murmel when a new work repeats an earlier title, and still makes it', () => {
+    const { act, studio, world } = setup();
+    world.agent.needs.energy = 1;
+    const first = act('write', { form: 'poem', title: 'Dawn Over a Single Shell', text: 'The water keeps its own time, and so do I.', statement: 'short' });
+    expect(first.ok).toBe(true);
+    expect(first.result).not.toContain('already have');
+    const again = act('create_artwork', { title: '  dawn over a single SHELL ', statement: 'Circles.', program: { background: '#ffffff', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 100, fill: '#335577' }] } });
+    expect(again.ok).toBe(true);
+    const firstId = studio.list().at(-1)!.id;
+    expect(again.result).toContain(`note: you already have a work called "Dawn Over a Single Shell" (#${firstId}).`);
+    expect(studio.list()).toHaveLength(2);
+    const fresh = act('compose_music', { title: 'Dusk Loop', statement: 'a loop', score: { instrument: 'pluck', tempo: 100, notes: [{ pitch: 'E4', beat: 0, length: 1 }] } });
+    expect(fresh.ok).toBe(true);
+    expect(fresh.result).not.toContain('already have');
+  });
+
   it('writes, composes and performs', () => {
     const { act, studio, world } = setup();
     const w = act('write', { form: 'poem', title: 'Low Tide', text: 'The water keeps its own time, and so do I.', statement: 'short' });

@@ -10,7 +10,7 @@ import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
-import { countMoment, emptyTally, reflectModeFor, tallyText, type Tally } from './tally.js';
+import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyText, type Tally } from './tally.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
@@ -30,6 +30,8 @@ export interface BrainOptions {
   reflectMode: ThinkingMode;
   /** Choose each reflection's mode from the tally, up to reflectMode; the weekly look-back always uses reflectMode. */
   reflectAdaptive: boolean;
+  /** Completed actions since the last reflection before a nap reflects (a long sleep needs only one). */
+  reflectMinActions: number;
 }
 
 const DEFAULT_OPTS: BrainOptions = {
@@ -40,6 +42,7 @@ const DEFAULT_OPTS: BrainOptions = {
   idleMaxIntervalMs: Number(process.env.IDLE_MAX_INTERVAL_S ?? 270) * 1000,
   reflectMode: (['quick', 'normal', 'deep'] as const).find((m) => m === process.env.REFLECT_MODE) ?? 'normal',
   reflectAdaptive: process.env.REFLECT_ADAPTIVE !== 'false',
+  reflectMinActions: Math.max(1, Number(process.env.REFLECT_MIN_ACTIONS) || 12),
 };
 
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
@@ -284,23 +287,25 @@ export class Brain {
     }
 
     this.lastResults = [];
-    let wentToSleep = false;
-    countMoment((this.state.tally ??= emptyTally()), d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name));
+    let sleepMinutes = 0;
+    const tally = (this.state.tally ??= emptyTally());
+    countMoment(tally, d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name));
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
       const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, ledger: this.ledger, now }, call);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
-      if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
+      countDone(tally, call.name, r.ok);
+      if (call.name === 'sleep_for' && r.ok) sleepMinutes = Math.round((this.world.agent.sleepUntil - now) / 60_000);
     }
     // Idle backoff: 1×, 2×, 4×… the base interval while nothing comes from outside, capped.
     const gap = Math.min(this.opts.idleMaxIntervalMs, this.opts.thinkIntervalMs * 2 ** Math.max(0, this.quietStreak - 1));
     this.nextThinkAt = now + Math.max(this.opts.thinkIntervalMs, gap);
     this.saveState();
 
-    // Reflect when enough has happened, or when settling down to sleep after an eventful stretch.
+    // Reflect when enough has happened, or when going to sleep after doing enough since the last reflection.
     const accumulated = this.memory.importanceSince(this.state.lastReflectionAt);
-    if (accumulated >= this.opts.reflectImportanceThreshold || (wentToSleep && accumulated >= 15)) {
-      await this.reflect(now);
-    }
+    const trigger =
+      accumulated >= this.opts.reflectImportanceThreshold ? 'importance' : sleepMinutes > 0 ? napReflects(tally, sleepMinutes, this.opts.reflectMinActions) : null;
+    if (trigger) await this.reflect(now, undefined, trigger);
     await this.maybeLookBack(now);
   }
 
@@ -327,7 +332,7 @@ export class Brain {
     return true;
   }
 
-  private async reflect(now: number, focus?: string): Promise<void> {
+  private async reflect(now: number, focus?: string, trigger: 'importance' | 'nap' | 'night' | 'look-back' = focus ? 'look-back' : 'importance'): Promise<void> {
     if (!this.ledger.canThink(now).ok) return;
     const recent = this.memory.since(this.state.lastReflectionAt).slice(-60);
     if (!recent.length && !focus) return;
@@ -351,6 +356,7 @@ export class Brain {
       now,
     );
     const call = d.calls.find((c) => c.name === 'reflect');
+    const done = this.state.tally?.done ?? 0;
     this.state.lastReflectionAt = now;
     if (call) {
       this.state.tally = emptyTally(); // seen; the next count starts now
@@ -366,7 +372,7 @@ export class Brain {
       for (const i of insights) this.memory.add('reflection', i, 7, now);
       this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
       const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
-      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true, mode: choice.mode, why: choice.why } });
+      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true, mode: choice.mode, why: choice.why, trigger, done } });
     }
     this.saveState();
   }
