@@ -8,6 +8,8 @@ import { hasLinkOrContact } from '../safety/text.js';
 import type { ToolCall, ToolDef } from '../llm/provider.js';
 import type { Memory } from '../brain/memory.js';
 import type { Gateway } from '../gateway/queue.js';
+import type { Ledger } from '../economy/ledger.js';
+import { breakEven, breakEvenText, feeEstimateFromEnv, keptText } from '../economy/shop-economics.js';
 import type { SocialGateway } from '../gateway/social/index.js';
 import { ART_PROGRAM_SCHEMA, renderArt } from '../studio/art.js';
 import { GALLERY_SLOTS, validateCodeFiles, WRITING_FORMS, type Studio } from '../studio/artifacts.js';
@@ -57,6 +59,8 @@ export interface ActionContext {
   social?: SocialGateway;
   /** Daily counts of visits, opens and clicks (no names or text), when the server provides them. */
   metrics?: Metrics;
+  /** The wallet, read only: its spending pace shows what would cover its thinking. */
+  ledger?: Pick<Ledger, 'runway'>;
   now: number;
   /** Set while a ritual runs, so rituals cannot nest. */
   inRitual?: boolean;
@@ -712,14 +716,16 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
       const lines = ctx.gateway.shopReport(now);
       const clicks = ctx.metrics?.totals(lastDays(7, now)) ?? null;
       const ago = (t: number | null) => (t === null ? 'never sold' : `last sale ${Math.max(0, Math.round((now - t) / 86400_000))} days ago`);
+      const fee = feeEstimateFromEnv();
       const shop = lines.length
         ? lines.map(
             (l) =>
-              `[listing ${l.listingId}] ${l.kind === 'work' ? '' : `${l.kind.replace('_', ' ')} `}"${l.title}": $${l.priceUsd.toFixed(2)}${l.payWhatYouWant ? '+' : ''}${l.kind === 'membership' ? '/month' : ''}, listed ${l.daysListed} days, ${l.sales} ${l.kind === 'membership' ? 'payments' : 'sold'}, earned $${l.revenueUsd.toFixed(2)}, ${ago(l.lastSaleAt)}` +
+              `[listing ${l.listingId}] ${l.kind === 'work' ? '' : `${l.kind.replace('_', ' ')} `}"${l.title}": $${l.priceUsd.toFixed(2)}${l.payWhatYouWant ? '+' : ''}${l.kind === 'membership' ? '/month' : ''}${keptText(l, fee)}, listed ${l.daysListed} days, ${l.sales} ${l.kind === 'membership' ? 'payments' : 'sold'}, earned $${l.revenueUsd.toFixed(2)}, ${ago(l.lastSaleAt)}` +
               (clicks ? `, ${clicks[`buy:${l.listingId}`] ?? 0} buy clicks this week` : ''),
           )
         : ['nothing of yours is for sale yet'];
-      return okr([...shop, ...(clicks ? attentionLines(clicks, ctx.studio) : [])].join('\n'));
+      const cover = ctx.ledger ? breakEvenText(breakEven(ctx.ledger.runway(now).spendPerDay, lines, fee)) : '';
+      return okr([...shop, ...(cover ? [cover] : []), ...(clicks ? attentionLines(clicks, ctx.studio) : [])].join('\n'));
     }
     case 'set_price':
       return ctx.gateway.reprice(Number(input.listing_id), Number(input.price_usd), input.pay_what_you_want === true, now);

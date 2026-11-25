@@ -108,6 +108,9 @@ describe('the week in numbers', () => {
     expect(text).toContain('spent $0.50 thinking, earned $2.10, your keeper added $10.00');
     expect(text).toContain('What you earned covered what you spent. On your busiest day\'s spending with no earnings, it would last about 32 days.');
     expect(text).toContain('Visitors opened your music 4 times (1 work).');
+    // What would cover its thinking: the listing's one real sale left $2.10.
+    expect(r.money.breakEven?.sale).toMatchObject({ priceUsd: 2, keptUsd: 2.1, listed: true });
+    expect(text).toMatch(/At this pace your thinking costs about \$\d+\.\d\d every 30 days\. Covering that takes about \d+ sales? at \$2\.00 or \d+ patrons? at \$3\.00 a month \(if you had a membership\), after the store's fees\./);
     expect(text).not.toContain('Compared with the week before');
   });
 
