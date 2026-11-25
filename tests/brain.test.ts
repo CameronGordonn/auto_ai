@@ -268,3 +268,54 @@ describe('seeing how it spent its time', () => {
     expect(ev?.data).toMatchObject({ reflection: true, mode: 'quick', why: 'routine: 1 moments, 0 idle, 2 actions of 2 kinds, making 0, people 0' });
   });
 });
+
+describe('reflecting by what it did, not by how often it naps', () => {
+  /** Each moment: look around, then sleep for `minutes`. Reflections are recorded with what triggered them. */
+  class Napper implements Decider {
+    reflections = 0;
+    constructor(public minutes = 5) {}
+    async decide(req: DecideRequest): Promise<Decision> {
+      const usage = { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+      if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
+      if (req.tools.some((t) => t.name === 'reflect')) {
+        this.reflections++;
+        return { thought: '', calls: [{ name: 'reflect', input: { insights: ['ok'], likes: [], dislikes: [] } }], usage };
+      }
+      return { thought: '', calls: [{ name: 'look_around', input: {} }, { name: 'sleep_for', input: { minutes: this.minutes } }], usage };
+    }
+  }
+  const reflectionData = (db: ReturnType<typeof openDb>) =>
+    recentEvents(db, 200)
+      .map((e) => e.data as { reflection?: boolean; trigger?: string; done?: number } | undefined)
+      .filter((d) => d?.reflection);
+
+  it('naps without reflecting until enough is done, then reflects on the whole stretch', async () => {
+    const d = new Napper(5);
+    const { db, world, brain, t0 } = setup(d);
+    let now = t0;
+    await brain.step(now); // birth
+    const doneBefore = kvGet<{ tally?: { done?: number } }>(db, 'brain')?.tally?.done ?? 0;
+    for (let i = 0; i < 30 && d.reflections === 0; i++) {
+      now += 6 * 60_000; // past the 5-minute nap
+      world.tick(6 * 60_000, now);
+      await brain.step(now);
+    }
+    expect(d.reflections).toBe(1);
+    const [r] = reflectionData(db);
+    expect(r).toMatchObject({ trigger: 'nap' });
+    expect(r!.done! - doneBefore).toBeGreaterThanOrEqual(12);
+    expect(kvGet<{ tally: { done: number } }>(db, 'brain')!.tally.done).toBe(0); // a new count starts
+  });
+
+  it('reflects when it settles down for a long sleep, even after a quiet stretch', async () => {
+    const d = new Napper(240);
+    const { db, world, brain, t0 } = setup(d);
+    let now = t0;
+    await brain.step(now); // birth
+    now += 6000;
+    world.tick(6000, now);
+    await brain.step(now); // one look around, then a long sleep
+    expect(d.reflections).toBe(1);
+    expect(reflectionData(db)[0]).toMatchObject({ trigger: 'night', done: 1 });
+  });
+});

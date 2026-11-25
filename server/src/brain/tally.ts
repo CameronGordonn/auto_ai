@@ -66,9 +66,11 @@ export interface Tally {
   /** Moments in which it did nothing at all. */
   idle: number;
   acts: Partial<Record<Activity, number>>;
+  /** Actions that succeeded, not counting going to sleep. Decides when a nap is worth a reflection. */
+  done?: number;
 }
 
-export const emptyTally = (): Tally => ({ moments: 0, idle: 0, acts: {} });
+export const emptyTally = (): Tally => ({ moments: 0, idle: 0, acts: {}, done: 0 });
 
 /** Count one moment of thought and the tools it used. */
 export function countMoment(t: Tally, tools: string[]): void {
@@ -79,6 +81,26 @@ export function countMoment(t: Tally, tools: string[]): void {
     if (a) t.acts[a] = (t.acts[a] ?? 0) + 1;
   }
 }
+
+/** Count an action that succeeded (going to sleep isn't an action for this purpose). */
+export function countDone(t: Tally, tool: string, ok: boolean): void {
+  if (ok && tool !== 'sleep_for') t.done = (t.done ?? 0) + 1;
+}
+
+/**
+ * Whether going to sleep now is worth a reflection. A nap reflects once enough was done since the last
+ * reflection, so the pace follows what it did rather than how often it naps; a shorter stretch rolls into the
+ * next. Settling down for a long sleep reflects if anything at all was done, so a quiet day still gets one.
+ */
+export function napReflects(t: Tally | undefined, sleepMinutes: number, minActions: number): 'nap' | 'night' | null {
+  const done = t?.done ?? 0;
+  if (done >= minActions) return 'nap';
+  if (sleepMinutes >= LONG_SLEEP_MINUTES && done >= 1) return 'night';
+  return null;
+}
+
+/** A sleep this long is settling down for the night (or a long rest), not a nap. */
+export const LONG_SLEEP_MINUTES = 180;
 
 /** "How you spent your time since you last reflected (34 moments): moving between places 15, …" */
 export function tallyText(t: Tally): string {

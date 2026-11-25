@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activityOf, countMoment, emptyTally, reflectModeFor, tallyText, type Tally } from '../server/src/brain/tally';
+import { activityOf, countDone, countMoment, emptyTally, LONG_SLEEP_MINUTES, napReflects, reflectModeFor, tallyText, type Tally } from '../server/src/brain/tally';
 import { WORLD_TOOLS } from '../server/src/world/actions';
 
 describe('how it spent its time', () => {
@@ -14,7 +14,7 @@ describe('how it spent its time', () => {
     countMoment(t, ['sleep_for']);
     countMoment(t, []);
     countMoment(t, ['eat', 'plant']);
-    expect(t).toEqual({ moments: 5, idle: 1, acts: { moving: 1, food: 3, looking: 1, rest: 1 } });
+    expect(t).toEqual({ moments: 5, idle: 1, acts: { moving: 1, food: 3, looking: 1, rest: 1 }, done: 0 }); // `done` counts results, which countMoment never sees
   });
 
   it('says it plainly, most first, and names what it did not do at all', () => {
@@ -55,5 +55,31 @@ describe('choosing the reflection model', () => {
     expect(reflectModeFor(full, 'normal').mode).toBe('normal');
     expect(reflectModeFor(full, 'quick').mode).toBe('quick');
     expect(reflectModeFor(tally(30, 2, { moving: 5, rest: 3, food: 2, making: 1, people: 3, shop: 1 }), 'deep').mode).toBe('normal'); // one work is not plenty
+  });
+});
+
+describe('when a nap is worth a reflection', () => {
+  const withDone = (done: number): Tally => ({ ...emptyTally(), done });
+
+  it('counts only actions that worked, and not going to sleep', () => {
+    const t = emptyTally();
+    countDone(t, 'eat', true);
+    countDone(t, 'write', false);
+    countDone(t, 'sleep_for', true);
+    countDone(t, 'move_to', true);
+    expect(t.done).toBe(2);
+  });
+
+  it('a nap reflects only once enough was done, and a short stretch carries forward', () => {
+    expect(napReflects(withDone(11), 30, 12)).toBeNull();
+    expect(napReflects(withDone(12), 30, 12)).toBe('nap');
+    expect(napReflects(withDone(5), 30, 4)).toBe('nap'); // REFLECT_MIN_ACTIONS sets the floor
+    expect(napReflects(undefined, 30, 12)).toBeNull(); // a tally saved before `done` existed starts at 0
+  });
+
+  it('a long sleep reflects if anything at all was done, so a quiet day still gets one', () => {
+    expect(napReflects(withDone(1), LONG_SLEEP_MINUTES, 12)).toBe('night');
+    expect(napReflects(withDone(0), 600, 12)).toBeNull();
+    expect(napReflects(withDone(1), LONG_SLEEP_MINUTES - 1, 12)).toBeNull();
   });
 });
