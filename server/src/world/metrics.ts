@@ -2,11 +2,20 @@
 // never who (no IPs, names or text are stored).
 import type { DB } from '../db.js';
 import { dayOf } from './digest.js';
+import { VIA_SOURCES, type ViaSource } from '../../../shared/via.js';
 
-/** Where a visitor arrived from, when the link said so (?via=...). Counted once per arrival, never who. */
-export const VIA_SOURCES = ['bluesky', 'mastodon', 'rss', 'share'] as const;
-export type ViaSource = (typeof VIA_SOURCES)[number];
-const VIA_LABEL: Record<ViaSource, string> = { bluesky: 'Bluesky', mastodon: 'Mastodon', rss: 'the RSS feed', share: 'links visitors shared' };
+// Arrivals by source are counted once per arrival, never who.
+export { VIA_SOURCES, type ViaSource };
+const VIA_LABEL: Record<ViaSource, string> = {
+  bluesky: 'Bluesky',
+  mastodon: 'Mastodon',
+  rss: 'the RSS feed',
+  share: 'links visitors shared',
+  hn: 'Hacker News',
+  reddit: 'Reddit',
+  instagram: 'Instagram',
+  launch: 'the launch post',
+};
 
 /** Keys a browser may report with /api/click. Anything else is ignored. */
 const CLICK_KEY = new RegExp(`^(donate|studio_open|say_hello|buy:\\d{1,6}|work_open:\\d{1,6}|via:(${VIA_SOURCES.join('|')}))$`);
