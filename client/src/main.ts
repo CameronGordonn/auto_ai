@@ -192,6 +192,10 @@ $('welcome-go').addEventListener('click', () => {
   showWelcome(false);
   nav.findBeing(near(0.9));
 });
+$('welcome-studio').addEventListener('click', () => {
+  showWelcome(false);
+  openStudio();
+});
 $('welcome-support').addEventListener('click', () => {
   showWelcome(false);
   togglePop('support-pop', true);
@@ -727,12 +731,15 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   }),
 );
 
-// A work's share page opens the panel at the Studio, where that work is waiting, with room to see it on a phone.
-if (sharedWork !== null) {
+/** Open the panel at the Studio, with room to see the works on a phone. Goes through the tab, so it counts as a Studio open. */
+function openStudio() {
   setPanelOpen(true);
   setSheetTall(true);
   document.querySelector<HTMLButtonElement>('#tabs button[data-tab="studio"]')?.click();
 }
+
+// A work's share page opens the Studio, where that work is waiting.
+if (sharedWork !== null) openStudio();
 
 function toast(text: string) {
   const t = document.createElement('div');
