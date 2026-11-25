@@ -47,7 +47,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   const ground = new Ground();
   ground.setLocations(locations);
   const terrain = buildTerrain(ground);
-  scene.add(terrain.mesh, terrain.sea, terrain.foam);
+  scene.add(terrain.mesh, terrain.sea);
   const veg = buildVegetation(ground, quality);
   scene.add(veg.group);
   const fireflies = buildFireflies(ground);
@@ -147,7 +147,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   // ---------- day/night ----------
   const update = (dayPhase: number, t: number) => {
     sky.update(dayPhase, t, renderer, scene, quality);
-    terrain.update(t);
+    terrain.update(t, sky.light);
     veg.update(t);
     const nightK = 1 - sky.day;
     fireflies.update(t, nightK);

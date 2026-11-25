@@ -1,7 +1,8 @@
 // Sky, sun, moon, stars, clouds and the light they cast, all driven by the time of day.
 import * as THREE from 'three';
 import { rng } from './noise';
-import { glowDot } from './textures';
+import { cloudPuff, glowDot } from './textures';
+import type { SeaLight } from './water';
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -32,6 +33,9 @@ interface Palette {
   horizon: THREE.Color;
   glow: THREE.Color;
 }
+const WHITE = new THREE.Color('#ffffff');
+const cloudTint = new THREE.Color();
+const scratch = new THREE.Color();
 const P = {
   day: { top: new THREE.Color('#3f7fc4'), horizon: new THREE.Color('#bcd6e8'), glow: new THREE.Color('#fff2d0') },
   dusk: { top: new THREE.Color('#33466f'), horizon: new THREE.Color('#f2a173'), glow: new THREE.Color('#ff9a52') },
@@ -43,6 +47,8 @@ export interface SkyRig {
   sun: THREE.DirectionalLight;
   /** 0 at night, 1 in full day. */
   day: number;
+  /** The sun, moon and sky colours, for the sea's shader. */
+  light: SeaLight;
   update(dayPhase: number, t: number, renderer: THREE.WebGLRenderer, scene: THREE.Scene, quality: 'high' | 'low'): void;
 }
 
@@ -82,23 +88,29 @@ export function buildSky(): SkyRig {
   const stars = new THREE.Points(starGeo, starMat);
   group.add(stars);
 
-  // Clouds: soft clusters drifting high over the island.
-  const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
+  // Clouds: soft puffs in loose clusters, drifting high over the island and well above any view of it.
+  const puff = cloudPuff();
   const clouds = new THREE.Group();
-  for (let i = 0; i < 11; i++) {
+  const cloudMats: THREE.SpriteMaterial[] = [];
+  for (let i = 0; i < 22; i++) {
     const c = new THREE.Group();
-    const n = 4 + Math.floor(r() * 5);
+    const mat = new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0.9, fog: true });
+    cloudMats.push(mat);
+    const n = 7 + Math.floor(r() * 8);
+    const long = 14 + r() * 18;
     for (let k = 0; k < n; k++) {
-      const s = 3 + r() * 4;
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), cloudMat);
-      puff.position.set((k - n / 2) * 3.4 + r() * 2, r() * 2, r() * 4 - 2);
-      puff.scale.y = 0.6;
-      c.add(puff);
+      const s = new THREE.Sprite(mat);
+      const u = k / (n - 1) - 0.5;
+      const size = (16 + r() * 16) * (1 - Math.abs(u) * 0.9);
+      s.scale.set(size * 1.3, size, 1);
+      s.position.set(u * long * 2 + (r() - 0.5) * 6, (1 - Math.abs(u) * 2) * 4 + r() * 3, (r() - 0.5) * 14);
+      c.add(s);
     }
     const a = r() * Math.PI * 2;
-    const d = 30 + r() * 110;
-    c.position.set(Math.cos(a) * d, 45 + r() * 25, Math.sin(a) * d);
-    c.userData.speed = 0.4 + r() * 0.5;
+    // Far enough out that no view of the island comes near one; low enough to sit along the horizon.
+    const d = 200 + r() * 260;
+    c.position.set(Math.cos(a) * d, 38 + r() * 55, Math.sin(a) * d);
+    c.scale.setScalar(1 + r() * 0.8);
     clouds.add(c);
   }
   group.add(clouds);
@@ -126,6 +138,7 @@ export function buildSky(): SkyRig {
     group,
     sun,
     day: 1,
+    light: { sunDir: new THREE.Vector3(), sunColor: new THREE.Color(), moonDir: new THREE.Vector3(), moonColor: new THREE.Color(), ambient: new THREE.Color(), skyTop: new THREE.Color(), skyHorizon: new THREE.Color() },
     update(dayPhase, t, renderer, scene, quality) {
       const a = (dayPhase - 0.25) * Math.PI * 2; // sunrise at 6am, sunset at 6pm
       const sunDir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.35).normalize();
@@ -159,11 +172,27 @@ export function buildSky(): SkyRig {
 
       starMat.opacity = (1 - day) * 0.95;
       stars.rotation.y = t * 0.003;
-      for (const c of clouds.children) {
-        c.position.x += c.userData.speed * 0.016;
-        if (c.position.x > 160) c.position.x = -160;
+      clouds.rotation.y = t * 0.0015; // they drift round the island, never across it
+      cloudTint.copy(pal.horizon).lerp(WHITE, 0.3 + day * 0.6).lerp(P.dusk.glow, dusk * 0.35);
+      for (const m of cloudMats) {
+        m.color.copy(cloudTint);
+        m.opacity = 0.55 + day * 0.4;
       }
-      cloudMat.color.copy(pal.horizon).lerp(new THREE.Color('#ffffff'), 0.25 + day * 0.6).lerp(P.dusk.glow, dusk * 0.25);
+
+      // What the water mirrors and is lit by.
+      const L = rig.light;
+      L.sunDir.copy(sunDir);
+      L.sunColor.copy(sun.color).multiplyScalar(sun.intensity);
+      L.moonDir.copy(moonDir);
+      L.moonColor.copy(moon.color).multiplyScalar(moon.intensity);
+      L.skyTop.copy(pal.top);
+      L.skyHorizon.copy(pal.horizon);
+      L.ambient
+        .copy(hemi.color)
+        .multiplyScalar(hemi.intensity)
+        .add(scratch.copy(L.sunColor).multiplyScalar(Math.max(0, sunDir.y)))
+        .add(scratch.copy(L.moonColor).multiplyScalar(Math.max(0, moonDir.y)))
+        .multiplyScalar(1 / Math.PI);
 
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(pal.horizon).lerp(pal.top, 0.15);

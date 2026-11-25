@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { fbm, noise2, smoothstep } from './noise';
 import { coastOffset, PlaceLayout } from './layout';
-import { groundGrain, noiseNormal } from './textures';
+import { groundGrain } from './textures';
+import { seaMaterial, type SeaLight } from './water';
 
 export { COAST_REACH, coastOffset, ISLAND_R } from './layout';
 
@@ -80,9 +81,8 @@ const tmp = new THREE.Color();
 export interface Terrain {
   mesh: THREE.Mesh;
   sea: THREE.Mesh;
-  foam: THREE.Mesh;
   rebuild(): void;
-  update(t: number): void;
+  update(t: number, light: SeaLight): void;
 }
 
 const SEA = {
@@ -126,27 +126,6 @@ export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry 
   return g;
 }
 
-/** A thin band around the coast, inner edge at the waterline, outer edge a little out to sea. */
-export function foamBand(segments = 360, inner = 50.2, outer = 51.6): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const index: number[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const x = Math.cos(a);
-    const z = Math.sin(a);
-    const o = coastOffset(x, z);
-    pos.push(x * (inner + o), 0, z * (inner + o), x * (outer + o), 0, z * (outer + o));
-    if (i < segments) {
-      const k = i * 2;
-      index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); // facing up
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
-  return g;
-}
-
 export function buildTerrain(ground: Ground): Terrain {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
   geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
@@ -173,47 +152,12 @@ export function buildTerrain(ground: Ground): Terrain {
   };
   rebuild();
 
-  // The sea: reflective, slightly see-through so the shallows show the sand below. Two layers of ripples at
-  // unrelated scales, drifting different ways, so neither one's repeat shows; coloured by its depth.
-  const ripples = noiseNormal(4, 1.6, 256).clone();
-  ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
-  ripples.repeat.set(23, 23);
-  ripples.needsUpdate = true;
-  const chop = noiseNormal(7, 1.2, 256).clone();
-  chop.wrapS = chop.wrapT = THREE.RepeatWrapping;
-  chop.repeat.set(71, 71);
-  chop.rotation = 0.7;
-  chop.needsUpdate = true;
-  const sea = new THREE.Mesh(
-    seaGeometry(ground),
-    new THREE.MeshPhysicalMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.16,
-      metalness: 0,
-      transparent: true, // how much, per vertex: seaAlpha
-      normalMap: ripples,
-      normalScale: new THREE.Vector2(0.3, 0.3),
-      clearcoat: 1,
-      clearcoatRoughness: 0.06,
-      clearcoatNormalMap: chop,
-      clearcoatNormalScale: new THREE.Vector2(0.25, 0.25),
-      envMapIntensity: 1.1,
-    }),
-  );
+  // The sea: a water shader coloured by the depth below it, with foam along the shore (see water.ts).
+  const water = seaMaterial();
+  water.setDepth(ground, SEA_LEVEL);
+  const sea = new THREE.Mesh(seaGeometry(ground), water.material);
   sea.position.y = SEA_LEVEL;
-  sea.receiveShadow = true;
 
-  // A soft band of foam where the water meets the shore, following the coast round its headlands and coves.
-  const foamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false });
-  const foam = new THREE.Mesh(foamBand(), foamMat);
-  foam.position.y = SEA_LEVEL + 0.03;
-
-  const update = (t: number) => {
-    ripples.offset.set(t * 0.004, t * 0.0025);
-    chop.offset.set(-t * 0.006, t * 0.004);
-    foamMat.opacity = 0.22 + Math.sin(t * 0.8) * 0.1;
-    foam.scale.setScalar(1 + Math.sin(t * 0.8) * 0.006);
-  };
-  return { mesh, sea, foam, rebuild, update };
+  const update = (t: number, light: SeaLight) => water.update(t, light);
+  return { mesh, sea, rebuild, update };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COAST_REACH, coastOffset, foamBand, Ground } from '../client/src/gfx/terrain';
+import { COAST_REACH, coastOffset, Ground, SEA_LEVEL } from '../client/src/gfx/terrain';
+import { DEPTH_MAX, DEPTH_SPAN, seaDepthData } from '../client/src/gfx/water';
 
 const around = (n: number) => Array.from({ length: n }, (_, i) => (i / n) * Math.PI * 2);
 
@@ -34,14 +35,24 @@ describe("the island's coast", () => {
       }
   });
 
-  it('runs its foam along the waterline, round the headlands too', () => {
+  it('maps the depth of the water finely enough for foam to follow the waterline, round the headlands too', () => {
     const ground = new Ground();
     ground.setLocations([]);
-    const pos = foamBand(90).attributes.position;
-    for (let i = 0; i < pos.count; i += 2) {
-      // The inner edge of the foam is close to where the ground meets the sea.
-      const h = ground.heightAt(pos.getX(i), pos.getZ(i));
-      expect(Math.abs(h - -0.28)).toBeLessThan(0.15);
+    const size = 256;
+    const depth = seaDepthData(ground, SEA_LEVEL, size);
+    const at = (x: number, z: number) => {
+      const i = Math.floor((x / DEPTH_SPAN + 0.5) * size);
+      const j = Math.floor((z / DEPTH_SPAN + 0.5) * size);
+      return (depth[(j * size + i) * 4] / 255) * DEPTH_MAX;
+    };
+    expect(at(0, 0)).toBe(0); // dry land
+    expect(at(74, 74)).toBeCloseTo(DEPTH_MAX, 1); // open sea at the seabed's corner
+    for (const a of around(90)) {
+      // Walk out from the middle: the first wet texel sits just past where the ground meets the sea, so the
+      // shallowest water (where the foam is) runs along the real coast, not a circle.
+      let r = 30;
+      while (at(Math.cos(a) * r, Math.sin(a) * r) === 0 && r < 74) r += 0.25;
+      expect(Math.abs(ground.heightAt(Math.cos(a) * r, Math.sin(a) * r) - SEA_LEVEL)).toBeLessThan(0.15);
     }
   });
 });
