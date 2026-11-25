@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
+import { isViaSource } from '../../shared/via';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
@@ -598,13 +599,13 @@ const KEEPER_DEVICE = (() => {
   }
 })();
 
-// Arrived by a tagged link (?via=bluesky, mastodon, rss or share): count it once, then tidy the address
+// Arrived by a tagged link (?via=bluesky, hn, launch… see shared/via.ts): count it once, then tidy the address
 // so a reload or a copied link doesn't count again. Counted here, not on the server, so link-preview bots don't count.
 {
   const params = new URLSearchParams(location.search);
   const via = params.get('via');
   if (via) {
-    if (/^(bluesky|mastodon|rss|share)$/.test(via)) report(`via:${via}`);
+    if (isViaSource(via)) report(`via:${via}`);
     params.delete('via');
     const rest = params.toString();
     history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
