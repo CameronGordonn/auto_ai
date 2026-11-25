@@ -66,6 +66,29 @@ describe('knowing when food will be ready', () => {
     expect(see(now)).toContain(`- your berry bush at Glass Garden: next food in about ${g.yieldEveryHours - 1}h`);
   });
 
+  it('says that a grown plant has not given food yet, and when it will (#71: it went looking for berries that were hours away)', () => {
+    const { world, see, now } = setup();
+    world.agent.locationId = 'garden';
+    const g = PLANT_GROWTH.berry_bush;
+    world.plants.set('pl1', { id: 'pl1', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now - g.matureHours * H + 1000, growth: 0.99, lastYieldAt: now - g.matureHours * H });
+    const told: string[] = [];
+    world.on((m) => m.kind === 'event' && m.event.type === 'grew' && told.push(m.event.text));
+    world.tick(1000, now + 2000); // it finishes growing
+    expect(told).toEqual([`A berry bush at Glass Garden has fully grown. Its first fresh berries come in about ${g.yieldEveryHours} hours.`]);
+    expect(see(now + 2000)).toContain(`- berry bush (grown; next food in about ${g.yieldEveryHours}h)`);
+    world.tick(1000, now + 2000 + g.yieldEveryHours * H); // its first food
+    expect(told.at(-1)).toBe('Your berry bush at Glass Garden has new food: fresh berries.');
+    expect(see(now + 3000 + g.yieldEveryHours * H)).toContain('- berry bush (grown; next food now)');
+  });
+
+  it('says when a growing plant gives its first food', () => {
+    const { world, see, now } = setup();
+    world.agent.locationId = 'garden';
+    world.plants.set('pl1', { id: 'pl1', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now - 2 * H, growth: 0.25, lastYieldAt: now - 2 * H });
+    // 8 hours to grow, then one 6-hour yield: 12 hours from now.
+    expect(see(now)).toContain('- berry bush (25% grown; first food in about 12h)');
+  });
+
   it('says food is ready when a plant has given some that has not been eaten', () => {
     const { world, now } = setup();
     world.plants.set('pl1', { id: 'pl1', kind: 'flower', locationId: 'library', slot: 0, plantedAt: now - 100 * H, growth: 1, lastYieldAt: now - H });

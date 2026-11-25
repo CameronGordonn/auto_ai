@@ -158,7 +158,7 @@ export function perception(p: PerceptionInput): string {
     `You are holding:\n${held.length ? held.map(fmtItem).join('\n') : '- nothing'}`,
     `Paths lead to: ${here.neighbors.map((n) => `${world.loc(n).name} [${n}]`).join(', ')}`,
     `Built here:\n${world.structuresAt(here.id).map((st) => `- [${st.id}] ${st.kind.replace('_', ' ')} "${st.name}": ${st.description}`).join('\n') || '- nothing'}`,
-    `Growing here:\n${world.plantsAt(here.id).map((pl) => `- ${pl.kind.replace('_', ' ')} (${pl.growth >= 1 ? 'grown' : `${pct(pl.growth)} grown`})`).join('\n') || '- nothing'}`,
+    `Growing here:\n${world.plantsAt(here.id).map((pl) => `- ${pl.kind.replace('_', ' ')} (${pl.growth >= 1 ? 'grown' : `${pct(pl.growth)} grown`}; ${pl.growth >= 1 ? 'next' : 'first'} food ${readyIn(world.plantFoodInMs(pl, now))})`).join('\n') || '- nothing'}`,
     `Visitors here now: ${[...world.present.keys()].length ? [...world.present.keys()].map((k) => world.visitor(k)?.name ?? k).join(', ') : 'nobody'}.`,
     `Food on the island (when each source next gives food):\n${foodLines(world, now)}`,
     `Your body: energy ${pct(a.needs.energy)}, satiety ${pct(a.needs.satiety)}, mood ${moodWord(a.needs.mood)}.`,
