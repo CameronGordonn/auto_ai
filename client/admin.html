@@ -8,7 +8,9 @@
     <link rel="stylesheet" href="/src/style.css" />
     <style>
       /* The keeper's desk: the island's typeface and colours, following the device's light or dark. */
-      html, body { overflow: auto; }
+      /* The island's style.css locks html and body (height: 100%, overflow: hidden) for its 3D stage. The build
+         puts that stylesheet after this block, so the desk's override needs a stronger selector, not a later one. */
+      :root, :root body { height: auto; overflow: auto; }
       body { font-size: 17px; line-height: 1.45; }
       main { max-width: 860px; margin: 0 auto; padding: 32px 20px 72px; }
       h1, h2, h3 { font-weight: 400; }
