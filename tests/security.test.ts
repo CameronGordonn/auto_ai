@@ -365,6 +365,44 @@ describe('websocket under abuse', () => {
   });
 });
 
+describe("websocket counts leave out the keeper's own browser", () => {
+  // One server per visit: every socket here shares 127.0.0.1, so a second chat would meet the per-IP chat gap.
+  const visit = async (query: string) => {
+    const world = setup().world;
+    const counted: string[] = [];
+    const heard: string[] = [];
+    world.on((m) => {
+      if (m.kind === 'event') heard.push(m.event.type);
+    });
+    const httpServer = createServer();
+    attachWebSocket(httpServer, world, (k) => counted.push(k));
+    await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
+    const port = (httpServer.address() as AddressInfo).port;
+    const ws = await new Promise<WebSocket>((resolve, reject) => {
+      const s = new WebSocket(`ws://127.0.0.1:${port}/ws${query}`);
+      s.once('message', () => resolve(s)); // the snapshot
+      s.once('error', reject);
+    });
+    ws.send(JSON.stringify({ type: 'chat', text: 'hello there' }));
+    ws.send(JSON.stringify({ type: 'offering', locationId: [...world.locations.keys()][0], kind: 'shell' }));
+    await new Promise((r) => setTimeout(r, 150));
+    ws.close();
+    await new Promise<void>((r) => httpServer.close(() => r()));
+    return { counted, heard };
+  };
+
+  it('counts nothing from a keeper socket, but still hears its chat and offering', async () => {
+    const { counted, heard } = await visit('?keeper=1');
+    expect(counted).toEqual([]);
+    expect(heard).toEqual(expect.arrayContaining(['chat', 'offering']));
+  });
+
+  it('still counts an ordinary visitor', async () => {
+    const { counted } = await visit('');
+    expect(counted).toEqual(['visits', 'chat', 'offering']);
+  });
+});
+
 describe('server endpoints', () => {
   let proc: ChildProcess;
   let base = '';

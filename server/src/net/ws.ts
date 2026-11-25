@@ -95,7 +95,11 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
     }
     const v: Visitor = { ws, ip, name: 'a visitor', lastChatAt: 0, lastOfferingAt: 0 };
     visitors.add(v);
-    count?.('visits');
+    // The keeper's own browser (signed in to the desk) connects with ?keeper=1 and isn't counted. Anyone can
+    // send it, but all it does is leave their own visit out of the counts; no IPs are kept or compared.
+    const counted = !new URL(req.url ?? '/ws', 'http://island').searchParams.has('keeper');
+    const tally = (key: 'visits' | 'chat' | 'offering') => counted && count?.(key);
+    tally('visits');
     send(ws, { type: 'snapshot', snapshot: world.snapshot() });
 
     let burst = 0;
@@ -143,7 +147,7 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
         if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
         world.feelMet(0.02, now);
-        count?.('chat');
+        tally('chat');
       } else if (msg.type === 'offering') {
         if (typeof msg.locationId !== 'string' || !world.locations.has(msg.locationId)) return;
         const kind = OFFERING_KINDS.find((k) => k === msg.kind);
@@ -173,7 +177,7 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
           data: { itemId: id, locationId: msg.locationId, visitor: v.name },
         });
         world.feelMet(0.06, now);
-        count?.('offering');
+        tally('offering');
       }
     };
     ws.on('close', () => {
