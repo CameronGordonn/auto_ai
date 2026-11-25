@@ -74,7 +74,8 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
         have.group.remove(have.label);
       }
       const g = new THREE.Group();
-      g.position.set(l.position[0], 0, l.position[2]);
+      const y = ground.placeHeight(l.position[0], l.position[2]); // each place stands on its own level ground
+      g.position.set(l.position[0], y, l.position[2]);
       g.rotation.y = l.foundedAt ? 0 : hash(l.id) * Math.PI * 2;
       buildLandmark(l, g, night);
       g.traverse((o) => {
@@ -90,11 +91,11 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
       labelEl.textContent = l.name;
       labelEl.title = `Go to ${l.name}`;
       const label = have?.label ?? new CSS2DObject(labelEl);
-      label.position.set(l.position[0], 7, l.position[2]);
+      label.position.set(l.position[0], y + 7, l.position[2]);
       scene.add(g);
       scene.add(label);
       places.set(l.id, { group: g, label, key });
-      locationAnchors.set(l.id, new THREE.Vector3(l.position[0], 0, l.position[2]));
+      locationAnchors.set(l.id, new THREE.Vector3(l.position[0], y, l.position[2]));
     }
     // Reshape the ground only when places or paths actually changed.
     const gk = JSON.stringify(locs.map((l) => [l.id, l.position[0], l.position[2], l.ground, [...l.neighbors].sort()]));

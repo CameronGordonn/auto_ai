@@ -25,8 +25,28 @@ function tile(x: number, y: number, size: number, scale: number, octaves = 4): n
   return fbm(Math.cos(a) * scale + 40, Math.sin(a) * scale + Math.cos(b) * scale * 0.7 + Math.sin(b) * scale * 0.7, octaves);
 }
 
+/** Value noise that repeats every `period` cells, so a texture made from it tiles without seams or swirls. */
+function periodicNoise(x: number, y: number, period: number, seed: number): number {
+  const h = (i: number, j: number) => {
+    let n = Math.imul(((i % period) + period) % period, 374761393) + Math.imul(((j % period) + period) % period, 668265263) + seed;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const fx = x - xi;
+  const fy = y - yi;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = h(xi, yi);
+  const b = h(xi + 1, yi);
+  const c = h(xi, yi + 1);
+  const d = h(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
 let grain: THREE.CanvasTexture | null = null;
-/** Fine light/dark grain multiplied over the ground's colors. */
+/** Fine light/dark grain multiplied over the ground's colours: soft clumps and speckle, like turf seen from above. */
 export function groundGrain(): THREE.CanvasTexture {
   if (grain) return grain;
   const size = 256;
@@ -34,14 +54,14 @@ export function groundGrain(): THREE.CanvasTexture {
   const r = rng(11);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const n = tile(x, y, size, 6) * 0.6 + r() * 0.4;
-      const v = Math.round(255 * (0.8 + n * 0.2));
-      const i = (y * size + x) * 4;
-      img.data.set([v, v, Math.round(v * 0.97), 255], i);
+      const clumps = periodicNoise(x / 16, y / 16, size / 16, 7) * 0.5 + periodicNoise(x / 8, y / 8, size / 8, 3) * 0.3;
+      const n = clumps + r() * 0.35;
+      const v = Math.round(255 * Math.min(1, 0.74 + n * 0.26));
+      img.data.set([v, v, Math.round(v * 0.96), 255], (y * size + x) * 4);
     }
   }
   ctx.putImageData(img, 0, 0);
-  grain = texture(c, 70);
+  grain = texture(c, 90);
   return grain;
 }
 
