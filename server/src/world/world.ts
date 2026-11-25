@@ -410,7 +410,13 @@ export class World {
         if (Math.floor(growth * 4) !== Math.floor(p.growth * 4)) changed = true; // broadcast in quarter steps
         if (growth >= 1 && p.growth < 1) {
           p.lastYieldAt = now;
-          this.emit({ type: 'grew', actor: 'world', text: `A ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has fully grown.`, data: { plantId: p.id } });
+          // Grown isn't fed: say when its first food comes, so it doesn't go looking for food that isn't there yet.
+          this.emit({
+            type: 'grew',
+            actor: 'world',
+            text: `A ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has fully grown. Its first ${g.yields.name} come in about ${g.yieldEveryHours} hours.`,
+            data: { plantId: p.id },
+          });
         }
         p.growth = growth;
       } else if (now - p.lastYieldAt >= g.yieldEveryHours * 3600_000) {
@@ -419,6 +425,7 @@ export class World {
         const id = `p-${now.toString(36)}-${p.id.slice(-4)}`;
         this.items.set(id, { id, ...g.yields, locationId: p.locationId, heldByAgent: false, origin: 'plant', createdAt: now });
         itemsChanged = true;
+        this.emit({ type: 'grew', actor: 'world', text: `Your ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has new food: ${g.yields.name}.`, data: { itemId: id, plantId: p.id } });
       }
     }
     if (changed) this.worldChanged();
@@ -453,16 +460,18 @@ export class World {
    * When each source of food will next give some, soonest first: its own plants (anywhere) and the wild food.
    * readyInMs 0 means there is food there now.
    */
+  /** How long until this plant's next food (0 when some is waiting to be eaten). Its first food comes one yield after it is grown. */
+  plantFoodInMs(p: Plant, now = Date.now()): number {
+    const g = PLANT_GROWTH[p.kind];
+    const yieldMs = g.yieldEveryHours * 3600_000;
+    const next = p.growth < 1 ? p.plantedAt + g.matureHours * 3600_000 + yieldMs : p.lastYieldAt + yieldMs;
+    const waiting = this.itemsAt(p.locationId).some((i) => i.origin === 'plant' && i.kind === g.yields.kind); // already given, not yet eaten
+    return waiting ? 0 : Math.max(0, next - now);
+  }
+
   foodOutlook(now = Date.now()): Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> {
     const out: Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> = [];
-    for (const p of this.plants.values()) {
-      const g = PLANT_GROWTH[p.kind];
-      const yieldMs = g.yieldEveryHours * 3600_000;
-      // Still growing: its first food comes one yield after it is grown.
-      const next = p.growth < 1 ? p.plantedAt + g.matureHours * 3600_000 + yieldMs : p.lastYieldAt + yieldMs;
-      const waiting = this.itemsAt(p.locationId).some((i) => i.origin === 'plant' && i.kind === g.yields.kind); // already given, not yet eaten
-      out.push({ source: 'plant', name: p.kind.replace('_', ' '), locationId: p.locationId, readyInMs: waiting ? 0 : Math.max(0, next - now), growth: p.growth });
-    }
+    for (const p of this.plants.values()) out.push({ source: 'plant', name: p.kind.replace('_', ' '), locationId: p.locationId, readyInMs: this.plantFoodInMs(p, now), growth: p.growth });
     for (const w of WILD_FOOD) {
       const ripe = this.itemsAt(w.locationId).some((i) => i.kind === w.kind && i.origin === 'world');
       out.push({ source: 'wild', name: w.name, locationId: w.locationId, readyInMs: ripe ? 0 : Math.max(0, this.lastWildAt[w.kind] + w.everyHours * 3600_000 - now) });
