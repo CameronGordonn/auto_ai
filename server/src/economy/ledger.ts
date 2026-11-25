@@ -84,6 +84,8 @@ export interface WalletStatus {
 /** How long the wallet lasts, judged on the last week (or the wallet's life, if younger; at least 6 h). */
 export interface Runway {
   basisDays: number;
+  /** Average spend on thinking per day, ignoring earnings. */
+  spendPerDay: number;
   /** Average spend minus earnings per day. The keeper's top-ups are not earnings. */
   netBurnPerDay: number;
   /** Days until hibernation at that net pace; null when earnings cover spending. */
@@ -201,7 +203,7 @@ export class Ledger {
     const busiest = Math.max(spent / basisDays, ...perDay.values());
     const usable = Math.max(0, this.balance() - this.cfg.hibernateBelowUsd);
     const daysAt = (burn: number) => (burn > 1e-9 ? Math.floor(usable / burn) : null);
-    return { basisDays, netBurnPerDay, likelyDays: daysAt(netBurnPerDay), soonestDays: daysAt(busiest) };
+    return { basisDays, spendPerDay: spent / basisDays, netBurnPerDay, likelyDays: daysAt(netBurnPerDay), soonestDays: daysAt(busiest) };
   }
 
   /** Whether the being may think right now. */

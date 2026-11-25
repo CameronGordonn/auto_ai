@@ -3,6 +3,7 @@
 import type { DB } from '../db.js';
 import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
+import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
 import { arrivals, arrivalsText, type Metrics, type ViaSource } from './metrics.js';
 
@@ -18,6 +19,8 @@ export interface ReviewDeps {
   goal: string;
   journal: Array<{ at: number; text: string }>;
   version: string;
+  /** The store's fee, for what a sale leaves; Gumroad's published fee unless set. */
+  fees?: FeeEstimate;
 }
 
 export interface Review {
@@ -40,6 +43,8 @@ export interface Review {
     earnedUsd: number;
     topUpsUsd: number;
     hibernating: boolean;
+    /** Sales or patrons a month that would cover its thinking at this pace, after the store's fee; null with no spending. */
+    breakEven: BreakEven | null;
   };
   /** This window against the one just before it; null when the wallet is younger than this window. */
   compared: { current: WindowTotals; previous: WindowTotals } | null;
@@ -120,6 +125,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
       earnedUsd: round(sum('income') + sum('refund')),
       topUpsUsd: round(sum('support')),
       hibernating: d.wallet.hibernating,
+      breakEven: breakEven(runway.spendPerDay, d.shop, d.fees ?? feeEstimateFromEnv()),
     },
     shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
     donateClicks: totals.donate ?? 0,
@@ -160,6 +166,7 @@ export function weekInNumbers(r: Review): string {
     `Shop: ${sold.length} listing${sold.length === 1 ? '' : 's'}; people clicked to buy ${sold.reduce((s, l) => s + l.clicks, 0)} times${best && best.clicks ? ` (most: "${best.title}", ${best.clicks})` : ''}; ${r.donateClicks} clicked to donate.`,
     `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}.${runwayText(r.money)}`,
   ];
+  if (r.money.breakEven && !r.money.hibernating) lines.push(breakEvenText(r.money.breakEven));
   if (opens.length) lines.push(`Visitors opened ${opens.join(', ')}.`);
   if (c)
     lines.push(

@@ -114,8 +114,19 @@ describe('market sense', () => {
     ins.run('s3', now + 3000, listing.externalId, 6.7, 1); // refunded
     ins.run('s4', now + 4000, 'someone-else', 99, 0);
     const r = act('check_shop', {}, now + 3 * DAY);
-    expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom": \\$8\\.00, listed 3 days, 2 sold, earned \\$13\\.40, last sale 3 days ago`));
+    expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom": \\$8\\.00, you keep about \\$6\\.70 a sale \\(from its sales\\), listed 3 days, 2 sold, earned \\$13\\.40, last sale 3 days ago`));
     expect(r.result).not.toMatch(/Past 7 days/); // no counts without metrics
+  });
+
+  it('estimates what an unsold listing keeps, and says what would cover its thinking', async () => {
+    const { listing, world, memory, abilities, studio, gateway, now } = await liveListing();
+    const ledger = { runway: () => ({ basisDays: 7, spendPerDay: 0.12, netBurnPerDay: 0.12, likelyDays: 80, soonestDays: 60 }) };
+    const r = executeAction({ world, memory, studio, gateway, abilities, ledger, now }, { name: 'check_shop', input: {} });
+    // $8 less 10% and $0.50 is $6.70; $3.60 a month is 1 sale at $8, or 2 patrons keeping $2.20 each at $3.
+    expect(r.result).toContain(`[listing ${listing.id}] "Sun Bloom": $8.00, you keep about $6.70 a sale (estimated from the store's fee)`);
+    expect(r.result).toContain("At this pace your thinking costs about $3.60 every 30 days. Covering that takes about 1 sale at $8.00 or 2 patrons at $3.00 a month (if you had a membership), after the store's fees.");
+    const idle = executeAction({ world, memory, studio, gateway, abilities, ledger: { runway: () => ({ ...ledger.runway(), spendPerDay: 0 }) }, now }, { name: 'check_shop', input: {} });
+    expect(idle.result).not.toContain('every 30 days');
   });
 
   it('also reports the past week of attention: visits, opens and clicks, by count only', async () => {

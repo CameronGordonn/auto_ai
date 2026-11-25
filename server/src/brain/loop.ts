@@ -287,7 +287,7 @@ export class Brain {
     let wentToSleep = false;
     countMoment((this.state.tally ??= emptyTally()), d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name));
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
-      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, now }, call);
+      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, ledger: this.ledger, now }, call);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       if (call.name === 'sleep_for' && r.ok) wentToSleep = true;
     }
