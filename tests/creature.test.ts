@@ -119,6 +119,32 @@ describe("the being's body", () => {
     expect(lightOf(buildCreature({ ...murmel, glowPattern: 'none' }).group)).toBeUndefined();
   });
 
+  it('shows a lantern of its glow inside a glass body, and a halo that brightens after dark', () => {
+    const glowing = (g: THREE.Object3D) => {
+      const out: THREE.Mesh[] = [];
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.geometry.type === 'IcosahedronGeometry' && (m.material as THREE.MeshStandardMaterial).emissiveIntensity > 0) out.push(m);
+      });
+      return out;
+    };
+    const haloOf = (g: THREE.Object3D) => {
+      let h: THREE.Sprite | undefined;
+      g.traverse((o) => ((o as THREE.Sprite).isSprite ? (h = o as THREE.Sprite) : 0));
+      return h;
+    };
+    const c = buildCreature(murmel);
+    expect(glowing(c.group)).toHaveLength(murmel.core.segments);
+    c.update(1, false);
+    const day = haloOf(c.group)!.material.opacity;
+    c.setNight(1);
+    c.update(1, false);
+    expect(haloOf(c.group)!.material.opacity).toBeGreaterThan(day * 2);
+    // Solid bodies have no inside to see; a body that chose no glow has no halo.
+    expect(glowing(buildCreature({ ...murmel, material: 'matte' }).group)).toHaveLength(0);
+    expect(haloOf(buildCreature({ ...murmel, glowPattern: 'none' }).group)).toBeUndefined();
+  });
+
   it('bends a limb as one smooth piece that keeps its length', () => {
     const limb = new Limb(2, 0.1, 0.01, new THREE.MeshBasicMaterial());
     expect(limb.tip.x).toBeCloseTo(0);
