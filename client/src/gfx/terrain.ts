@@ -11,30 +11,65 @@ const SIZE = 150; // the ground (and seabed) is a square this wide
 const SEG = 300;
 export const SEA_LEVEL = -0.28;
 
+/** The island's broad shape: a low dome rising inland with a few soft rises, easing down to the beach. */
+export function landAt(x: number, z: number): number {
+  const r = Math.hypot(x, z) - coastOffset(x, z);
+  const rises = Math.max(0, fbm(x * 0.024 + 11, z * 0.024 - 4, 3) - 0.38) * 7;
+  const dome = 1.6 * (1 - smoothstep(6, 40, r));
+  return (dome + rises) * (1 - smoothstep(32, 44, r));
+}
+
 /** Everything the ground shape depends on: where places are and where paths run. */
 export class Ground extends PlaceLayout {
-  /** Ground height at a point. Places and paths sit on flat ground at y≈0. */
+  /** The level a place's ground is laid at: the land at its middle. Its landmark stands on it. */
+  placeHeight(x: number, z: number): number {
+    return landAt(x, z);
+  }
+
+  /**
+   * Ground height at a point. Each place sits on level ground at its own height; paths run over the land's broad
+   * shape; the small hills and hollows between them are smoothed away near both.
+   */
   heightAt(x: number, z: number): number {
     const r = Math.hypot(x, z) - coastOffset(x, z);
-    let h = (fbm(x * 0.03 + 3, z * 0.03 - 7, 4) - 0.42) * 4.2;
-    h = Math.max(h, 0.02); // inland ground stays above the sea
-    const flatPlace = smoothstep(7, 15, this.nearestPlace(x, z).d);
+    // Level ground round each place, blended where two places are near each other so the ground never jumps.
+    let weight = 0;
+    let level = 0;
+    let flatPlace = 1;
+    for (const p of this.places) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d >= 15) continue;
+      const k = 1 - smoothstep(7, 15, d);
+      // The nearer place wins by far, so a place's own level holds right across its ground.
+      const w = k * Math.exp(-1.5 * d);
+      weight += w;
+      level += w * landAt(p.x, p.z);
+      flatPlace = Math.min(flatPlace, 1 - k);
+    }
+    const land = landAt(x, z);
+    const base = weight > 0 ? land + (level / weight - land) * (1 - flatPlace) : land;
+    let hills = Math.max(0, fbm(x * 0.05 + 3, z * 0.05 - 7, 4) - 0.4) * 5;
     const pd = this.pathDist(x, z);
-    const flatPath = smoothstep(1.2, 5, pd);
-    h *= Math.min(flatPlace, flatPath);
+    hills *= Math.min(flatPlace, smoothstep(1.2, 6, pd));
+    let h = base + hills + 0.02; // inland ground stays above the sea
     h -= 0.07 * (1 - smoothstep(0.5, 1.1, pd)); // paths are worn slightly into the ground
-    // The shore: down to the beach, then the sea floor.
-    h = h * (1 - smoothstep(42, 49, r)) - smoothstep(46, 54, r) * 0.55 - smoothstep(53, 72, r) * 4;
+    // The shore: down a sloping beach, then the sea floor.
+    h = h * (1 - smoothstep(42, 49, r)) - smoothstep(44, 54, r) * 0.6 - smoothstep(53, 72, r) * 4;
     return h;
   }
 
-  colorAt(x: number, z: number, h: number, out: THREE.Color): THREE.Color {
+  /** The ground's colour at a point, at height h, on a slope (rise over run). */
+  colorAt(x: number, z: number, h: number, out: THREE.Color, slope = 0): THREE.Color {
     const r = Math.hypot(x, z) - coastOffset(x, z);
     const n = fbm(x * 0.08, z * 0.08, 3);
     const n2 = noise2(x * 0.5, z * 0.5);
-    // Grass, with drier patches and darker hollows.
-    out.setRGB(0.36, 0.5, 0.24).lerp(C.grass2, n).lerp(C.dry, smoothstep(0.55, 0.8, fbm(x * 0.02 + 9, z * 0.02, 3)) * 0.6);
-    out.multiplyScalar(0.86 + Math.min(0.2, Math.max(-0.1, h * 0.08)) + n2 * 0.08);
+    // Meadow grass in broad drifts of lusher and paler green, darker clover in patches, drier ground here and there.
+    out.copy(C.lush).lerp(C.meadow, fbm(x * 0.035 - 6, z * 0.035 + 2, 3)).lerp(C.pale, smoothstep(0.5, 0.75, n) * 0.5);
+    out.lerp(C.clover, smoothstep(0.6, 0.72, fbm(x * 0.11 + 40, z * 0.11, 2)) * 0.55);
+    out.lerp(C.dry, smoothstep(0.58, 0.8, fbm(x * 0.02 + 9, z * 0.02, 3)) * 0.55);
+    // Tops of rises catch more light than the hollows; slopes show bare earth.
+    out.multiplyScalar(0.9 + Math.min(0.12, Math.max(-0.08, (h - this.placeHeight(x, z)) * 0.05)) + (n2 - 0.5) * 0.1);
+    out.lerp(C.earth, smoothstep(0.3, 0.7, slope) * 0.55);
     // The ground of each place.
     const { d, place } = this.nearestPlace(x, z);
     if (place) {
@@ -51,16 +86,24 @@ export class Ground extends PlaceLayout {
     // Paths: packed earth with a softer edge.
     const pd = this.pathDist(x, z);
     out.lerp(C.path, (1 - smoothstep(0.55, 1.25, pd)) * 0.92);
-    // Beach, then the sea floor getting darker with depth.
-    out.lerp(C.sand, smoothstep(43.5, 47.5 + n * 1.5, r));
+    // Dune grass, then the beach, damp and darker toward the water, then the sea floor darkening with depth.
+    out.lerp(C.dune, smoothstep(40.5, 43.5 + n * 1.5, r) * 0.7);
+    out.lerp(C.sand, smoothstep(43.5, 46.5 + n * 1.5, r));
+    out.lerp(C.wet, (1 - smoothstep(SEA_LEVEL + 0.02, SEA_LEVEL + 0.2, h)) * smoothstep(44, 47, r) * 0.7);
     if (h < SEA_LEVEL) out.lerp(C.deep, smoothstep(0, 3.5, SEA_LEVEL - h));
     return out;
   }
 }
 
 const C = {
-  grass2: new THREE.Color('#7d9a4a'),
-  dry: new THREE.Color('#a8a564'),
+  lush: new THREE.Color('#4c7a32'),
+  meadow: new THREE.Color('#79a046'),
+  pale: new THREE.Color('#9fb45c'),
+  clover: new THREE.Color('#3a6a2c'),
+  dry: new THREE.Color('#b3a965'),
+  earth: new THREE.Color('#8a7150'),
+  dune: new THREE.Color('#b9b47a'),
+  wet: new THREE.Color('#b59f78'),
   path: new THREE.Color('#b39a72'),
   sand: new THREE.Color('#e2d1a6'),
   deep: new THREE.Color('#2e5e66'),
@@ -137,13 +180,17 @@ export function buildTerrain(ground: Ground): Terrain {
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const col = geo.attributes.color as THREE.BufferAttribute;
     const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const h = ground.heightAt(x, z);
-      pos.setY(i, h);
-      ground.colorAt(x, z, h, c);
-      col.setXYZ(i, c.r, c.g, c.b);
+    for (let i = 0; i < pos.count; i++) pos.setY(i, ground.heightAt(pos.getX(i), pos.getZ(i)));
+    const row = SEG + 1;
+    const step = SIZE / SEG;
+    const hAt = (i: number, j: number) => pos.getY(Math.min(SEG, Math.max(0, j)) * row + Math.min(SEG, Math.max(0, i)));
+    for (let j = 0; j <= SEG; j++) {
+      for (let i = 0; i <= SEG; i++) {
+        const k = j * row + i;
+        const slope = Math.hypot(hAt(i + 1, j) - hAt(i - 1, j), hAt(i, j + 1) - hAt(i, j - 1)) / (2 * step);
+        ground.colorAt(pos.getX(k), pos.getZ(k), pos.getY(k), c, slope);
+        col.setXYZ(k, c.r, c.g, c.b);
+      }
     }
     pos.needsUpdate = true;
     col.needsUpdate = true;

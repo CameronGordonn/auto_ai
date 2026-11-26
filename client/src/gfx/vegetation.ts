@@ -38,15 +38,16 @@ function addWind(mat: THREE.Material, amount: number) {
 }
 
 function bladeGeometry(): THREE.BufferGeometry {
-  // A tapered blade, 0..1 tall; normals point up so it shades softly like a lawn.
-  const w = 0.07;
-  const pos = [-w, 0, 0, w, 0, 0, -w * 0.7, 0.45, 0.02, w * 0.7, 0.45, 0.02, 0, 1, 0.08];
+  // A tapered, gently curved blade, 0..1 tall. Normals point mostly up so a field of them shades softly like a
+  // lawn; darker at the root, where the blades shade each other.
+  const w = 0.055;
+  const pos = [-w, 0, 0, w, 0, 0, -w * 0.8, 0.35, 0.03, w * 0.8, 0.35, 0.03, -w * 0.5, 0.7, 0.1, w * 0.5, 0.7, 0.1, 0, 1, 0.22];
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0.2, 0, 1, 0.2, 0, 1, 0.3], 3));
-  const shade = [0.55, 0.55, 0.85, 0.85, 1.15];
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0.15, 0, 1, 0.15, 0, 1, 0.25, 0, 1, 0.25, 0, 1, 0.35], 3));
+  const shade = [0.5, 0.5, 0.75, 0.75, 0.95, 0.95, 1.08];
   geo.setAttribute('color', new THREE.Float32BufferAttribute(shade.flatMap((s) => [s, s, s]), 3));
-  geo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+  geo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
   return geo;
 }
 
@@ -81,7 +82,7 @@ function treeStyles(): THREE.BufferGeometry[] {
 
 export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegetation {
   const group = new THREE.Group();
-  const grassCount = quality === 'high' ? 90_000 : 22_000;
+  const grassCount = quality === 'high' ? 110_000 : 24_000;
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
@@ -137,12 +138,13 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
       if (r() > dens * 1.5) continue;
       const h = ground.heightAt(x, z);
       if (h < 0) continue;
-      const tall = 0.18 + r() * 0.22 + dens * 0.2;
+      const tall = 0.22 + r() * 0.26 + dens * 0.22;
       q.setFromAxisAngle(up, r() * Math.PI * 2);
       s.set(1 + r() * 0.5, tall, 1);
       p.set(x, h, z);
       grass.setMatrixAt(n, m4.compose(p, q, s));
-      c.setRGB(0.32, 0.5, 0.2).lerp(new THREE.Color('#a6ad5e'), fbm(x * 0.02 + 9, z * 0.02, 3) * 0.7).multiplyScalar(0.85 + r() * 0.3);
+      // The colour of the ground it grows from, a little brighter, so the turf and the blades read as one.
+      ground.colorAt(x, z, h, c).multiplyScalar(1.02 + r() * 0.22);
       grass.setColorAt(n, c);
       n++;
     }
