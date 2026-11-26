@@ -174,3 +174,20 @@ export function cloudPuff(): THREE.CanvasTexture {
   cloud.colorSpace = THREE.SRGBColorSpace;
   return cloud;
 }
+
+const stripeCache = new Map<string, THREE.CanvasTexture>();
+/** Broad stripes of two colours, for awnings. */
+export function stripes(a: string, b: string): THREE.CanvasTexture {
+  const key = `${a}|${b}`;
+  const hit = stripeCache.get(key);
+  if (hit) return hit;
+  const size = 64;
+  const [c, ctx] = canvas(size);
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 ? b : a;
+    ctx.fillRect((i * size) / 6, 0, size / 6 + 1, size);
+  }
+  const t = texture(c, 1);
+  stripeCache.set(key, t);
+  return t;
+}
