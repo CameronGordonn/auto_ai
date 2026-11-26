@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
@@ -86,6 +87,8 @@ resize();
 // ---------- state ----------
 let agent: AgentState | null = null;
 let dayPhase = 0.5;
+/** Dev builds only: ?phase=0.5 pins the time of day (0 midnight, 0.5 noon), to check how the island looks. */
+const pinnedPhase = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('phase') ?? NaN) : NaN;
 let creature: Creature | null = null;
 let creatureFormKey = '';
 const shownPos = new THREE.Vector3();
@@ -949,7 +952,7 @@ renderer.setAnimationLoop((ts) => {
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel, asleep);
     creature.setNight(world.night());
-    world.update(dayPhase, t);
+    world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : dayPhase, t);
     if (t - themeClock > 1) {
       themeClock = t;
       syncTheme(world.night());

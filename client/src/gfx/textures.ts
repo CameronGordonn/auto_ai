@@ -124,3 +124,33 @@ export function glowDot(): THREE.CanvasTexture {
   dot.colorSpace = THREE.SRGBColorSpace;
   return dot;
 }
+
+let cloud: THREE.CanvasTexture | null = null;
+/** A soft cloud puff: overlapping round blobs, lit from above and a little grey underneath. */
+export function cloudPuff(): THREE.CanvasTexture {
+  if (cloud) return cloud;
+  const size = 128;
+  const [c, ctx] = canvas(size);
+  const r = rng(21);
+  for (let i = 0; i < 9; i++) {
+    const x = size * (0.28 + r() * 0.44);
+    const y = size * (0.36 + r() * 0.3);
+    const rad = size * (0.16 + r() * 0.14);
+    const g = ctx.createRadialGradient(x, y - rad * 0.3, 0, x, y, rad);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  // Shade the underside.
+  ctx.globalCompositeOperation = 'source-atop';
+  const shade = ctx.createLinearGradient(0, size * 0.35, 0, size);
+  shade.addColorStop(0, 'rgba(255,255,255,0)');
+  shade.addColorStop(1, 'rgba(150,160,180,0.55)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, size, size);
+  cloud = new THREE.CanvasTexture(c);
+  cloud.colorSpace = THREE.SRGBColorSpace;
+  return cloud;
+}
