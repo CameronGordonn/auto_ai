@@ -5,6 +5,7 @@ import type { Location } from '../../../shared/types';
 import { buildDesign, material } from './materials';
 import { mergeStatic } from './merge';
 import { hash } from './noise';
+import { photo } from './photo';
 import { noiseNormal, stripes } from './textures';
 
 /** Things in the places that the day/night cycle and the gallery change later. */
@@ -47,8 +48,11 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
     parent.add(m);
     return m;
   };
-  const wood = (c = '#6b4f3a') => material('wood', c);
-  const stone = (c = '#a7a294') => material('stone', c);
+  // Photographic surfaces, tinted toward each part's colour (photo.ts).
+  const wood = (c = '#6b4f3a') => photo('planks', c, { strength: 0.55 });
+  const stone = (c = '#a7a294') => photo('stonewall', c, { strength: 0.35 });
+  const rock = (c = '#a7a294') => photo('rock', c, { strength: 0.25 });
+  const plaster = (c = '#f4ede0') => photo('plaster', c, { strength: 0.3 });
   const leaf = (c: string) => material('moss', c);
 
   // ---- small shared pieces ----
@@ -91,7 +95,7 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
   const ringOfStones = (rad: number, n: number, size = 0.6) => {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + r(i) * 0.3;
-      const s = add(new THREE.DodecahedronGeometry(size * (0.7 + r('s' + i) * 0.6), 1), stone('#9a958a'), Math.cos(a) * rad, 0.12, Math.sin(a) * rad);
+      const s = add(new THREE.DodecahedronGeometry(size * (0.7 + r('s' + i) * 0.6), 1), rock(), Math.cos(a) * rad, 0.12, Math.sin(a) * rad);
       s.scale.y = 0.65;
       s.rotation.set(r('x' + i) * 3, r('y' + i) * 3, 0);
     }
@@ -128,7 +132,7 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
   switch (l.kind) {
     case 'burrow': {
       // A great old tree with a round door in its trunk, a lit window above, roots and toadstools about it.
-      const bark = wood('#5e4433');
+      const bark = photo('bark', '#7a5a44', { strength: 0.3 });
       const trunk = new THREE.CylinderGeometry(1.7, 2.7, 6.5, 18, 5);
       const tp = trunk.attributes.position;
       for (let i = 0; i < tp.count; i++) {
@@ -387,7 +391,7 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
     case 'tower': {
       // A lighthouse: striped tower on a stone base, a door and small windows, a railed gallery and a glass lantern room.
       add(new THREE.CylinderGeometry(2.2, 2.5, 0.9, 24), stone('#9d978a'), 0, 0.45);
-      add(new THREE.CylinderGeometry(0.75, 1.25, 13.2, 24), stone('#ece6da'), 0, 7.5);
+      add(new THREE.CylinderGeometry(0.75, 1.25, 13.2, 24), plaster(), 0, 7.5);
       for (let i = 0; i < 4; i++) {
         const y = 2.4 + i * 3;
         const rad = 1.25 - ((y - 0.9) / 13.2) * 0.5;
@@ -415,14 +419,14 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       add(new THREE.SphereGeometry(0.15, 10, 8), iron, 0, 16.75);
       for (let i = 0; i < 6; i++) {
         const a = r('tr' + i) * Math.PI * 2;
-        add(new THREE.DodecahedronGeometry(0.5 + r('trs' + i) * 0.5, 1), stone('#8d8a80'), Math.cos(a) * 3, 0.2, Math.sin(a) * 3).scale.y = 0.6;
+        add(new THREE.DodecahedronGeometry(0.5 + r('trs' + i) * 0.5, 1), rock(), Math.cos(a) * 3, 0.2, Math.sin(a) * 3).scale.y = 0.6;
       }
       break;
     }
     case 'gallery': {
       // A little pavilion of a gallery: a plinth with steps, three walls hung with Murmel's work, columns across the
       // open front, a pitched roof, a bench to sit on and planters by the door.
-      const wall = material('matte', '#ece6da');
+      const wall = plaster();
       add(new THREE.BoxGeometry(10, 0.4, 7.4), stone('#c9c2b2'), 0, 0.2, 0);
       add(new THREE.BoxGeometry(4, 0.27, 0.5), stone('#c9c2b2'), 0, 0.135, 3.95);
       add(new THREE.BoxGeometry(4, 0.13, 0.45), stone('#c9c2b2'), 0, 0.065, 4.4);
@@ -439,7 +443,7 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       }
       add(new THREE.BoxGeometry(9.8, 0.45, 7), wall, 0, 4.65, 0);
       // The roof: two slopes and gable ends.
-      const roofMat = paint('#5d6b7a', { rough: 0.7 });
+      const roofMat = photo('slate', '#7d8b9a', { strength: 0.35 });
       for (const s of [-1, 1]) {
         const slope = add(new THREE.BoxGeometry(10.6, 0.2, 4.3), roofMat, 0, 5.75, s * 1.85);
         slope.rotation.x = s * 0.5;
