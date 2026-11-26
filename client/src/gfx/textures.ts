@@ -191,3 +191,18 @@ export function stripes(a: string, b: string): THREE.CanvasTexture {
   stripeCache.set(key, t);
   return t;
 }
+
+let fade: THREE.CanvasTexture | null = null;
+/** An alpha map that is solid at the bottom and fades to nothing at the top (on a cylinder's uvs). */
+export function fadeUp(): THREE.CanvasTexture {
+  if (fade) return fade;
+  const [c, ctx] = canvas(64);
+  const g = ctx.createLinearGradient(0, 64, 0, 0);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.35, '#7a7a7a');
+  g.addColorStop(1, '#000000');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  fade = new THREE.CanvasTexture(c);
+  return fade;
+}

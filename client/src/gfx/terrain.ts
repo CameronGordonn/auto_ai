@@ -4,6 +4,7 @@ import { fbm, noise2, smoothstep } from './noise';
 import { coastOffset, PlaceLayout } from './layout';
 import { groundGrain } from './textures';
 import { seaMaterial, type SeaLight } from './water';
+import { withCloudShadows } from './cloud-shadow';
 
 export { COAST_REACH, coastOffset, ISLAND_R } from './layout';
 
@@ -173,7 +174,9 @@ export function buildTerrain(ground: Ground): Terrain {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
   geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
   const grain = groundGrain();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 1 }));
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 1 });
+  withCloudShadows(groundMat);
+  const mesh = new THREE.Mesh(geo, groundMat);
   mesh.receiveShadow = true;
 
   const rebuild = () => {

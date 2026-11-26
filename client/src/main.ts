@@ -7,6 +7,7 @@ import { isViaSource } from '../../shared/via';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
+import { fadeUp } from './gfx/textures';
 import { helloText } from './hello';
 import { walletHtml, type WalletView } from './runway-words';
 import type { PublicRunway } from '../../shared/runway';
@@ -252,8 +253,9 @@ const groundAt = (x: number, z: number) => Math.max(world!.heightAt(x, z), -0.2)
 const marker = new THREE.Group();
 const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
 const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 48).rotateX(-Math.PI / 2), ringMat);
-const beamMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 40, 10, 1, true).translate(0, 20, 0), beamMat);
+// A soft column of light that fades away upward, rather than a hard beam into the sky.
+const beamMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, alphaMap: fadeUp(), side: THREE.DoubleSide });
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 16, 20, 1, true).translate(0, 8, 0), beamMat);
 marker.add(ring, beam);
 
 const minimap = new MiniMap({
@@ -969,7 +971,7 @@ renderer.setAnimationLoop((ts) => {
     ring.scale.setScalar(1 + Math.sin(t * 2.2) * 0.08);
     ringMat.opacity = 0.45 + Math.sin(t * 2.2) * 0.15;
     // The beam fades in as you zoom out, so it can be spotted from across the island.
-    beamMat.opacity = THREE.MathUtils.clamp((camera.position.distanceTo(creature.group.position) - 22) / 60, 0, 0.35);
+    beamMat.opacity = THREE.MathUtils.clamp((camera.position.distanceTo(creature.group.position) - 22) / 60, 0, 0.5);
     updateOffscreen();
     if (t - mapClock > 1 / 15) {
       mapClock = t;

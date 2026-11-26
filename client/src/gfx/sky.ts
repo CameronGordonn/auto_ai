@@ -161,13 +161,15 @@ export function buildSky(): SkyRig {
       uniforms.moonDisc.value = THREE.MathUtils.smoothstep(moonDir.y, -0.02, 0.1) * (1 - day);
 
       sun.position.copy(sunDir).multiplyScalar(120);
-      sun.intensity = 2.6 * day;
-      sun.color.set('#fff1d6').lerp(new THREE.Color('#ffb070'), dusk * 0.8);
+      // A golden sun stays on for a while as it sets, so evenings glow rather than going grey.
+      sun.intensity = 2.6 * day + 0.9 * dusk * THREE.MathUtils.smoothstep(elev, -0.04, 0.05);
+      sun.color.set('#fff1d6').lerp(new THREE.Color('#ffb070'), dusk * 0.65);
       sun.castShadow = day > 0.02;
       moon.position.copy(moonDir).multiplyScalar(120);
       moon.intensity = 0.95 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15);
-      hemi.intensity = 0.42 + 0.61 * day; // enough sky light after dark for the paths and trees to read
-      hemi.color.copy(pal.horizon).lerp(new THREE.Color('#ffffff'), 0.4);
+      hemi.intensity = 0.42 + 0.61 * day + 0.3 * dusk; // enough sky light after dark for the paths and trees to read
+      // Fill light from the whole sky, cooler than the sun: warm light and cool shade keep the greens green at dusk.
+      hemi.color.copy(pal.top).lerp(pal.horizon, 0.35).lerp(WHITE, 0.55);
       hemi.groundColor.set('#3e4a30').multiplyScalar(0.4 + day * 0.6);
 
       starMat.opacity = (1 - day) * 0.95;
