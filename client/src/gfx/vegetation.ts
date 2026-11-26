@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
-import { glowDot, noiseNormal } from './textures';
+import { photo } from './photo';
+import { glowDot } from './textures';
 import { treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
 import { withCloudShadows } from './cloud-shadow';
@@ -111,7 +112,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     rp.setXYZ(i, v.x, v.y * 0.7, v.z);
   }
   rockGeo.computeVertexNormals();
-  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#9a958a', roughness: 0.95, normalMap: noiseNormal(6, 1), normalScale: new THREE.Vector2(0.3, 0.3), flatShading: true }), 70);
+  const rocks = new THREE.InstancedMesh(rockGeo, photo('rock', '#a8a294', { strength: 0.2 }), 70);
   rocks.castShadow = rocks.receiveShadow = true;
   group.add(rocks);
 
