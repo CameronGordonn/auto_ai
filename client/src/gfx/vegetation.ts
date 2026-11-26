@@ -5,6 +5,7 @@ import { fbm, rng } from './noise';
 import { glowDot, noiseNormal } from './textures';
 import { treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
+import { withCloudShadows } from './cloud-shadow';
 
 export interface Vegetation {
   group: THREE.Group;
@@ -86,6 +87,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
+  withCloudShadows(grassMat);
   const grass = new THREE.InstancedMesh(bladeGeometry(), grassMat, grassCount);
   grass.receiveShadow = true;
   grass.frustumCulled = false;

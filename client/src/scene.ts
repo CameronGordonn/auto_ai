@@ -5,6 +5,7 @@ import type { Item, Location, Plant, Structure } from '../../shared/types';
 import { buildLandmark, type Refs } from './gfx/landmarks';
 import { buildDesign, glowMaterials } from './gfx/materials';
 import { hash } from './gfx/noise';
+import { updateCloudShadows } from './gfx/cloud-shadow';
 import { buildPost } from './gfx/post';
 import { buildSky } from './gfx/sky';
 import { buildTerrain, Ground } from './gfx/terrain';
@@ -149,6 +150,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   const update = (dayPhase: number, t: number) => {
     sky.update(dayPhase, t, renderer, scene, quality);
     terrain.update(t, sky.light);
+    updateCloudShadows(t, sky.day);
     veg.update(t);
     const nightK = 1 - sky.day;
     fireflies.update(t, nightK);
