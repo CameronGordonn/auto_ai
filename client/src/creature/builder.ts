@@ -69,6 +69,26 @@ function surfaceMaterial(spec: BodySpec, color: string): THREE.MeshStandardMater
   }
 }
 
+/**
+ * A soft rim of its own glow colour round its outline, brightest where the surface turns away from the viewer,
+ * so it stands out from the grass and reads as lit from within.
+ */
+function addRim(mat: THREE.MeshStandardMaterial, color: string, strength: number): { set(k: number): void } {
+  const uniforms = { rimColor: { value: new THREE.Color(color) }, rimStrength: { value: strength } };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += rimColor * rimStrength * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'rim';
+  return { set: (k) => (uniforms.rimStrength.value = k) };
+}
+
 /** A smooth (shared-vertex) version of a geometry, so lighting doesn't show its facets. */
 function smooth(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.deleteAttribute('normal');
@@ -83,9 +103,19 @@ export function coreGeometry(shape: BodySpec['core']['shape']): THREE.BufferGeom
     case 'capsule':
       return new THREE.CapsuleGeometry(0.35, 0.5, 12, 36).rotateX(Math.PI / 2);
     case 'crystal': {
-      // A cut crystal: a six-sided point above a short girdle and a shorter point below, each face flat.
-      const profile = [new THREE.Vector2(0, -0.6), new THREE.Vector2(0.44, -0.12), new THREE.Vector2(0.44, 0.1), new THREE.Vector2(0, 0.72)];
-      const g = new THREE.LatheGeometry(profile, 6).toNonIndexed();
+      // A cut crystal: a point above a short girdle and a shorter point below, cut in rows of flat facets that
+      // each catch the light (crown facets above the girdle, pavilion facets below).
+      const profile = [
+        new THREE.Vector2(0, -0.6),
+        new THREE.Vector2(0.24, -0.38),
+        new THREE.Vector2(0.44, -0.12),
+        new THREE.Vector2(0.46, 0),
+        new THREE.Vector2(0.44, 0.1),
+        new THREE.Vector2(0.34, 0.36),
+        new THREE.Vector2(0.15, 0.62),
+        new THREE.Vector2(0, 0.72),
+      ];
+      const g = new THREE.LatheGeometry(profile, 8).toNonIndexed();
       g.computeVertexNormals();
       return g;
     }
@@ -111,6 +141,23 @@ export function coreGeometry(shape: BodySpec['core']['shape']): THREE.BufferGeom
     default:
       return new THREE.SphereGeometry(0.5, 48, 32);
   }
+}
+
+let halo: THREE.Texture | null = null;
+/** A soft round falloff, for the halo of its glow. */
+function haloTexture(): THREE.Texture {
+  if (halo) return halo;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
+      const a = Math.max(0, 1 - d) ** 2.2;
+      data.set([255, 255, 255, Math.round(a * 255)], (y * size + x) * 4);
+    }
+  halo = new THREE.DataTexture(data, size, size);
+  halo.needsUpdate = true;
+  return halo;
 }
 
 /** Deterministic pseudo-random from a string, so the same spec always looks the same. */
@@ -384,6 +431,27 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
   }
   const head = segments[0];
   const length = Math.abs(z);
+
+  // A lantern's light inside each segment of a glass body, seen softly through the frosted glass.
+  const innerMat = glass && spec.glowPattern !== 'none' ? new THREE.MeshStandardMaterial({ color: spec.palette.glow, emissive: new THREE.Color(spec.palette.glow), emissiveIntensity: 1.6, roughness: 1 }) : null;
+  if (innerMat) {
+    const innerGeo = new THREE.IcosahedronGeometry(0.16, 3);
+    for (const sgm of segments) {
+      const core = new THREE.Mesh(innerGeo, innerMat);
+      core.position.copy(sgm.position);
+      core.scale.setScalar(sgm.scale.x);
+      body.add(core);
+    }
+  }
+  const rims = spec.glowPattern === 'none' ? [] : [addRim(primary, spec.palette.glow, 0.25), addRim(secondary, spec.palette.glow, 0.25)];
+  // A faint halo of its glow around it, stronger after dark.
+  const haloMat = spec.glowPattern === 'none' ? null : new THREE.SpriteMaterial({ map: haloTexture(), color: spec.palette.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.1 });
+  if (haloMat) {
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(0, 0, z / 2 + 0.2);
+    halo.scale.setScalar(2.6 + Math.abs(z));
+    body.add(halo);
+  }
   body.updateMatrixWorld(true);
 
   /** How far the surface of a segment is from its center, along a direction; a little inside it for glass, so glow shows through. */
@@ -682,10 +750,16 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
       }
     }
     if (light) light.intensity = night * (asleep ? 2 : 4) * (0.85 + Math.sin(t * 2) * 0.15) * Math.max(1, sizeScale);
+    const breathGlow = 0.85 + Math.sin(t * (asleep ? 0.8 : 1.4)) * 0.15;
+    if (innerMat) innerMat.emissiveIntensity = (1.2 + night * 1.6) * breathGlow;
+    for (const rim of rims) rim.set((0.18 + night * 0.35) * breathGlow);
+    if (haloMat) haloMat.opacity = (0.06 + night * 0.3) * breathGlow;
   };
 
   const dispose = () => {
     const mats = new Set<THREE.Material>([primary, secondary, glow, eyeMat, sparkMat, ...flats.values()]);
+    if (innerMat) mats.add(innerMat);
+    if (haloMat) mats.add(haloMat);
     if (solidGlass) mats.add(solidGlass);
     group.traverse((o) => {
       const m = o as THREE.Mesh;
