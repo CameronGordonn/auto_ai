@@ -206,3 +206,87 @@ export function fadeUp(): THREE.CanvasTexture {
   fade = new THREE.CanvasTexture(c);
   return fade;
 }
+
+function leafShape(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, wid: number, angle: number, fill: string, rib: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(wid, len * 0.25, wid * 0.9, len * 0.7, 0, len);
+  ctx.bezierCurveTo(-wid * 0.9, len * 0.7, -wid, len * 0.25, 0, 0);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = rib;
+  ctx.lineWidth = Math.max(1, wid * 0.08);
+  ctx.beginPath();
+  ctx.moveTo(0, len * 0.05);
+  ctx.lineTo(0, len * 0.9);
+  ctx.stroke();
+  ctx.restore();
+}
+
+let leaves: THREE.CanvasTexture | null = null;
+/** A cluster of broad leaves on a see-through ground, for the cards that make a tree's crown. */
+export function leafCluster(): THREE.CanvasTexture {
+  if (leaves) return leaves;
+  const size = 256;
+  const [c, ctx] = canvas(size);
+  const r = rng(61);
+  const greens = ['#3f6b2c', '#4d7d34', '#5c8f3c', '#6b9c44', '#7caa4e', '#46722f'];
+  // Twigs first, then leaves over them, darker ones underneath, lighter ones on top.
+  ctx.strokeStyle = '#4a3a28';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.moveTo(size / 2, size * 0.95);
+    ctx.quadraticCurveTo(size * (0.2 + r() * 0.6), size * 0.6, size * (0.1 + r() * 0.8), size * (0.1 + r() * 0.4));
+    ctx.stroke();
+  }
+  for (let i = 0; i < 46; i++) {
+    const k = i / 46;
+    const a = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * size * 0.36;
+    const len = size * (0.13 + r() * 0.07);
+    const fill = greens[Math.min(greens.length - 1, Math.floor(k * 4 + r() * 2.5))];
+    leafShape(ctx, size / 2 + Math.cos(a) * d, size / 2 + Math.sin(a) * d, len, len * 0.42, a + Math.PI / 2 + (r() - 0.5), fill, 'rgba(30,50,20,0.5)');
+  }
+  leaves = new THREE.CanvasTexture(c);
+  leaves.colorSpace = THREE.SRGBColorSpace;
+  leaves.anisotropy = 4;
+  return leaves;
+}
+
+let needles: THREE.CanvasTexture | null = null;
+/** A spray of pine needles along a twig (the twig runs down the middle, top to bottom). */
+export function needleSpray(): THREE.CanvasTexture {
+  if (needles) return needles;
+  const size = 256;
+  const [c, ctx] = canvas(size);
+  const r = rng(73);
+  ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < 70; i++) {
+      const y = size * (0.04 + (i / 70) * 0.92);
+      const w = size * 0.42 * Math.sin((i / 70) * Math.PI * 0.9 + 0.15);
+      for (const side of [-1, 1]) {
+        ctx.strokeStyle = pass ? ['#3d6a3a', '#4b7a44', '#355f33'][Math.floor(r() * 3)] : '#22401f';
+        ctx.lineWidth = pass ? 2.2 : 3;
+        ctx.beginPath();
+        ctx.moveTo(size / 2, y);
+        ctx.lineTo(size / 2 + side * w * (0.7 + r() * 0.3), y - size * (0.05 + r() * 0.05));
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.strokeStyle = '#4a3a28';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(size / 2, size);
+  ctx.lineTo(size / 2, 0);
+  ctx.stroke();
+  needles = new THREE.CanvasTexture(c);
+  needles.colorSpace = THREE.SRGBColorSpace;
+  needles.anisotropy = 4;
+  return needles;
+}

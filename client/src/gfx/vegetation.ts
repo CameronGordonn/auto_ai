@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
-import { photo } from './photo';
-import { glowDot } from './textures';
+import { photo, photoMaterial } from './photo';
+import { growTree, TREE_VARIANTS, type TreeStyle } from './trees';
+import { glowDot, leafCluster, needleSpray } from './textures';
 import { treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
 import { withCloudShadows } from './cloud-shadow';
@@ -19,7 +20,11 @@ const windUniforms = { uTime: { value: 0 } };
 
 /** Bends a mesh's vertices with the wind, more toward the top (local y). */
 function addWind(mat: THREE.Material, amount: number) {
-  mat.onBeforeCompile = (shader) => {
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|wind${amount}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
     shader.uniforms.uTime = windUniforms.uTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;')
@@ -53,35 +58,6 @@ function bladeGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function colored(geo: THREE.BufferGeometry, color: string, jitter = 0.08, seed = 1): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const c = new THREE.Color(color);
-  const r = rng(seed);
-  const cols: number[] = [];
-  for (let i = 0; i < g.attributes.position.count; i += 3) {
-    const k = 1 + (r() - 0.5) * jitter * 2;
-    for (let j = 0; j < 3; j++) cols.push(c.r * k, c.g * k, c.b * k);
-  }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-/** Tree styles: a round broadleaf, a tall pine, and a bushy one. Each merged into one geometry. */
-function treeStyles(): THREE.BufferGeometry[] {
-  const r = rng(21);
-  const broad = [colored(new THREE.CylinderGeometry(0.18, 0.32, 3, 7).translate(0, 1.5, 0), '#6b4f3a', 0.1, 2)];
-  for (let i = 0; i < 5; i++) {
-    const s = 1.2 + r() * 0.8;
-    broad.push(colored(new THREE.IcosahedronGeometry(s, 1).translate((r() - 0.5) * 1.6, 3.4 + r() * 1.4, (r() - 0.5) * 1.6), i % 2 ? '#557a3f' : '#4b6f38', 0.12, 3 + i));
-  }
-  const pine = [colored(new THREE.CylinderGeometry(0.14, 0.24, 2, 6).translate(0, 1, 0), '#5d4433', 0.1, 9)];
-  for (let i = 0; i < 4; i++) pine.push(colored(new THREE.ConeGeometry(1.9 - i * 0.38, 2.2, 8).translate(0, 2 + i * 1.25, 0), '#3d6136', 0.12, 10 + i));
-  const bush = [colored(new THREE.CylinderGeometry(0.12, 0.2, 1, 6).translate(0, 0.5, 0), '#6b4f3a', 0.1, 14)];
-  for (let i = 0; i < 4; i++) bush.push(colored(new THREE.IcosahedronGeometry(0.9 + r() * 0.5, 1).translate((r() - 0.5) * 1.8, 1.4 + r() * 0.6, (r() - 0.5) * 1.8), '#6a8a3e', 0.14, 15 + i));
-  return [mergeGeometries(broad), mergeGeometries(pine), mergeGeometries(bush)];
-}
-
 export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegetation {
   const group = new THREE.Group();
   const grassCount = quality === 'high' ? 110_000 : 24_000;
@@ -94,15 +70,30 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   grass.frustumCulled = false;
   group.add(grass);
 
-  const trees = treeStyles().map((geo, i) => {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-    addWind(mat, 0.004);
-    const m = new THREE.InstancedMesh(geo, mat, 60);
-    m.castShadow = m.receiveShadow = true;
-    m.name = ['broadleaf', 'pine', 'bush'][i];
-    group.add(m);
+  // Trees grown in code (trees.ts): bark-textured wood and cards of leaves or needles, a few variants of each style.
+  const barkMat = photoMaterial('bark', '#8a7060', 0.3);
+  addWind(barkMat, 0.004);
+  const leafMat = (map: THREE.Texture) => {
+    const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+    addWind(m, 0.004);
     return m;
-  });
+  };
+  const leafMats = [leafMat(leafCluster()), leafMat(needleSpray())];
+  // Shadows the shape of the leaves, not of the cards they are drawn on.
+  const leafDepth = leafMats.map((m) => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: 0.45 }));
+  const trees = ([0, 1, 2] as TreeStyle[]).map((style) =>
+    Array.from({ length: TREE_VARIANTS }, (_, v) => {
+      const geo = growTree(style, v);
+      const wood = new THREE.InstancedMesh(geo.wood, barkMat, 30);
+      const k = style === 1 ? 1 : 0;
+      const leaves = new THREE.InstancedMesh(geo.leaves, leafMats[k], 30);
+      leaves.customDepthMaterial = leafDepth[k];
+      wood.castShadow = wood.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
+      wood.name = leaves.name = ['broadleaf', 'pine', 'bush'][style];
+      group.add(wood, leaves);
+      return { wood, leaves };
+    }),
+  );
 
   const rockGeo = new THREE.DodecahedronGeometry(1, 1);
   const rp = rockGeo.attributes.position as THREE.BufferAttribute;
@@ -155,18 +146,25 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     grass.instanceMatrix.needsUpdate = true;
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
 
-    const counts = [0, 0, 0];
+    const counts = trees.map((v) => v.map(() => 0));
     for (const t of treeSpots(ground)) {
+      const v = Math.floor(((t.yaw / (Math.PI * 2)) * 997) % TREE_VARIANTS);
+      const { wood, leaves } = trees[t.style][v];
+      const n = counts[t.style][v]++;
       q.setFromAxisAngle(up, t.yaw);
-      trees[t.style].setMatrixAt(counts[t.style], m4.compose(p.set(t.x, ground.heightAt(t.x, t.z) - 0.1, t.z), q, s.set(t.k, t.k * t.tall, t.k)));
-      trees[t.style].setColorAt(counts[t.style], c.setHSL(0.25 + t.hue, 0.5, 0.5 + t.light).multiplyScalar(1.6));
-      counts[t.style]++;
+      m4.compose(p.set(t.x, ground.heightAt(t.x, t.z) - 0.1, t.z), q, s.set(t.k, t.k * t.tall, t.k));
+      wood.setMatrixAt(n, m4);
+      leaves.setMatrixAt(n, m4);
+      // Each tree's leaves a slightly different green.
+      leaves.setColorAt(n, c.setHSL(0.24 + t.hue * 1.5, 0.3, 0.78 + t.light * 0.5).multiplyScalar(1.15));
     }
-    trees.forEach((t, i) => {
-      t.count = counts[i];
-      t.instanceMatrix.needsUpdate = true;
-      if (t.instanceColor) t.instanceColor.needsUpdate = true;
-    });
+    trees.forEach((variants, i) =>
+      variants.forEach(({ wood, leaves }, v) => {
+        wood.count = leaves.count = counts[i][v];
+        wood.instanceMatrix.needsUpdate = leaves.instanceMatrix.needsUpdate = true;
+        if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+      }),
+    );
 
     r = rng(13);
     let k = 0;
