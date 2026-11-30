@@ -6,6 +6,8 @@ import type { ShopLine } from '../gateway/queue.js';
 import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
 import { arrivals, arrivalsText, type Metrics, type ViaSource } from './metrics.js';
+import { LINK_TARGETS, type LinkTarget } from '../gateway/social/policy.js';
+import { PLATFORM_LABEL, PLATFORMS } from '../gateway/social/types.js';
 
 export interface ReviewDeps {
   db: DB;
@@ -53,6 +55,8 @@ export interface Review {
   shop: Array<ShopLine & { clicks: number }>;
   donateClicks: number;
   visitors: { visits: number; chats: number; /** Taps on "Say hello" under its name tag. */ helloClicks: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
+  /** Its own posts that went out in this window (not replies), as counts only: by platform and by what they linked to. */
+  posts: PostCounts;
   perDay: Record<string, Record<string, number>>;
   worksMade: Record<string, number>;
   abilityRequests: ReviewDeps['requests'];
@@ -66,6 +70,30 @@ export interface WindowTotals {
   worksMade: number;
   shopClicks: number;
   workOpens: number;
+}
+
+export interface PostCounts {
+  total: number;
+  byPlatform: Record<string, number>;
+  byLink: Record<LinkTarget, number>;
+}
+
+/** Counts of its sent posts since `from`. Only `world` links carry ?via=, so only they can show up as arrivals. */
+function postCounts(db: DB, from: number): PostCounts {
+  const byLink = Object.fromEntries(LINK_TARGETS.map((l) => [l, 0])) as Record<LinkTarget, number>;
+  const out: PostCounts = { total: 0, byPlatform: {}, byLink };
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
+  const rows = db
+    .prepare("SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ? GROUP BY platform, link")
+    .all(from) as Array<{ platform: string; link: string; n: number }>;
+  for (const r of rows) {
+    if (!(PLATFORMS as readonly string[]).includes(r.platform)) continue;
+    out.total += r.n;
+    out.byPlatform[r.platform] = (out.byPlatform[r.platform] ?? 0) + r.n;
+    const link = (LINK_TARGETS as string[]).includes(r.link) ? (r.link as LinkTarget) : 'none';
+    byLink[link] += r.n;
+  }
+  return out;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -132,6 +160,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, helloClicks: totals.say_hello ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
     compared,
     opensByKind,
+    posts: postCounts(d.db, from),
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
@@ -150,6 +179,25 @@ function runwayText(m: Review['money']): string {
   return ` At this week's pace (spending minus earnings, about ${usd(m.netBurnPerDayUsd)} a day) it lasts about ${m.runwayDays} days before you hibernate, until around ${m.hibernatesAround}${m.runwaySoonestDays !== null && m.runwaySoonestDays < m.runwayDays ? `; at your busiest day's pace with no earnings, about ${m.runwaySoonestDays}` : ''}.`;
 }
 
+/** What its posts linked to, next to the visits that came through them. Always said, so silence never looks like no data. */
+function postsText(r: Review): string {
+  const p = r.posts;
+  if (!p.total) return 'Posts: none went out this week.';
+  const where = Object.entries(p.byPlatform).map(([k, n]) => `${PLATFORM_LABEL[k as keyof typeof PLATFORM_LABEL] ?? k} ${n}`).join(', ');
+  const links = [
+    p.byLink.world ? `${p.byLink.world} linked to your island` : '',
+    p.byLink.shop ? `${p.byLink.shop} to your shop` : '',
+    p.byLink.tip_jar ? `${p.byLink.tip_jar} to your tip jar` : '',
+    p.byLink.none ? `${p.byLink.none} had no link` : '',
+  ].filter(Boolean);
+  const through = PLATFORMS.reduce((s, k) => s + (r.visitors.arrivedVia[k as ViaSource] ?? 0), 0);
+  const uncounted = p.byLink.shop + p.byLink.tip_jar;
+  return (
+    `Posts: you posted ${times(p.total)} (${where}): ${links.join(', ')}. Visits that came through your posts: ${through}.` +
+    (uncounted ? ' Shop and tip-jar links go straight to the store, so visits through them cannot be counted.' : '')
+  );
+}
+
 /** A few plain lines for the being's own weekly look-back. */
 export function weekInNumbers(r: Review): string {
   const made = Object.entries(r.worksMade).map(([k, n]) => `${n} ${worksWord(k, n)}`);
@@ -166,6 +214,7 @@ export function weekInNumbers(r: Review): string {
     `Shop: ${sold.length} listing${sold.length === 1 ? '' : 's'}; people clicked to buy ${sold.reduce((s, l) => s + l.clicks, 0)} times${best && best.clicks ? ` (most: "${best.title}", ${best.clicks})` : ''}; ${r.donateClicks} clicked to donate.`,
     `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}.${runwayText(r.money)}`,
   ];
+  lines.push(postsText(r));
   if (r.money.breakEven && !r.money.hibernating) lines.push(breakEvenText(r.money.breakEven));
   if (opens.length) lines.push(`Visitors opened ${opens.join(', ')}.`);
   if (c)

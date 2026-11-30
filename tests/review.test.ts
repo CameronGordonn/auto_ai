@@ -114,6 +114,43 @@ describe('the week in numbers', () => {
     expect(text).not.toContain('Compared with the week before');
   });
 
+  it('counts its own posts by platform and link, next to the visits they brought', () => {
+    const db = openDb(':memory:');
+    const now = new Date(2027, 0, 17, 19, 0).getTime();
+    const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 6 * 86400_000);
+    new Studio(db);
+    const metrics = new Metrics(db);
+    const deps = { db, beingName: 'Murmel', wallet: ledger.status(now), runway: ledger.runway(now), shop: [], metrics, requests: [], beliefs: [], goal: '', journal: [], version: 'v' };
+
+    // Before it has any accounts the table doesn't exist yet, and the line still says so.
+    const none = buildReview(deps, 7, now);
+    expect(none.posts).toEqual({ total: 0, byPlatform: {}, byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 } });
+    expect(weekInNumbers(none)).toContain('Posts: none went out this week.');
+
+    db.exec(`CREATE TABLE social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
+      text TEXT NOT NULL, artifact_id INTEGER, mention_id INTEGER, link TEXT NOT NULL DEFAULT 'none', asks INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL, url TEXT, external_id TEXT, note TEXT NOT NULL DEFAULT '')`);
+    const post = db.prepare('INSERT INTO social_posts (at, platform, kind, text, link, status) VALUES (?, ?, ?, ?, ?, ?)');
+    post.run(now - 1000, 'bluesky', 'post', 'a secret about Sam Private', 'world', 'posted');
+    post.run(now - 2000, 'mastodon', 'post', 'x', 'world', 'posted');
+    post.run(now - 3000, 'bluesky', 'post', 'x', 'shop', 'posted');
+    post.run(now - 4000, 'bluesky', 'post', 'x', 'none', 'deleted'); // went out, later taken down
+    post.run(now - 5000, 'bluesky', 'post', 'x', 'none', 'failed'); // never went out
+    post.run(now - 6000, 'bluesky', 'post', 'x', 'world', 'posting'); // not sure it went out yet
+    post.run(now - 7000, 'mastodon', 'reply', 'x', 'none', 'posted'); // replies aren't posts
+    post.run(now - 30 * 86400_000, 'bluesky', 'post', 'x', 'world', 'posted'); // long before this week
+    post.run(now - 8000, 'twitter', 'post', 'x', 'world', 'posted'); // not a platform it has
+    metrics.bump('via:bluesky', now - 1000, 2);
+    metrics.bump('via:hn', now - 1000, 5); // arrived, but not through its posts
+
+    const r = buildReview(deps, 7, now);
+    expect(r.posts).toEqual({ total: 4, byPlatform: { bluesky: 3, mastodon: 1 }, byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 } });
+    expect(JSON.stringify(r)).not.toMatch(/Sam Private|secret/);
+    const text = weekInNumbers(r);
+    expect(text).toContain('Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.');
+    expect(text).toContain('Shop and tip-jar links go straight to the store, so visits through them cannot be counted.');
+  });
+
   it('compares with the week before, and says when it would hibernate', () => {
     const db = openDb(':memory:');
     const now = new Date(2027, 0, 17, 19, 0).getTime();
