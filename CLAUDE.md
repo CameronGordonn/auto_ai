@@ -22,7 +22,7 @@ It is live at https://murmel.vps.webdock.cloud. The README explains the design; 
 ```bash
 npm run typecheck && npm run lint && npm run format:check && npm test && npm run live:tools
 ```
-`npm run format` fixes formatting. CI runs everything except `live:tools` on each pull request.
+`npm run format` fixes formatting. CI runs everything except `live:tools` on each pull request. It runs the tests as `npm run test:coverage`, which fails if coverage falls below the floor in `vitest.config.ts`, and puts the numbers in the job summary.
 `live:tools` validates the tool schemas against the real model's token counter. It is free, and needs `ANTHROPIC_API_KEY` in `.env`; if that isn't set, say so in the pull request instead of skipping it silently.
 To see a change working, run the server with the mock brain. It is free:
 ```bash
