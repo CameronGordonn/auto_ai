@@ -7,7 +7,7 @@ It is live at https://murmel.vps.webdock.cloud. The README explains the design; 
 ## Map
 - `server/src/brain/`: the cognitive loop (`loop.ts`), prompts (`prompt.ts`) and memory.
 - `server/src/world/`:
-  - the world simulation (`world.ts`) and the being's tools (`actions.ts`);
+  - the world simulation (`world.ts`) and the being's tools: the registry and shared checks in `actions.ts`, each tool (schema and handler) in `tools/<family>.ts`;
   - the daily digest (`digest.ts`), counters (`metrics.ts`) and the week in numbers (`review.ts`).
 - `server/src/gateway/`: everything that leaves the island. Releases (`queue.ts`, `policy.ts`), Gumroad, GitHub, social posts (`social/`).
 - `server/src/economy/ledger.ts`: the wallet. Every model call is charged here, with a daily cap and hibernation.

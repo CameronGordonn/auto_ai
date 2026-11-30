@@ -1,0 +1,241 @@
+// Its body and mind: moving, holding and eating things, speaking, its journal, memory, goal, sleep, thinking mode and form.
+import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../../shared/form.js';
+import { type ThinkingMode } from '../../../../shared/types.js';
+import { EDIBLE_KINDS } from '../map.js';
+import { type World } from '../world.js';
+import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
+
+export const FORM_CHANGE_COOLDOWN_MS = 24 * 3600 * 1000;
+export const FORM_CHANGE_ENERGY_COST = 0.4;
+
+export const beingTools: Tool[] = [
+  {
+    def: {
+      name: 'move_to',
+      description: 'Travel to another location. You travel along paths, so it takes time, and you cannot act again until you arrive.',
+      input_schema: { type: 'object', additionalProperties: false, required: ['location_id'], properties: { location_id: str('id of the destination location') } },
+    },
+    run: ({ world, agent: a, input, name }) => {
+      const to = String(input.location_id ?? '');
+      if (!world.locations.has(to)) return fail(`no location called "${to}"`);
+      if (to === a.locationId) return fail('you are already there');
+      const path = world.startTravel(to);
+      if (!path) return fail('there is no path there');
+      world.emit({ type: 'action', actor: 'agent', text: `${name} sets off for ${world.loc(to).name}.`, data: { path } });
+      return okr(`traveling via ${path.map((p) => world.loc(p).name).join(' → ')}`);
+    },
+  },
+  {
+    def: {
+      name: 'look_around',
+      description: 'Look closely at where you are, including every item here.',
+      strict: false,
+      input_schema: { type: 'object', additionalProperties: false, properties: {} },
+    },
+    run: ({ world }) => okr(describeHere(world)),
+  },
+  {
+    def: {
+      name: 'pick_up',
+      description: 'Pick up an item at your current location.',
+      strict: false,
+      input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the item') } },
+    },
+    run: ({ world, agent: a, input, name }) => {
+      const it = world.items.get(String(input.item_id ?? ''));
+      if (!it || it.heldByAgent || it.locationId !== a.locationId) return fail('that item is not here');
+      if (world.heldItems().length >= 5) return fail('you cannot carry more than 5 things');
+      it.heldByAgent = true;
+      it.locationId = null;
+      world.itemsChanged();
+      world.emit({ type: 'picked_up', actor: 'agent', text: `${name} picks up the ${it.name}.`, data: { itemId: it.id } });
+      return okr(`you are holding the ${it.name}`);
+    },
+  },
+  {
+    def: {
+      name: 'drop',
+      description: 'Put down an item you are holding at your current location.',
+      strict: false,
+      input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the held item') } },
+    },
+    run: ({ world, agent: a, input, name }) => {
+      const it = world.items.get(String(input.item_id ?? ''));
+      if (!it || !it.heldByAgent) return fail('you are not holding that');
+      it.heldByAgent = false;
+      it.locationId = a.locationId;
+      world.itemsChanged();
+      world.emit({ type: 'dropped', actor: 'agent', text: `${name} puts down the ${it.name}.`, data: { itemId: it.id } });
+      return okr(`you put down the ${it.name}`);
+    },
+  },
+  {
+    def: {
+      name: 'eat',
+      description: 'Eat an edible item (seeds, berries, nectar) that is here or that you are holding.',
+      strict: false,
+      input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the item') } },
+    },
+    run: ({ world, agent: a, input, name }) => {
+      const it = world.items.get(String(input.item_id ?? ''));
+      if (!it || !(it.heldByAgent || it.locationId === a.locationId)) return fail('that item is not here');
+      if (!EDIBLE_KINDS.has(it.kind)) return fail(`the ${it.name} is not edible`);
+      world.items.delete(it.id);
+      a.needs.satiety = Math.min(1, a.needs.satiety + 0.35);
+      world.lift(0.05);
+      world.itemsChanged();
+      world.agentChanged();
+      world.emit({ type: 'ate', actor: 'agent', text: `${name} eats the ${it.name}.`, data: { itemId: it.id } });
+      return okr(`you ate the ${it.name}; you feel fuller (satiety ${Math.round(a.needs.satiety * 100)}%)`);
+    },
+  },
+  {
+    def: {
+      name: 'say',
+      description: 'Say something out loud. Anyone visiting can hear it.',
+      input_schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: str('what you say, max 280 chars') } },
+    },
+    publicText: true,
+    whileTraveling: true,
+    run: ({ world, now, agent: a, input }) => {
+      const text = String(input.text ?? '').slice(0, 280).trim();
+      if (!text) return fail('say what?');
+      if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
+      a.lastSaid = { text, at: now };
+      world.agentChanged();
+      world.emit({ type: 'said', actor: 'agent', text });
+      return okr('said');
+    },
+  },
+  {
+    def: {
+      name: 'write_journal',
+      description: 'Write an entry in your private-but-public journal. Visitors can read it.',
+      input_schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: str('the entry') } },
+    },
+    publicText: true,
+    whileTraveling: true,
+    run: ({ world, memory, now, input }) => {
+      const text = String(input.text ?? '').slice(0, 4000).trim();
+      if (!text) return fail('empty entry');
+      if (NO_LINKS.test(text)) return fail('no links or addresses in your journal; visitors read it');
+      memory.addJournal(text, now);
+      world.emit({ type: 'journal', actor: 'agent', text });
+      return okr('written');
+    },
+  },
+  {
+    def: {
+      name: 'remember',
+      description: 'Save something to long-term memory so you can recall it later.',
+      strict: false,
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text', 'importance'],
+        properties: { text: str('what to remember'), importance: { type: 'integer', description: '1 (trivial) to 10 (life-changing)' } },
+      },
+    },
+    whileTraveling: true,
+    run: ({ memory, now, input }) => {
+      const text = String(input.text ?? '').slice(0, 1000).trim();
+      const importance = Math.max(1, Math.min(10, Math.round(Number(input.importance) || 3)));
+      if (!text) return fail('remember what?');
+      memory.add('note', text, importance, now);
+      return okr('remembered');
+    },
+  },
+  {
+    def: {
+      name: 'set_goal',
+      description: 'Set or replace your current goal.',
+      input_schema: { type: 'object', additionalProperties: false, required: ['goal'], properties: { goal: str('your goal, in your own words') } },
+    },
+    publicText: true,
+    run: ({ world, agent: a, input }) => {
+      a.goal = String(input.goal ?? '').slice(0, 300).trim();
+      world.agentChanged();
+      world.emit({ type: 'action', actor: 'agent', text: `New goal: ${a.goal}` });
+      return okr('goal set');
+    },
+  },
+  {
+    def: {
+      name: 'sleep_for',
+      description: 'Sleep for some minutes. Sleep restores energy and costs almost nothing. You will not think while asleep.',
+      strict: false,
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['minutes'],
+        properties: { minutes: { type: 'integer', description: '5 to 720' } },
+      },
+    },
+    run: ({ world, now, agent: a, input, name }) => {
+      const minutes = Math.max(5, Math.min(720, Math.round(Number(input.minutes) || 30)));
+      a.mode = 'sleeping';
+      a.sleepUntil = now + minutes * 60_000;
+      world.agentChanged();
+      world.emit({ type: 'slept', actor: 'agent', text: `${name} curls up to sleep for ${minutes} minutes.`, data: { minutes } });
+      return okr(`sleeping for ${minutes} minutes`);
+    },
+  },
+  {
+    def: {
+      name: 'set_thinking_mode',
+      description: 'Choose how deeply you will think on your next moments: quick (cheapest), normal, or deep (most expensive). This spends your own money.',
+      strict: false,
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['mode'],
+        properties: { mode: { type: 'string', enum: ['quick', 'normal', 'deep'] } },
+      },
+    },
+    run: ({ world, agent: a, input }) => {
+      const mode = String(input.mode) as ThinkingMode;
+      if (!['quick', 'normal', 'deep'].includes(mode)) return fail('mode must be quick, normal or deep');
+      a.thinkingMode = mode;
+      world.agentChanged();
+      return okr(`thinking mode is now ${mode}`);
+    },
+  },
+  {
+    def: {
+      name: 'change_form',
+      description: `Transform your body into a new form. Costs ${FORM_CHANGE_ENERGY_COST * 100}% energy and can happen at most once a day. Provide the complete new body.`,
+      strict: false,
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['form', 'reason'],
+        properties: { form: BODY_SPEC_JSON_SCHEMA, reason: str('why you are changing') },
+      },
+    },
+    run: ({ world, memory, now, agent: a, input, name }) => {
+      const last = a.identity.formHistory.at(-1)?.at ?? a.identity.bornAt;
+      if (now - last < FORM_CHANGE_COOLDOWN_MS) return fail('your body is not ready to change again yet');
+      if (a.needs.energy < FORM_CHANGE_ENERGY_COST) return fail('you do not have enough energy to transform');
+      const v = validateBodySpec(input.form);
+      if (!v.ok) return fail(`invalid form: ${v.errors.join('; ')}`);
+      const reason = String(input.reason ?? '').slice(0, 500);
+      a.identity.formHistory.push({ at: now, form: a.identity.form, reason });
+      a.identity.form = v.spec;
+      a.needs.energy -= FORM_CHANGE_ENERGY_COST;
+      world.agentChanged();
+      world.emit({ type: 'form_changed', actor: 'agent', text: `${name} transforms. "${reason}"`, data: { form: v.spec } });
+      memory.add('event', `I changed my body. Reason: ${reason}`, 8, now);
+      return okr('you have transformed');
+    },
+  },
+];
+
+function describeHere(world: World): string {
+  const here = world.loc(world.agent.locationId);
+  const items = world.itemsAt(here.id);
+  const itemText = items.length
+    ? items.map((i) => `- [${i.id}] ${i.name}: ${i.description}${i.fromVisitor ? ` (left by ${i.fromVisitor})` : ''}`).join('\n')
+    : '- nothing';
+  const exits = here.neighbors.map((n) => `${world.loc(n).name} [${n}]`).join(', ');
+  return `${here.name}: ${here.description}\nItems here:\n${itemText}\nPaths lead to: ${exits}`;
+}
