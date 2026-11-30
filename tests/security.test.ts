@@ -1,5 +1,4 @@
 // Adversarial tests: every fix from the security pass has at least one test here.
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
@@ -7,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { SEED_FORM } from '../shared/form';
 import { AbilityBook } from '../server/src/abilities/abilities';
+import { createApp, type App } from '../server/src/app';
 import { charterConcerns } from '../server/src/abilities/charter';
 import { Memory } from '../server/src/brain/memory';
 import { perception } from '../server/src/brain/prompt';
@@ -404,36 +404,14 @@ describe("websocket counts leave out the keeper's own browser", () => {
 });
 
 describe('server endpoints', () => {
-  let proc: ChildProcess;
+  // The whole server, in-process: the same routes, limits and admin checks as production.
+  let app: App;
   let base = '';
   beforeAll(async () => {
-    const port = 20000 + Math.floor(Math.random() * 20000);
-    base = `http://127.0.0.1:${port}`;
-    // Its own process group (detached), so stopping it stops tsx and node too, not just npx.
-    proc = spawn('npx', ['tsx', 'server/src/index.ts'], {
-      detached: true,
-      env: { ...process.env, PORT: String(port), DB_PATH: ':memory:', ADMIN_TOKEN: 'correct-horse', API_RATE_PER_MIN: '40', BRAIN_ALL: 'mock', ANTHROPIC_API_KEY: '', GUMROAD_TOKEN: '', GITHUB_TOKEN: '' },
-      stdio: 'ignore',
-    });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/charter`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    }
-    throw new Error('server did not start');
-  }, 30_000);
-  afterAll(() => {
-    if (proc?.pid) {
-      try {
-        process.kill(-proc.pid, 'SIGTERM'); // the whole group
-      } catch {
-        proc.kill();
-      }
-    }
+    app = createApp({ DB_PATH: ':memory:', ADMIN_TOKEN: 'correct-horse', API_RATE_PER_MIN: '40', BRAIN_ALL: 'mock', STATIC_DIR: 'no-such-dir' });
+    base = `http://127.0.0.1:${await app.start(0)}`;
   });
+  afterAll(() => app.stop());
 
   it('shows the public runway as aggregates only', async () => {
     const { runway } = await (await fetch(`${base}/api/wallet`)).json();
