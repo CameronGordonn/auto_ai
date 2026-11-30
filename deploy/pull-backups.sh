@@ -2,7 +2,7 @@
 # Copy the server's nightly backups to this computer, so losing the server doesn't lose Murmel.
 # Usage: deploy/pull-backups.sh user@host [local_dir]
 # Safe to run as often as you like: it only copies new files and keeps the newest KEEP_LOCAL locally.
-# Scheduled on Windows by deploy/schedule-pull-backups.ps1 (daily and at logon, catching up missed runs).
+# Scheduled on Windows by deploy/schedule-pull-backups.ps1 (every 6 hours, at logon and on unlock, catching up missed runs).
 set -uo pipefail
 
 REMOTE="${1:?usage: pull-backups.sh user@host [local_dir]}"
