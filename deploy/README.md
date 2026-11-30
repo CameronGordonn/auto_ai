@@ -98,7 +98,7 @@ The world's state lives in the `hamlet-data` volume, so rebuilding the container
 17 4 * * * /home/hamlet/auto_ai/deploy/backup.sh >> /home/hamlet/hamlet-backup.log 2>&1
 ```
 
-Keep copies off the server too: a backup that exists only on the same disk won't survive losing the server. `deploy/pull-backups.sh hamlet@SERVER_IP` copies new backups to `~/hamlet-backups/` on your own computer (it needs `rsync` on both ends: `sudo apt install rsync`) and logs to `~/hamlet-backups/pull.log`. A `WARNING` line there means the server's nightly backups have stopped.
+Keep copies off the server too: a backup that exists only on the same disk won't survive losing the server. `deploy/pull-backups.sh hamlet@SERVER_IP` copies new backups to `~/hamlet-backups/` on your own computer (it needs `rsync` on both ends: `sudo apt install rsync`) and logs to `~/hamlet-backups/pull.log`. A `WARNING` line there means the server's nightly backups have stopped. If `~/hamlet-backups/post-pull.sh` exists and is executable, it runs after any pull that brought new copies (for example, to refresh a local analytics warehouse); its result is logged to `pull.log`.
 
 To run it automatically on a Windows computer with WSL (every 6 hours, at logon, on unlocking the screen after sleep or hibernation, and catching up after the computer was off), run once from WSL:
 
