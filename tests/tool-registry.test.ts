@@ -17,7 +17,21 @@ function setup() {
   world.agent.mode = 'awake';
   world.agent.identity = { name: 'Ilo', selfDescription: '', form: SEED_FORM, bornAt: NOW - 2 * 86400_000, formHistory: [] };
   const studio = new Studio(db);
-  const ctx = { world, memory: new Memory(db), studio, gateway: new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Ilo'), abilities: new AbilityBook(db, () => {}), now: NOW };
+  const ctx = {
+    world,
+    memory: new Memory(db),
+    studio,
+    gateway: new Gateway(
+      db,
+      studio,
+      gatewayConfigFromEnv({}),
+      {},
+      () => {},
+      () => 'Ilo',
+    ),
+    abilities: new AbilityBook(db, () => {}),
+    now: NOW,
+  };
   return { world, act: (name: string, input: Record<string, unknown> = {}) => executeAction(ctx, { name, input }) };
 }
 

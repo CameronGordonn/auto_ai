@@ -58,7 +58,9 @@ export class MiniMap {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.el.classList.toggle('expanded', this.expanded);
     this.el.setAttribute('aria-label', this.expanded ? 'Map of the island. Click a place to go there.' : 'Open the map');
-    this.el.title = this.expanded ? 'The map turns with your view. Click a place to go there, or the glowing dot to find it.' : 'Open the map';
+    this.el.title = this.expanded
+      ? 'The map turns with your view. Click a place to go there, or the glowing dot to find it.'
+      : 'Open the map';
   }
 
   setSizes(compact: number, expanded: number) {

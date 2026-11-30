@@ -207,7 +207,16 @@ export function fadeUp(): THREE.CanvasTexture {
   return fade;
 }
 
-function leafShape(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, wid: number, angle: number, fill: string, rib: string) {
+function leafShape(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  wid: number,
+  angle: number,
+  fill: string,
+  rib: string,
+) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
@@ -249,7 +258,16 @@ export function leafCluster(): THREE.CanvasTexture {
     const d = Math.sqrt(r()) * size * 0.36;
     const len = size * (0.13 + r() * 0.07);
     const fill = greens[Math.min(greens.length - 1, Math.floor(k * 4 + r() * 2.5))];
-    leafShape(ctx, size / 2 + Math.cos(a) * d, size / 2 + Math.sin(a) * d, len, len * 0.42, a + Math.PI / 2 + (r() - 0.5), fill, 'rgba(30,50,20,0.5)');
+    leafShape(
+      ctx,
+      size / 2 + Math.cos(a) * d,
+      size / 2 + Math.sin(a) * d,
+      len,
+      len * 0.42,
+      a + Math.PI / 2 + (r() - 0.5),
+      fill,
+      'rgba(30,50,20,0.5)',
+    );
   }
   leaves = new THREE.CanvasTexture(c);
   leaves.colorSpace = THREE.SRGBColorSpace;

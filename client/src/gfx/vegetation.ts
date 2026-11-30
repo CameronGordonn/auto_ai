@@ -26,11 +26,9 @@ function addWind(mat: THREE.Material, amount: number) {
   mat.onBeforeCompile = (shader, renderer) => {
     before.call(mat, shader, renderer);
     shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         #else
@@ -40,7 +38,7 @@ function addWind(mat: THREE.Material, amount: number) {
         float gust = sin(uTime * 1.6 + root.x * 0.18 + root.z * 0.11) * 0.6 + sin(uTime * 3.7 + root.x * 0.9) * 0.25;
         transformed.x += gust * bend * bend * ${amount.toFixed(3)};
         transformed.z += gust * bend * bend * ${(amount * 0.5).toFixed(3)};`,
-      );
+    );
   };
 }
 
@@ -51,9 +49,18 @@ function bladeGeometry(): THREE.BufferGeometry {
   const pos = [-w, 0, 0, w, 0, 0, -w * 0.8, 0.35, 0.03, w * 0.8, 0.35, 0.03, -w * 0.5, 0.7, 0.1, w * 0.5, 0.7, 0.1, 0, 1, 0.22];
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0.15, 0, 1, 0.15, 0, 1, 0.25, 0, 1, 0.25, 0, 1, 0.35], 3));
+  geo.setAttribute(
+    'normal',
+    new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0.15, 0, 1, 0.15, 0, 1, 0.25, 0, 1, 0.25, 0, 1, 0.35], 3),
+  );
   const shade = [0.5, 0.5, 0.75, 0.75, 0.95, 0.95, 1.08];
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(shade.flatMap((s) => [s, s, s]), 3));
+  geo.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      shade.flatMap((s) => [s, s, s]),
+      3,
+    ),
+  );
   geo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
   return geo;
 }
@@ -107,7 +114,10 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   rocks.castShadow = rocks.receiveShadow = true;
   group.add(rocks);
 
-  const flowerGeo = mergeGeometries([new THREE.CylinderGeometry(0.015, 0.015, 0.35, 3).translate(0, 0.17, 0).toNonIndexed(), new THREE.IcosahedronGeometry(0.07, 0).translate(0, 0.37, 0)]);
+  const flowerGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.015, 0.015, 0.35, 3).translate(0, 0.17, 0).toNonIndexed(),
+    new THREE.IcosahedronGeometry(0.07, 0).translate(0, 0.37, 0),
+  ]);
   const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
   addWind(flowerMat, 0.3);
   const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, quality === 'high' ? 1400 : 400);
@@ -230,7 +240,15 @@ export function buildFireflies(ground: Ground): { points: THREE.Points; update(t
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(base);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ color: '#ffe48a', size: 0.35, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, map: glowDot() });
+  const mat = new THREE.PointsMaterial({
+    color: '#ffe48a',
+    size: 0.35,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    map: glowDot(),
+  });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   return {

@@ -54,9 +54,7 @@ export class AnthropicProvider implements LLMProvider {
     this.maxTokens = opts.maxTokens ?? MAX_TOKENS_BY_EFFORT[effort] ?? 4000;
     this.cache = opts.cache ?? true;
     const env = clientOptionsFromEnv();
-    this.client =
-      opts.client ??
-      new Anthropic({ maxRetries: opts.maxRetries ?? env.maxRetries, timeout: opts.timeoutMs ?? env.timeout });
+    this.client = opts.client ?? new Anthropic({ maxRetries: opts.maxRetries ?? env.maxRetries, timeout: opts.timeoutMs ?? env.timeout });
   }
 
   /** Set once the API refuses our strict tools; from then on tools are sent non-strict (inputs are validated anyway). */
@@ -87,7 +85,12 @@ export class AnthropicProvider implements LLMProvider {
       // Tools + system are byte-stable between ticks, so they're cached together (the marker on
       // system covers the tools that precede it). Only for modes called often enough to read it back
       // within the 5-minute TTL (see AnthropicOptions.cache).
-      tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: !this.strictOff && (t.strict ?? true) })),
+      tools: req.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.input_schema as Anthropic.Tool.InputSchema,
+        strict: !this.strictOff && (t.strict ?? true),
+      })),
       system: [this.cache ? { type: 'text', text: req.system, cache_control: { type: 'ephemeral' } } : { type: 'text', text: req.system }],
       messages: [{ role: 'user', content: req.perception }],
     });

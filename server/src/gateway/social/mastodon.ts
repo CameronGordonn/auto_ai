@@ -23,7 +23,9 @@ export class MastodonClient implements SocialClient {
     if (!url && !token) return null;
     if (/^[a-z0-9.-]+\.[a-z]{2,}\/?$/i.test(url)) url = `https://${url}`; // a bare host like mastodon.social
     if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(url) || !token) {
-      console.warn(`[social] Mastodon is off: ${!token ? 'MASTODON_TOKEN is empty' : 'MASTODON_URL must be your server\'s address, like https://mastodon.social (not the redirect URI)'}`);
+      console.warn(
+        `[social] Mastodon is off: ${!token ? 'MASTODON_TOKEN is empty' : "MASTODON_URL must be your server's address, like https://mastodon.social (not the redirect URI)"}`,
+      );
       return null;
     }
     // Only the server's address matters: "https://mastodon.social/home" or ".../@name" both mean https://mastodon.social.
@@ -34,7 +36,11 @@ export class MastodonClient implements SocialClient {
     const isForm = body instanceof FormData;
     const res = await this.fetchFn(`${this.base}${path}`, {
       method,
-      headers: { authorization: `Bearer ${this.token}`, ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}), ...extra },
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}),
+        ...extra,
+      },
       body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     });
     await ok(res, `Mastodon ${method} ${path.split('?')[0]}`);

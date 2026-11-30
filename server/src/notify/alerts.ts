@@ -30,7 +30,8 @@ export class Alerts {
   static fromEnv(env = process.env, fetchFn: FetchLike = fetch): Alerts {
     const topic = env.NTFY_TOPIC?.trim();
     const server = env.NTFY_SERVER?.trim() || 'https://ntfy.sh';
-    if (topic && !/^[A-Za-z0-9_-]{16,64}$/.test(topic)) console.warn('[alerts] NTFY_TOPIC must be 16-64 letters, digits, - or _; alerts are off');
+    if (topic && !/^[A-Za-z0-9_-]{16,64}$/.test(topic))
+      console.warn('[alerts] NTFY_TOPIC must be 16-64 letters, digits, - or _; alerts are off');
     // https only (http just for a local test server).
     const serverOk = /^https:\/\//.test(server) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(server);
     if (!serverOk) console.warn('[alerts] NTFY_SERVER must be https; alerts are off');

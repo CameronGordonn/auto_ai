@@ -29,20 +29,37 @@ export function summarize(rows: LedgerRow[], now = Date.now()) {
       } catch {
         /* older rows */
       }
-      return { at: r.at, cost: -r.amount, model: String(d.model ?? '?'), mode: String(d.mode ?? '?'), in: Number(d.in ?? 0), out: Number(d.out ?? 0), cr: Number(d.cr ?? 0), cw: Number(d.cw ?? 0) };
+      return {
+        at: r.at,
+        cost: -r.amount,
+        model: String(d.model ?? '?'),
+        mode: String(d.mode ?? '?'),
+        in: Number(d.in ?? 0),
+        out: Number(d.out ?? 0),
+        cr: Number(d.cr ?? 0),
+        cw: Number(d.cw ?? 0),
+      };
     });
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const byModel = new Map<string, { calls: number; cost: number }>();
   const byMode = new Map<string, { calls: number; cost: number }>();
   for (const c of computes) {
-    for (const [map, k] of [[byModel, c.model], [byMode, c.mode]] as const) {
+    for (const [map, k] of [
+      [byModel, c.model],
+      [byMode, c.mode],
+    ] as const) {
       const e = map.get(k) ?? { calls: 0, cost: 0 };
       e.calls++;
       e.cost += c.cost;
       map.set(k, e);
     }
   }
-  const tokens = { in: sum(computes.map((c) => c.in)), out: sum(computes.map((c) => c.out)), cr: sum(computes.map((c) => c.cr)), cw: sum(computes.map((c) => c.cw)) };
+  const tokens = {
+    in: sum(computes.map((c) => c.in)),
+    out: sum(computes.map((c) => c.out)),
+    cr: sum(computes.map((c) => c.cr)),
+    cw: sum(computes.map((c) => c.cw)),
+  };
   const prompt = tokens.in + tokens.cr + tokens.cw;
   const spent = sum(computes.map((c) => c.cost));
   const lastHour = sum(computes.filter((c) => now - c.at < 3600_000).map((c) => c.cost));

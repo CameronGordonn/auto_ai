@@ -9,7 +9,10 @@ import type { IncomingMessage } from 'node:http';
 export function clientIp(req: IncomingMessage, trustProxy = process.env.TRUST_PROXY === '1'): string {
   if (trustProxy) {
     const fwd = req.headers['x-forwarded-for'];
-    const list = (Array.isArray(fwd) ? fwd.join(',') : fwd ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const list = (Array.isArray(fwd) ? fwd.join(',') : (fwd ?? ''))
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (list.length) return list[list.length - 1].slice(0, 64);
   }
   return (req.socket.remoteAddress ?? '?').slice(0, 64);

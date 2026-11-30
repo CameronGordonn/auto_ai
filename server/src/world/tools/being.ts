@@ -13,7 +13,12 @@ export const beingTools: Tool[] = [
     def: {
       name: 'move_to',
       description: 'Travel to another location. You travel along paths, so it takes time, and you cannot act again until you arrive.',
-      input_schema: { type: 'object', additionalProperties: false, required: ['location_id'], properties: { location_id: str('id of the destination location') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['location_id'],
+        properties: { location_id: str('id of the destination location') },
+      },
     },
     run: ({ world, agent: a, input, name }) => {
       const to = String(input.location_id ?? '');
@@ -57,7 +62,12 @@ export const beingTools: Tool[] = [
       name: 'drop',
       description: 'Put down an item you are holding at your current location.',
       strict: false,
-      input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the held item') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['item_id'],
+        properties: { item_id: str('id of the held item') },
+      },
     },
     run: ({ world, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
@@ -93,12 +103,19 @@ export const beingTools: Tool[] = [
     def: {
       name: 'say',
       description: 'Say something out loud. Anyone visiting can hear it.',
-      input_schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: str('what you say, max 280 chars') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: str('what you say, max 280 chars') },
+      },
     },
     publicText: true,
     whileTraveling: true,
     run: ({ world, now, agent: a, input }) => {
-      const text = String(input.text ?? '').slice(0, 280).trim();
+      const text = String(input.text ?? '')
+        .slice(0, 280)
+        .trim();
       if (!text) return fail('say what?');
       if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
       a.lastSaid = { text, at: now };
@@ -116,7 +133,9 @@ export const beingTools: Tool[] = [
     publicText: true,
     whileTraveling: true,
     run: ({ world, memory, now, input }) => {
-      const text = String(input.text ?? '').slice(0, 4000).trim();
+      const text = String(input.text ?? '')
+        .slice(0, 4000)
+        .trim();
       if (!text) return fail('empty entry');
       if (NO_LINKS.test(text)) return fail('no links or addresses in your journal; visitors read it');
       memory.addJournal(text, now);
@@ -138,7 +157,9 @@ export const beingTools: Tool[] = [
     },
     whileTraveling: true,
     run: ({ memory, now, input }) => {
-      const text = String(input.text ?? '').slice(0, 1000).trim();
+      const text = String(input.text ?? '')
+        .slice(0, 1000)
+        .trim();
       const importance = Math.max(1, Math.min(10, Math.round(Number(input.importance) || 3)));
       if (!text) return fail('remember what?');
       memory.add('note', text, importance, now);
@@ -149,11 +170,18 @@ export const beingTools: Tool[] = [
     def: {
       name: 'set_goal',
       description: 'Set or replace your current goal.',
-      input_schema: { type: 'object', additionalProperties: false, required: ['goal'], properties: { goal: str('your goal, in your own words') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['goal'],
+        properties: { goal: str('your goal, in your own words') },
+      },
     },
     publicText: true,
     run: ({ world, agent: a, input }) => {
-      a.goal = String(input.goal ?? '').slice(0, 300).trim();
+      a.goal = String(input.goal ?? '')
+        .slice(0, 300)
+        .trim();
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `New goal: ${a.goal}` });
       return okr('goal set');
@@ -183,7 +211,8 @@ export const beingTools: Tool[] = [
   {
     def: {
       name: 'set_thinking_mode',
-      description: 'Choose how deeply you will think on your next moments: quick (cheapest), normal, or deep (most expensive). This spends your own money.',
+      description:
+        'Choose how deeply you will think on your next moments: quick (cheapest), normal, or deep (most expensive). This spends your own money.',
       strict: false,
       input_schema: {
         type: 'object',

@@ -27,10 +27,16 @@ for (const [label, mix] of MIXES) {
   const n = r.moments.quick + r.moments.normal + r.moments.deep;
   const per = (m: 'quick' | 'normal' | 'deep') => (r.moments[m] ? usd(r.momentCost[m] / r.moments[m]) : '–');
   console.log(`■ ${label}`);
-  console.log(`  ${n} moments (quick ${r.moments.quick} · normal ${r.moments.normal} · deep ${r.moments.deep}), ${r.reflections} reflections`);
-  console.log(`  per moment: quick ${per('quick')} · normal ${per('normal')} · deep ${per('deep')}   birth ${usd(r.birthCost)}   reflection ${r.reflections ? usd(r.reflectionCost / r.reflections) : '–'}`);
+  console.log(
+    `  ${n} moments (quick ${r.moments.quick} · normal ${r.moments.normal} · deep ${r.moments.deep}), ${r.reflections} reflections`,
+  );
+  console.log(
+    `  per moment: quick ${per('quick')} · normal ${per('normal')} · deep ${per('deep')}   birth ${usd(r.birthCost)}   reflection ${r.reflections ? usd(r.reflectionCost / r.reflections) : '–'}`,
+  );
   console.log(
     `  ${r.hibernated ? `hibernated after ${dur(r.simulatedHours)}` : `still awake after ${dur(r.simulatedHours)}`} · spent ${usd(r.totalSpent)} · final balance ${usd(r.finalBalance)} · prompt cache warm on ${Math.round(r.cacheWarmRatio * 100)}% of calls${r.daysCapped ? ` · hit the daily cap on ${r.daysCapped} day(s)` : ''}`,
   );
 }
-console.log('\nToken shapes are estimates (scripts/lib/dry-run-core.ts TOKEN_PROFILE). After a real hour, compare with `npm run live:watch`.');
+console.log(
+  '\nToken shapes are estimates (scripts/lib/dry-run-core.ts TOKEN_PROFILE). After a real hour, compare with `npm run live:watch`.',
+);

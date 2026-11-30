@@ -15,15 +15,34 @@ export const visitorTools: Tool[] = [
     },
     publicText: true,
     run: ({ world, now, agent: a, input, name }) => {
-      const text = String(input.text ?? '').trim().slice(0, 280);
-      const to = String(input.to_visitor ?? '').trim().slice(0, 24);
+      const text = String(input.text ?? '')
+        .trim()
+        .slice(0, 280);
+      const to = String(input.to_visitor ?? '')
+        .trim()
+        .slice(0, 24);
       if (!text) return fail('the note is empty');
       if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
       if (world.itemsAt(a.locationId).length >= 12) return fail('this place is too cluttered for another note');
       const id = `n-${now.toString(36)}`;
-      world.items.set(id, { id, kind: 'note', name: to ? `note for ${to}` : 'a note', description: text, locationId: a.locationId, heldByAgent: false, origin: 'agent', ...(to ? { forVisitor: to } : {}), createdAt: now });
+      world.items.set(id, {
+        id,
+        kind: 'note',
+        name: to ? `note for ${to}` : 'a note',
+        description: text,
+        locationId: a.locationId,
+        heldByAgent: false,
+        origin: 'agent',
+        ...(to ? { forVisitor: to } : {}),
+        createdAt: now,
+      });
       world.itemsChanged();
-      world.emit({ type: 'action', actor: 'agent', text: `${name} leaves a note${to ? ` for ${to}` : ''}: "${text}"`, data: { itemId: id, ...(to ? { visitor: to } : {}) } });
+      world.emit({
+        type: 'action',
+        actor: 'agent',
+        text: `${name} leaves a note${to ? ` for ${to}` : ''}: "${text}"`,
+        data: { itemId: id, ...(to ? { visitor: to } : {}) },
+      });
       world.lift(0.02);
       return okr('note left');
     },
@@ -31,19 +50,26 @@ export const visitorTools: Tool[] = [
   {
     def: {
       name: 'give_gift',
-      description: 'Leave something you are holding here as a gift for a visitor you know. The gift stays in the world with their name on it.',
+      description:
+        'Leave something you are holding here as a gift for a visitor you know. The gift stays in the world with their name on it.',
       input_schema: {
         type: 'object',
         additionalProperties: false,
         required: ['item_id', 'visitor_name', 'note'],
-        properties: { item_id: str('id of a held item'), visitor_name: str('who it is for'), note: str('a few words with it, max 200 chars') },
+        properties: {
+          item_id: str('id of a held item'),
+          visitor_name: str('who it is for'),
+          note: str('a few words with it, max 200 chars'),
+        },
       },
     },
     publicText: true,
     run: ({ world, memory, now, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
       const who = String(input.visitor_name ?? '').trim();
-      const note = String(input.note ?? '').trim().slice(0, 200);
+      const note = String(input.note ?? '')
+        .trim()
+        .slice(0, 200);
       if (!it || !it.heldByAgent) return fail('you are not holding that');
       const v = world.visitor(who);
       if (!v) return fail(`you do not know anyone called "${who}"`);
@@ -54,7 +80,12 @@ export const visitorTools: Tool[] = [
       if (note) it.description = `${it.description} A note with it says: "${note}"`;
       world.touchVisitor(v.name, now, 'received');
       world.itemsChanged();
-      world.emit({ type: 'gift', actor: 'agent', text: `${name} leaves the ${it.name} as a gift for ${v.name}.${note ? ` "${note}"` : ''}`, data: { itemId: it.id, visitor: v.name } });
+      world.emit({
+        type: 'gift',
+        actor: 'agent',
+        text: `${name} leaves the ${it.name} as a gift for ${v.name}.${note ? ` "${note}"` : ''}`,
+        data: { itemId: it.id, visitor: v.name },
+      });
       memory.add('event', `I gave ${v.name} the ${it.name}.`, 6, now);
       world.lift(0.04);
       return okr(`the ${it.name} waits here for ${v.name}`);

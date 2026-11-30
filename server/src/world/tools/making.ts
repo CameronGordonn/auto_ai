@@ -19,22 +19,42 @@ export const makingTools: Tool[] = [
         type: 'object',
         additionalProperties: false,
         required: ['title', 'statement', 'program'],
-        properties: { title: str('title, max 80 chars'), statement: str('a few sentences about the piece, in your words'), program: ART_PROGRAM_SCHEMA },
+        properties: {
+          title: str('title, max 80 chars'),
+          statement: str('a few sentences about the piece, in your words'),
+          program: ART_PROGRAM_SCHEMA,
+        },
       },
     },
     publicText: true,
     run: ({ ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to make anything');
-      const title = String(input.title ?? '').trim().slice(0, 80);
+      const title = String(input.title ?? '')
+        .trim()
+        .slice(0, 80);
       if (!title) return fail('give it a title');
       const r = renderArt(input.program);
       if (!r.ok) return fail(`the drawing did not work: ${r.error}`);
-      const art = ctx.studio.create({ kind: 'art', title, statement: String(input.statement ?? '').slice(0, 1000), content: r.svg, source: JSON.stringify(input.program) }, now);
+      const art = ctx.studio.create(
+        {
+          kind: 'art',
+          title,
+          statement: String(input.statement ?? '').slice(0, 1000),
+          content: r.svg,
+          source: JSON.stringify(input.program),
+        },
+        now,
+      );
       a.needs.energy -= CREATE_ENERGY_COST;
       world.lift(0.05);
       world.agentChanged();
-      world.emit({ type: 'action', actor: 'agent', text: `${name} made an artwork: "${title}".`, data: { artifactId: art.id, kind: 'art' } });
+      world.emit({
+        type: 'action',
+        actor: 'agent',
+        text: `${name} made an artwork: "${title}".`,
+        data: { artifactId: art.id, kind: 'art' },
+      });
       memory.add('event', `I made an artwork called "${title}" (#${art.id}). ${art.statement.slice(0, 200)}`, 6, now);
       return okr(`created artwork #${art.id} (${r.nodeCount} shapes)` + repeatNote(ctx, title, art.id));
     },
@@ -51,7 +71,11 @@ export const makingTools: Tool[] = [
         properties: {
           title: str('title, max 80 chars'),
           statement: str('a few sentences about the photograph, in your words'),
-          aim: { type: 'string', enum: [...AIMS], description: '"here" for this place itself, or a direction to look out from where you are' },
+          aim: {
+            type: 'string',
+            enum: [...AIMS],
+            description: '"here" for this place itself, or a direction to look out from where you are',
+          },
           framing: { type: 'string', enum: Object.keys(FRAMINGS), description: 'wide takes in more; close narrows in on what is ahead' },
         },
       },
@@ -60,7 +84,9 @@ export const makingTools: Tool[] = [
     run: ({ ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to take a photograph');
-      const title = String(input.title ?? '').trim().slice(0, 80);
+      const title = String(input.title ?? '')
+        .trim()
+        .slice(0, 80);
       if (!title) return fail('give it a title');
       const aim = String(input.aim ?? '') as Aim;
       if (!AIMS.includes(aim)) return fail(`aim must be one of ${AIMS.join(', ')}`);
@@ -71,21 +97,40 @@ export const makingTools: Tool[] = [
       const inIt = describeShot(shot, seen);
       const place = world.loc(a.locationId).name;
       const photo = ctx.studio.create(
-        { kind: 'art', title, statement: String(input.statement ?? '').slice(0, 1000), content: svg, source: JSON.stringify({ photograph: { place: a.locationId, aim, framing, sky: shot.scene.sky } }) },
+        {
+          kind: 'art',
+          title,
+          statement: String(input.statement ?? '').slice(0, 1000),
+          content: svg,
+          source: JSON.stringify({ photograph: { place: a.locationId, aim, framing, sky: shot.scene.sky } }),
+        },
         now,
       );
       a.needs.energy -= CREATE_ENERGY_COST;
       world.lift(0.05);
       world.agentChanged();
-      world.emit({ type: 'action', actor: 'agent', text: `${name} took a photograph: "${title}".`, data: { artifactId: photo.id, kind: 'art', photograph: true } });
-      memory.add('event', `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}. In it: ${inIt}.`, 6, now);
-      return okr(`took photograph #${photo.id} (${shot.scene.sky}, ${framing}). In the picture: ${inIt}.` + repeatNote(ctx, title, photo.id));
+      world.emit({
+        type: 'action',
+        actor: 'agent',
+        text: `${name} took a photograph: "${title}".`,
+        data: { artifactId: photo.id, kind: 'art', photograph: true },
+      });
+      memory.add(
+        'event',
+        `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}. In it: ${inIt}.`,
+        6,
+        now,
+      );
+      return okr(
+        `took photograph #${photo.id} (${shot.scene.sky}, ${framing}). In the picture: ${inIt}.` + repeatNote(ctx, title, photo.id),
+      );
     },
   },
   {
     def: {
       name: 'create_code_project',
-      description: 'Write a small self-contained code project (a sketch, a tool, a poem in code). It is stored in your studio and never run.',
+      description:
+        'Write a small self-contained code project (a sketch, a tool, a poem in code). It is stored in your studio and never run.',
       strict: false,
       input_schema: {
         type: 'object',
@@ -97,7 +142,12 @@ export const makingTools: Tool[] = [
           files: {
             type: 'array',
             description: 'up to 10 files, each under 20KB',
-            items: { type: 'object', additionalProperties: false, required: ['path', 'content'], properties: { path: str('relative path like main.js'), content: str('file contents') } },
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['path', 'content'],
+              properties: { path: str('relative path like main.js'), content: str('file contents') },
+            },
           },
         },
       },
@@ -106,14 +156,24 @@ export const makingTools: Tool[] = [
     run: ({ ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to make anything');
-      const title = String(input.name ?? '').trim().slice(0, 80);
+      const title = String(input.name ?? '')
+        .trim()
+        .slice(0, 80);
       if (!title) return fail('give it a name');
       const v = validateCodeFiles(input.files);
       if (!v.ok) return fail(v.error);
-      const proj = ctx.studio.create({ kind: 'code', title, statement: String(input.description ?? '').slice(0, 1000), content: JSON.stringify(v.files), source: '' }, now);
+      const proj = ctx.studio.create(
+        { kind: 'code', title, statement: String(input.description ?? '').slice(0, 1000), content: JSON.stringify(v.files), source: '' },
+        now,
+      );
       a.needs.energy -= CREATE_ENERGY_COST;
       world.agentChanged();
-      world.emit({ type: 'action', actor: 'agent', text: `${name} wrote a code project: "${title}".`, data: { artifactId: proj.id, kind: 'code' } });
+      world.emit({
+        type: 'action',
+        actor: 'agent',
+        text: `${name} wrote a code project: "${title}".`,
+        data: { artifactId: proj.id, kind: 'code' },
+      });
       memory.add('event', `I wrote a code project called "${title}" (#${proj.id}).`, 5, now);
       return okr(`created code project #${proj.id}` + repeatNote(ctx, title, proj.id));
     },
@@ -138,7 +198,12 @@ export const makingTools: Tool[] = [
       if (!art || art.kind !== 'art') return fail('no artwork with that id');
       if (!Number.isInteger(slot) || slot < 0 || slot >= GALLERY_SLOTS) return fail(`slot must be 0 to ${GALLERY_SLOTS - 1}`);
       ctx.studio.exhibit(id, slot);
-      world.emit({ type: 'action', actor: 'agent', text: `${name} hangs "${art.title}" in The Gallery.`, data: { artifactId: id, slot, exhibit: true } });
+      world.emit({
+        type: 'action',
+        actor: 'agent',
+        text: `${name} hangs "${art.title}" in The Gallery.`,
+        data: { artifactId: id, slot, exhibit: true },
+      });
       return okr(`"${art.title}" now hangs in slot ${slot}`);
     },
   },

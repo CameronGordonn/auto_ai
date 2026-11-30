@@ -6,7 +6,11 @@ import { BIRTH_TOOL, REFLECT_TOOL } from '../server/src/brain/loop.js';
 import { MAX_STRICT_TOOLS, WORLD_TOOLS } from '../server/src/world/actions.js';
 import type { ToolDef } from '../server/src/llm/provider.js';
 
-const models = [...new Set([process.env.BRAIN_QUICK, process.env.BRAIN_NORMAL, process.env.BRAIN_DEEP].map((s) => s?.split(':')[1]).filter(Boolean) as string[])];
+const models = [
+  ...new Set(
+    [process.env.BRAIN_QUICK, process.env.BRAIN_NORMAL, process.env.BRAIN_DEEP].map((s) => s?.split(':')[1]).filter(Boolean) as string[],
+  ),
+];
 const MODELS = models.length ? models : ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 const client = new Anthropic();
 let failed = false;
@@ -16,14 +20,23 @@ if (strictCount > MAX_STRICT_TOOLS) {
   failed = true;
   console.log(`  FAIL  ${strictCount} strict tools; the API allows ${MAX_STRICT_TOOLS}`);
 } else console.log(`  ok    ${strictCount} of ${WORLD_TOOLS.length} tools are strict (limit ${MAX_STRICT_TOOLS})`);
-const sets: Array<[string, ToolDef[]]> = [['moment', WORLD_TOOLS], ['birth', [BIRTH_TOOL]], ['reflect', [REFLECT_TOOL]]];
+const sets: Array<[string, ToolDef[]]> = [
+  ['moment', WORLD_TOOLS],
+  ['birth', [BIRTH_TOOL]],
+  ['reflect', [REFLECT_TOOL]],
+];
 for (const model of MODELS) {
   for (const [name, tools] of sets) {
     try {
       const r = await client.beta.messages.countTokens({
         model,
         tool_choice: { type: 'auto' },
-        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Tool.InputSchema, strict: t.strict ?? true })),
+        tools: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          input_schema: t.input_schema as Anthropic.Tool.InputSchema,
+          strict: t.strict ?? true,
+        })),
         system: 'validation',
         messages: [{ role: 'user', content: 'validation' }],
       });

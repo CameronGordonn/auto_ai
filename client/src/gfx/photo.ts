@@ -19,14 +19,15 @@ export type PhotoKind = 'bark' | 'planks' | 'plaster' | 'rock' | 'slate' | 'ston
 
 /** Each surface's files, and how many world units one copy of its texture covers. */
 /** `bright` lifts a photo that came out darker than the island's light wants; a tint can only darken it. */
-const SURFACES: Record<PhotoKind, { color: string; normal: string; size: number; normalScale: number; roughness: number; bright: number }> = {
-  bark: { color: barkColor, normal: barkNormal, size: 1.6, normalScale: 1.2, roughness: 0.95, bright: 1.1 },
-  planks: { color: planksColor, normal: planksNormal, size: 2.2, normalScale: 0.8, roughness: 0.85, bright: 1.2 },
-  plaster: { color: plasterColor, normal: plasterNormal, size: 3, normalScale: 0.6, roughness: 0.95, bright: 1.3 },
-  rock: { color: rockColor, normal: rockNormal, size: 3.2, normalScale: 1.1, roughness: 0.95, bright: 1.25 },
-  slate: { color: slateColor, normal: slateNormal, size: 2.4, normalScale: 1, roughness: 0.75, bright: 1.1 },
-  stonewall: { color: stonewallColor, normal: stonewallNormal, size: 3.2, normalScale: 1.1, roughness: 0.92, bright: 1.1 },
-};
+const SURFACES: Record<PhotoKind, { color: string; normal: string; size: number; normalScale: number; roughness: number; bright: number }> =
+  {
+    bark: { color: barkColor, normal: barkNormal, size: 1.6, normalScale: 1.2, roughness: 0.95, bright: 1.1 },
+    planks: { color: planksColor, normal: planksNormal, size: 2.2, normalScale: 0.8, roughness: 0.85, bright: 1.2 },
+    plaster: { color: plasterColor, normal: plasterNormal, size: 3, normalScale: 0.6, roughness: 0.95, bright: 1.3 },
+    rock: { color: rockColor, normal: rockNormal, size: 3.2, normalScale: 1.1, roughness: 0.95, bright: 1.25 },
+    slate: { color: slateColor, normal: slateNormal, size: 2.4, normalScale: 1, roughness: 0.75, bright: 1.1 },
+    stonewall: { color: stonewallColor, normal: stonewallNormal, size: 3.2, normalScale: 1.1, roughness: 0.92, bright: 1.1 },
+  };
 
 const textures = new Map<string, THREE.Texture>();
 function load(url: string, color: boolean): THREE.Texture {
@@ -78,9 +79,14 @@ export function triplanar(mat: THREE.MeshStandardMaterial, size: number, normalS
     before.call(mat, shader, renderer);
     shader.uniforms.triSize = { value: size };
     shader.uniforms.triNormalScale = { value: normalScale };
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriN;').replace('#include <project_vertex>', TRI_VERT);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriN;')
+      .replace('#include <project_vertex>', TRI_VERT);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float triSize;\nuniform float triNormalScale;\nvarying vec3 vTriPos;\nvarying vec3 vTriN;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float triSize;\nuniform float triNormalScale;\nvarying vec3 vTriPos;\nvarying vec3 vTriN;',
+      )
       .replace('#include <map_fragment>', TRI_MAP)
       .replace('#include <normal_fragment_maps>', TRI_NORMAL);
   };

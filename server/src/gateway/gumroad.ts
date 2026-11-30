@@ -46,7 +46,8 @@ export class GumroadClient {
     }
     const json = (await res.json().catch(() => ({}))) as Json;
     if (!json || typeof json !== 'object') throw new Error(`gumroad ${res.status} ${path}: unreadable response`);
-    if (!res.ok || json.success === false) throw new Error(this.redact(`gumroad ${res.status} ${path}: ${String(json.message ?? '').slice(0, 300)}`));
+    if (!res.ok || json.success === false)
+      throw new Error(this.redact(`gumroad ${res.status} ${path}: ${String(json.message ?? '').slice(0, 300)}`));
     return json;
   }
 
@@ -58,7 +59,10 @@ export class GumroadClient {
 
   /** Presign → PUT the bytes → complete. Our files are far below the 100 MB part size, so one part. */
   async uploadFile(name: string, data: Buffer): Promise<string> {
-    const pre = await this.call('POST', '/files/presign', [['filename', name], ['file_size', String(data.length)]]);
+    const pre = await this.call('POST', '/files/presign', [
+      ['filename', name],
+      ['file_size', String(data.length)],
+    ]);
     const parts = pre.parts as Array<{ part_number: number; presigned_url: string }>;
     if (!parts?.length || parts.length !== 1) throw new Error('unexpected multipart upload plan');
     const put = await this.fetchImpl(parts[0].presigned_url, { method: 'PUT', body: new Uint8Array(data) });
@@ -75,7 +79,11 @@ export class GumroadClient {
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const toHtml = (text: string) => text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+const toHtml = (text: string) =>
+  text
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
 
 export class GumroadPublisher implements Publisher {
   constructor(
@@ -95,7 +103,10 @@ export class GumroadPublisher implements Publisher {
    */
   async setImages(productId: string, works: Artifact[], beingName = 'the being'): Promise<number> {
     // Artworks are their own covers; writing and music get a generated one. Art first, up to 3.
-    const shown = [...works.filter((w) => w.kind === 'art'), ...works.filter((w) => w.kind === 'writing' || w.kind === 'music')].slice(0, 3);
+    const shown = [...works.filter((w) => w.kind === 'art'), ...works.filter((w) => w.kind === 'writing' || w.kind === 'music')].slice(
+      0,
+      3,
+    );
     let added = 0;
     for (const [i, w] of shown.entries()) {
       try {
@@ -136,7 +147,16 @@ export class GumroadPublisher implements Publisher {
     }
   }
 
-  async publish({ kind = 'work', artifact, artifacts = [], title, description, priceUsd, payWhatYouWant, beingName = 'the being' }: PublishInput) {
+  async publish({
+    kind = 'work',
+    artifact,
+    artifacts = [],
+    title,
+    description,
+    priceUsd,
+    payWhatYouWant,
+    beingName = 'the being',
+  }: PublishInput) {
     const cents = Math.round((priceUsd ?? 0) * 100);
     if (!(cents >= 100)) throw new Error('shop price must be at least $1');
     const works = kind === 'work' ? (artifact ? [artifact] : []) : kind === 'bundle' ? artifacts : [];
@@ -154,7 +174,10 @@ export class GumroadPublisher implements Publisher {
       }
     }
     // A collection also comes as one zine to read straight through.
-    if (kind === 'bundle') fileUrls.unshift(await this.client.uploadFile(`${slug(title)}.pdf`, await collectionPdf(title, works, beingName, disclosureOf(description))));
+    if (kind === 'bundle')
+      fileUrls.unshift(
+        await this.client.uploadFile(`${slug(title)}.pdf`, await collectionPdf(title, works, beingName, disclosureOf(description))),
+      );
 
     const base: Array<[string, string]> = [
       ['name', title],
@@ -165,10 +188,16 @@ export class GumroadPublisher implements Publisher {
     ];
     let params: Array<[string, string]>;
     if (kind === 'membership') {
-      params = [['native_type', 'membership'], ['subscription_duration', 'monthly'], ...base, ['custom_summary', 'A monthly gift that pays for an AI being’s thinking. Cancel any time.']];
+      params = [
+        ['native_type', 'membership'],
+        ['subscription_duration', 'monthly'],
+        ...base,
+        ['custom_summary', 'A monthly gift that pays for an AI being’s thinking. Cancel any time.'],
+      ];
     } else if (kind === 'tip_jar') {
       // A pay-what-you-want download rather than Gumroad's "coffee" type, which new accounts can't create for 30 days.
-      const world = this.opts.coverBaseUrl && /^https:\/\//.test(this.opts.coverBaseUrl) ? this.opts.coverBaseUrl.replace(/\/+$/, '') : undefined;
+      const world =
+        this.opts.coverBaseUrl && /^https:\/\//.test(this.opts.coverBaseUrl) ? this.opts.coverBaseUrl.replace(/\/+$/, '') : undefined;
       const card = await this.client.uploadFile('thank-you-card.png', thankYouCardPng());
       const note = await this.client.uploadFile('thank-you-note.txt', Buffer.from(thankYouNote(beingName, world)));
       params = [
@@ -194,7 +223,12 @@ export class GumroadPublisher implements Publisher {
         ...base,
         ['custom_summary', summary],
         ['tags[]', works.some((w) => w.kind === 'art') ? 'generative-art' : works[0].kind === 'music' ? 'music' : 'writing'],
-        ...(payWhatYouWant ? ([['customizable_price', 'true'], ['suggested_price_cents', String(cents * 2)]] as Array<[string, string]>) : []),
+        ...(payWhatYouWant
+          ? ([
+              ['customizable_price', 'true'],
+              ['suggested_price_cents', String(cents * 2)],
+            ] as Array<[string, string]>)
+          : []),
         ...fileUrls.map((u): [string, string] => ['files[][url]', u]),
       ];
     }
@@ -297,7 +331,8 @@ export class GumroadSales {
     const title = this.sink.productTitle(s.product_id);
     if (!title) return false; // not one of the being's products
     const reversed = s.refunded === true || s.chargedback === true;
-    const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as { net_usd: number; reversed: number } | undefined;
+    const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as
+      { net_usd: number; reversed: number } | undefined;
     if (!known) {
       // Record when the sale happened (not when we noticed it), so "last sold" stays true after downtime or a backfill.
       const soldAt = Date.parse(s.created_at);
@@ -305,10 +340,14 @@ export class GumroadSales {
       const net = Math.max(0, (Number(s.price) - Number(s.gumroad_fee || 0)) / 100);
       if (!Number.isFinite(net) || net > MAX_SALE_USD) {
         console.warn(`[gumroad] sale ${s.id} looks wrong ($${net}); not credited, check it by hand`);
-        this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, 0, 1)').run(s.id, at, s.product_id);
+        this.db
+          .prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, 0, 1)')
+          .run(s.id, at, s.product_id);
         return false;
       }
-      this.db.prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)').run(s.id, at, s.product_id, net, reversed ? 1 : 0);
+      this.db
+        .prepare('INSERT INTO store_sales (id, at, product_id, net_usd, reversed) VALUES (?, ?, ?, ?, ?)')
+        .run(s.id, at, s.product_id, net, reversed ? 1 : 0);
       if (reversed || net <= 0) return false; // refunded before we ever saw it: nothing to credit
       this.sink.income(net, `sale: "${title}"`, now, s.product_id);
       return true;

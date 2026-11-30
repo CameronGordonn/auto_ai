@@ -94,7 +94,9 @@ export class Gateway {
     if (!cols.includes('repriced_at')) db.exec('ALTER TABLE proposals ADD COLUMN repriced_at INTEGER');
     ensureStoreSales(db); // filled by the store's sales poller; created here so reports work without it
     // A restart mid-upload leaves a claim behind; it may or may not have reached the store, so a human checks.
-    db.prepare("UPDATE proposals SET status = 'failed', note = 'interrupted while publishing: check the store before approving again' WHERE status = 'publishing'").run();
+    db.prepare(
+      "UPDATE proposals SET status = 'failed', note = 'interrupted while publishing: check the store before approving again' WHERE status = 'publishing'",
+    ).run();
   }
 
   private row(r: Record<string, unknown>): Proposal {
@@ -112,7 +114,11 @@ export class Gateway {
       externalId: (r.external_id as string | null) ?? null,
       decidedAt: (r.decided_at as number | null) ?? null,
       kind: ((r.kind as string) || 'work') as OfferKind,
-      artifactIds: r.artifact_ids ? (JSON.parse(r.artifact_ids as string) as number[]) : r.kind === 'work' || !r.kind ? [r.artifact_id as number] : [],
+      artifactIds: r.artifact_ids
+        ? (JSON.parse(r.artifact_ids as string) as number[])
+        : r.kind === 'work' || !r.kind
+          ? [r.artifact_id as number]
+          : [],
       payWhatYouWant: r.pwyw === 1,
       repricedAt: (r.repriced_at as number | null) ?? null,
     };
@@ -136,7 +142,9 @@ export class Gateway {
 
   /** The daily limit is a rolling 24 hours, so a slot frees up when the oldest proposal in it ages out. */
   private nextSlotInMs(now: number): number {
-    const recent = (this.db.prepare('SELECT at FROM proposals WHERE at >= ? ORDER BY at ASC').all(now - DAY_MS) as Array<{ at: number }>).map((r) => r.at);
+    const recent = (
+      this.db.prepare('SELECT at FROM proposals WHERE at >= ? ORDER BY at ASC').all(now - DAY_MS) as Array<{ at: number }>
+    ).map((r) => r.at);
     const over = recent.length - this.cfg.maxProposalsPerDay;
     return over < 0 ? 0 : Math.max(0, recent[over] + DAY_MS - now);
   }
@@ -161,7 +169,9 @@ export class Gateway {
     if (errs.length) return this.refused(errs, now);
     const channel = input.channel as Channel;
     const info = this.db
-      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
       .run(
         now,
         input.artifactId,
@@ -177,7 +187,13 @@ export class Gateway {
     return this.queued(Number(info.lastInsertRowid), channel, now);
   }
 
-  private queued(id: number, channel: Channel, now: number, autoApprove = this.cfg.autoApprove.includes(channel), quiet = false): { ok: boolean; result: string; id: number } {
+  private queued(
+    id: number,
+    channel: Channel,
+    now: number,
+    autoApprove = this.cfg.autoApprove.includes(channel),
+    quiet = false,
+  ): { ok: boolean; result: string; id: number } {
     if (!autoApprove && !quiet) {
       const p = this.get(id);
       if (p) this.onPending?.(p);
@@ -193,11 +209,27 @@ export class Gateway {
   /** A collection of finished works sold as one download. The works themselves keep their status. */
   proposeBundle(input: BundleInput, now = Date.now()): { ok: boolean; result: string } {
     const ids = Array.isArray(input.artifactIds) ? input.artifactIds.map(Number) : [];
-    const errs = checkBundle({ ...input, artifactIds: ids }, ids.map((i) => this.studio.get(i)), this.cfg, this.countSince(now - DAY_MS));
+    const errs = checkBundle(
+      { ...input, artifactIds: ids },
+      ids.map((i) => this.studio.get(i)),
+      this.cfg,
+      this.countSince(now - DAY_MS),
+    );
     if (errs.length) return this.refused(errs, now);
     const info = this.db
-      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
-      .run(now, 'shop', input.title.trim(), input.description.trim() + disclosure(this.beingName()), input.priceUsd, 'pending', 'bundle', JSON.stringify(ids));
+      .prepare(
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        now,
+        'shop',
+        input.title.trim(),
+        input.description.trim() + disclosure(this.beingName()),
+        input.priceUsd,
+        'pending',
+        'bundle',
+        JSON.stringify(ids),
+      );
     return this.queued(Number(info.lastInsertRowid), 'shop', now);
   }
 
@@ -209,8 +241,19 @@ export class Gateway {
     const errs = checkSupport(input, this.cfg, this.countSince(now - DAY_MS), !!open);
     if (errs.length) return this.refused(errs, now);
     const info = this.db
-      .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
-      .run(now, 'shop', input.title.trim(), input.description.trim() + supportNote(this.beingName()), input.priceUsd, 'pending', input.kind, '[]');
+      .prepare(
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        now,
+        'shop',
+        input.title.trim(),
+        input.description.trim() + supportNote(this.beingName()),
+        input.priceUsd,
+        'pending',
+        input.kind,
+        '[]',
+      );
     // The keeper's own proposals are approved by the keeper's endpoint itself.
     return this.queued(Number(info.lastInsertRowid), 'shop', now, opts.byKeeper ? false : undefined, opts.byKeeper);
   }
@@ -225,7 +268,8 @@ export class Gateway {
     if (p.kind !== 'work' && p.kind !== 'bundle') return { ok: false, result: `a ${p.kind.replace('_', ' ')}'s price cannot be changed` };
     const errs = checkReprice(priceUsd, this.cfg);
     if (errs.length) return { ok: false, result: errs.join('; ') };
-    if (p.repricedAt && now - p.repricedAt < REPRICE_COOLDOWN_MS) return { ok: false, result: 'you changed this price recently; give buyers a day to respond' };
+    if (p.repricedAt && now - p.repricedAt < REPRICE_COOLDOWN_MS)
+      return { ok: false, result: 'you changed this price recently; give buyers a day to respond' };
     if (p.priceUsd === priceUsd && p.payWhatYouWant === payWhatYouWant) return { ok: false, result: 'that is already the price' };
     const publisher = this.publishers.shop;
     if (!publisher?.reprice || !p.externalId) return { ok: false, result: 'your shop cannot change prices automatically; ask your keeper' };
@@ -250,7 +294,8 @@ export class Gateway {
    * Without it, a refusal it forgot or misread looks the same as a proposal still in review.
    */
   reviewSummary(now = Date.now()): string {
-    const shown = (p: Proposal) => `#${p.id} "${p.title.slice(0, 60)}"${p.channel === 'shop' ? ` ($${p.priceUsd.toFixed(2)})` : ` (${p.channel})`}`;
+    const shown = (p: Proposal) =>
+      `#${p.id} "${p.title.slice(0, 60)}"${p.channel === 'shop' ? ` ($${p.priceUsd.toFixed(2)})` : ` (${p.channel})`}`;
     const pending = this.list('pending', 10).map(shown);
     const listing = this.list('awaiting_listing', 10).map(shown);
     const waiting = [
@@ -259,7 +304,8 @@ export class Gateway {
     ];
     const max = this.cfg.maxProposalsPerDay;
     const free = Math.max(0, max - this.countSince(now - DAY_MS));
-    const slots = free > 0 ? `${free} of ${max} proposal slots free` : `no proposal slots free; the next opens ${inAbout(this.nextSlotInMs(now))}`;
+    const slots =
+      free > 0 ? `${free} of ${max} proposal slots free` : `no proposal slots free; the next opens ${inAbout(this.nextSlotInMs(now))}`;
     return `Your proposals: ${waiting.length ? waiting.join('; ') : 'nothing is waiting for your keeper'}. ${slots[0].toUpperCase()}${slots.slice(1)}.`;
   }
 
@@ -303,7 +349,8 @@ export class Gateway {
       const r = await publisher.publish({
         kind: p.kind,
         artifact: isWork ? this.studio.get(p.artifactId) : undefined,
-        artifacts: p.kind === 'bundle' ? p.artifactIds.map((i) => this.studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a) : undefined,
+        artifacts:
+          p.kind === 'bundle' ? p.artifactIds.map((i) => this.studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a) : undefined,
         title: p.title,
         description: p.description,
         priceUsd: p.priceUsd,
@@ -317,12 +364,19 @@ export class Gateway {
       const said = note && note !== 'auto-approved' ? ` Your keeper said: "${note}"` : '';
       if (status === 'published') {
         if (isWork) this.studio.setStatus(p.artifactId, 'released');
-        this.notify(isWork ? `Your work "${p.title}" was released on ${p.channel}.${said}` : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now live on ${p.channel}.${said}`, 7);
+        this.notify(
+          isWork
+            ? `Your work "${p.title}" was released on ${p.channel}.${said}`
+            : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now live on ${p.channel}.${said}`,
+          7,
+        );
       } else {
         this.notify(`Your keeper approved "${p.title}" for the shop. It will be listed soon.${said}`, 6);
       }
     } catch (e) {
-      this.db.prepare('UPDATE proposals SET status = ?, note = ?, decided_at = ? WHERE id = ?').run('failed', String(e).slice(0, 500), now, id);
+      this.db
+        .prepare('UPDATE proposals SET status = ?, note = ?, decided_at = ? WHERE id = ?')
+        .run('failed', String(e).slice(0, 500), now, id);
       if (isWork) this.studio.setStatus(p.artifactId, 'draft');
     }
     return this.get(id)!;
@@ -343,7 +397,8 @@ export class Gateway {
   }
 
   listingFor(externalId: string): { title: string; kind: OfferKind } | null {
-    const r = this.db.prepare("SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as { title: string; kind: string } | undefined;
+    const r = this.db.prepare("SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as
+      { title: string; kind: string } | undefined;
     return r ? { title: r.title, kind: (r.kind || 'work') as OfferKind } : null;
   }
 
@@ -351,7 +406,9 @@ export class Gateway {
   shopLink(artifactId?: number): string | null {
     const rows = this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
     if (artifactId !== undefined) {
-      const own = rows.find((p) => p.kind === 'work' && p.artifactId === artifactId) ?? rows.find((p) => p.kind === 'bundle' && p.artifactIds.includes(artifactId));
+      const own =
+        rows.find((p) => p.kind === 'work' && p.artifactId === artifactId) ??
+        rows.find((p) => p.kind === 'bundle' && p.artifactIds.includes(artifactId));
       if (own) return own.url;
     }
     const any = rows[0];
@@ -369,9 +426,16 @@ export class Gateway {
     const p = this.get(id);
     if (!p || p.status !== 'awaiting_listing') throw new Error('not awaiting listing');
     if (!/^https:\/\//.test(url)) throw new Error('url must be https');
-    this.db.prepare('UPDATE proposals SET status = ?, url = ?, external_id = COALESCE(?, external_id) WHERE id = ?').run('published', url, externalId?.trim() || null, id);
+    this.db
+      .prepare('UPDATE proposals SET status = ?, url = ?, external_id = COALESCE(?, external_id) WHERE id = ?')
+      .run('published', url, externalId?.trim() || null, id);
     if (p.kind === 'work') this.studio.setStatus(p.artifactId, 'released');
-    this.notify(p.kind === 'work' || p.kind === 'bundle' ? `"${p.title}" is now for sale at $${p.priceUsd.toFixed(2)}.` : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now open.`, 7);
+    this.notify(
+      p.kind === 'work' || p.kind === 'bundle'
+        ? `"${p.title}" is now for sale at $${p.priceUsd.toFixed(2)}.`
+        : `Your ${p.kind.replace('_', ' ')} "${p.title}" is now open.`,
+      7,
+    );
     return this.get(id)!;
   }
 }

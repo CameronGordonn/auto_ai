@@ -37,21 +37,28 @@ export const shopTools: Tool[] = [
         },
         now,
       );
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} proposes releasing "${String(input.title ?? '').slice(0, 80)}" via ${String(input.channel)}.` });
+      if (r.ok)
+        world.emit({
+          type: 'action',
+          actor: 'agent',
+          text: `${name} proposes releasing "${String(input.title ?? '').slice(0, 80)}" via ${String(input.channel)}.`,
+        });
       return r;
     },
   },
   {
     def: {
       name: 'check_shop',
-      description: 'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold. Also how much attention you got in the past 7 days: visits, Studio and work opens, buy and support clicks.',
+      description:
+        'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold. Also how much attention you got in the past 7 days: visits, Studio and work opens, buy and support clicks.',
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, properties: {} },
     },
     run: ({ ctx, now }) => {
       const lines = ctx.gateway.shopReport(now);
       const clicks = ctx.metrics?.totals(lastDays(7, now)) ?? null;
-      const ago = (t: number | null) => (t === null ? 'never sold' : `last sale ${Math.max(0, Math.round((now - t) / 86400_000))} days ago`);
+      const ago = (t: number | null) =>
+        t === null ? 'never sold' : `last sale ${Math.max(0, Math.round((now - t) / 86400_000))} days ago`;
       const fee = feeEstimateFromEnv();
       const shop = lines.length
         ? lines.map(
@@ -67,7 +74,8 @@ export const shopTools: Tool[] = [
   {
     def: {
       name: 'set_price',
-      description: 'Change the price of one of your live shop listings (a work or a bundle). At most once a day per listing. Prices must stay within the shop limits.',
+      description:
+        'Change the price of one of your live shop listings (a work or a bundle). At most once a day per listing. Prices must stay within the shop limits.',
       input_schema: {
         type: 'object',
         additionalProperties: false,
@@ -79,12 +87,14 @@ export const shopTools: Tool[] = [
         },
       },
     },
-    run: ({ ctx, now, input }) => ctx.gateway.reprice(Number(input.listing_id), Number(input.price_usd), input.pay_what_you_want === true, now),
+    run: ({ ctx, now, input }) =>
+      ctx.gateway.reprice(Number(input.listing_id), Number(input.price_usd), input.pay_what_you_want === true, now),
   },
   {
     def: {
       name: 'propose_bundle',
-      description: 'Propose selling several of your artworks and writings together as one collection (2 to 12 works). Works can be in other listings too. Reviewed by your keeper like any release.',
+      description:
+        'Propose selling several of your artworks and writings together as one collection (2 to 12 works). Works can be in other listings too. Reviewed by your keeper like any release.',
       input_schema: {
         type: 'object',
         additionalProperties: false,
@@ -107,7 +117,8 @@ export const shopTools: Tool[] = [
         },
         now,
       );
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} proposes a collection: "${String(input.title ?? '').slice(0, 80)}".` });
+      if (r.ok)
+        world.emit({ type: 'action', actor: 'agent', text: `${name} proposes a collection: "${String(input.title ?? '').slice(0, 80)}".` });
       return r;
     },
   },
@@ -130,10 +141,20 @@ export const shopTools: Tool[] = [
     },
     run: ({ ctx, world, now, input, name }) => {
       const r = ctx.gateway.proposeSupport(
-        { kind: String(input.kind ?? ''), title: String(input.title ?? ''), description: String(input.description ?? ''), priceUsd: Number(input.price_usd ?? 0) },
+        {
+          kind: String(input.kind ?? ''),
+          title: String(input.title ?? ''),
+          description: String(input.description ?? ''),
+          priceUsd: Number(input.price_usd ?? 0),
+        },
         now,
       );
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} asks to open a ${String(input.kind).replace('_', ' ')}: "${String(input.title ?? '').slice(0, 80)}".` });
+      if (r.ok)
+        world.emit({
+          type: 'action',
+          actor: 'agent',
+          text: `${name} asks to open a ${String(input.kind).replace('_', ' ')}: "${String(input.title ?? '').slice(0, 80)}".`,
+        });
       return r;
     },
   },

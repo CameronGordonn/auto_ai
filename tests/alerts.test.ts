@@ -30,10 +30,25 @@ describe('phone alerts', () => {
   it('publishes JSON to the server root, keeps any characters, and honours cooldowns', async () => {
     const { sent, fn } = fake();
     const a = Alerts.fromEnv({ NTFY_TOPIC: TOPIC }, fn);
-    expect(await a.send('tip', 'A tip for Murmel! ☕', '“Keep Murmel thinking”: $2.50', { priority: 'high', click: 'https://murmel.example/admin', tags: ['moneybag'] }, 1000)).toBe(true);
+    expect(
+      await a.send(
+        'tip',
+        'A tip for Murmel! ☕',
+        '“Keep Murmel thinking”: $2.50',
+        { priority: 'high', click: 'https://murmel.example/admin', tags: ['moneybag'] },
+        1000,
+      ),
+    ).toBe(true);
     expect(sent[0]).toEqual({
       url: 'https://ntfy.sh/',
-      body: { topic: TOPIC, title: 'A tip for Murmel! ☕', message: '“Keep Murmel thinking”: $2.50', priority: 4, tags: ['moneybag'], click: 'https://murmel.example/admin' },
+      body: {
+        topic: TOPIC,
+        title: 'A tip for Murmel! ☕',
+        message: '“Keep Murmel thinking”: $2.50',
+        priority: 4,
+        tags: ['moneybag'],
+        click: 'https://murmel.example/admin',
+      },
     });
     expect(await a.send('low', 'Low', 'x', { cooldownMs: 1000 }, 2000)).toBe(true);
     expect(await a.send('low', 'Low', 'x', { cooldownMs: 1000 }, 2500)).toBe(false);
@@ -49,19 +64,35 @@ describe('phone alerts', () => {
     expect(await a.send('k', 't', 'm')).toBe(false);
   });
 
-  it('pending releases and ability requests call their hooks; the keeper\'s own tip jar does not', () => {
+  it("pending releases and ability requests call their hooks; the keeper's own tip jar does not", () => {
     const db = openDb(':memory:');
-    const gateway = new Gateway(db, new Studio(db), gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: '10' }), {}, () => {}, () => 'Ilo');
+    const gateway = new Gateway(
+      db,
+      new Studio(db),
+      gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: '10' }),
+      {},
+      () => {},
+      () => 'Ilo',
+    );
     const pending: string[] = [];
     gateway.onPending = (p) => pending.push(`${p.kind}:${p.title}`);
     gateway.proposeSupport({ kind: 'membership', title: 'Patrons of Ilo', description: 'A monthly gift for its thinking.', priceUsd: 3 });
-    gateway.proposeSupport({ kind: 'tip_jar', title: 'Keep Ilo thinking', description: 'A gift keeps it thinking.', priceUsd: 1 }, Date.now(), { byKeeper: true });
+    gateway.proposeSupport(
+      { kind: 'tip_jar', title: 'Keep Ilo thinking', description: 'A gift keeps it thinking.', priceUsd: 1 },
+      Date.now(),
+      { byKeeper: true },
+    );
     expect(pending).toEqual(['membership:Patrons of Ilo']);
 
     const book = new AbilityBook(db, () => {});
     const asked: string[] = [];
     book.onPending = (a) => asked.push(a.name);
-    const r = book.propose({ kind: 'request', name: 'sing_to_the_tide', description: 'Sing a song to the tide.', why: 'I want my voice to reach the water.' } as never);
+    const r = book.propose({
+      kind: 'request',
+      name: 'sing_to_the_tide',
+      description: 'Sing a song to the tide.',
+      why: 'I want my voice to reach the water.',
+    } as never);
     expect(r.ok).toBe(true);
     expect(asked).toEqual(['sing_to_the_tide']);
   });

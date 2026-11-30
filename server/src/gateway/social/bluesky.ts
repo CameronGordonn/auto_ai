@@ -44,13 +44,20 @@ export class BlueskyClient implements SocialClient {
   }
 
   /** One XRPC call with the session; logs in again once if the token expired. */
-  private async xrpc(method: 'GET' | 'POST', nsid: string, opts: { query?: Record<string, string>; json?: unknown; body?: Buffer; type?: string } = {}): Promise<unknown> {
+  private async xrpc(
+    method: 'GET' | 'POST',
+    nsid: string,
+    opts: { query?: Record<string, string>; json?: unknown; body?: Buffer; type?: string } = {},
+  ): Promise<unknown> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const s = this.session ?? (await this.login());
       const qs = opts.query ? `?${new URLSearchParams(opts.query)}` : '';
       const res = await this.fetchFn(`${this.service}/xrpc/${nsid}${qs}`, {
         method,
-        headers: { authorization: `Bearer ${s.accessJwt}`, ...(opts.json !== undefined ? { 'content-type': 'application/json' } : opts.type ? { 'content-type': opts.type } : {}) },
+        headers: {
+          authorization: `Bearer ${s.accessJwt}`,
+          ...(opts.json !== undefined ? { 'content-type': 'application/json' } : opts.type ? { 'content-type': opts.type } : {}),
+        },
         body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body ? new Uint8Array(opts.body) : undefined,
       });
       if ((res.status === 400 || res.status === 401) && attempt === 0) {
@@ -74,7 +81,10 @@ export class BlueskyClient implements SocialClient {
       full = `${text}\n${opts.link}`;
       // Links only become clickable with a facet over their UTF-8 byte range.
       const start = Buffer.byteLength(`${text}\n`, 'utf8');
-      facets.push({ index: { byteStart: start, byteEnd: start + Buffer.byteLength(opts.link, 'utf8') }, features: [{ $type: 'app.bsky.richtext.facet#link', uri: opts.link }] });
+      facets.push({
+        index: { byteStart: start, byteEnd: start + Buffer.byteLength(opts.link, 'utf8') },
+        features: [{ $type: 'app.bsky.richtext.facet#link', uri: opts.link }],
+      });
     }
     const record: Record<string, unknown> = { $type: POST, text: full, createdAt: new Date().toISOString(), langs: ['en'] };
     if (facets.length) record.facets = facets;
@@ -82,7 +92,9 @@ export class BlueskyClient implements SocialClient {
       const up = (await this.xrpc('POST', 'com.atproto.repo.uploadBlob', { body: opts.image.png, type: 'image/png' })) as { blob: unknown };
       record.embed = {
         $type: 'app.bsky.embed.images',
-        images: [{ alt: opts.image.alt.slice(0, 1000), image: up.blob, aspectRatio: { width: opts.image.width, height: opts.image.height } }],
+        images: [
+          { alt: opts.image.alt.slice(0, 1000), image: up.blob, aspectRatio: { width: opts.image.width, height: opts.image.height } },
+        ],
       };
     }
     if (opts.replyTo) {
@@ -141,7 +153,9 @@ export class BlueskyClient implements SocialClient {
     let value: Record<string, unknown> = { $type: 'app.bsky.actor.profile' };
     let swap: string | undefined;
     try {
-      const r = (await this.xrpc('GET', 'com.atproto.repo.getRecord', { query: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })) as { value: Record<string, unknown>; cid: string };
+      const r = (await this.xrpc('GET', 'com.atproto.repo.getRecord', {
+        query: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self' },
+      })) as { value: Record<string, unknown>; cid: string };
       value = r.value;
       swap = r.cid;
     } catch (e) {
@@ -150,12 +164,16 @@ export class BlueskyClient implements SocialClient {
     const labels = (value.labels as { values?: Array<{ val: string }> } | undefined)?.values ?? [];
     if (labels.some((l) => l.val === 'bot')) return;
     value.labels = { $type: 'com.atproto.label.defs#selfLabels', values: [...labels, { val: 'bot' }] };
-    await this.xrpc('POST', 'com.atproto.repo.putRecord', { json: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: value, ...(swap ? { swapRecord: swap } : {}) } });
+    await this.xrpc('POST', 'com.atproto.repo.putRecord', {
+      json: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: value, ...(swap ? { swapRecord: swap } : {}) },
+    });
     console.log('[social] labelled the Bluesky profile as a bot');
   }
 
   async followers(): Promise<number | null> {
-    const r = (await this.xrpc('GET', 'app.bsky.actor.getProfile', { query: { actor: this.session?.did ?? this.handle } })) as { followersCount?: number };
+    const r = (await this.xrpc('GET', 'app.bsky.actor.getProfile', { query: { actor: this.session?.did ?? this.handle } })) as {
+      followersCount?: number;
+    };
     return r.followersCount ?? null;
   }
 }

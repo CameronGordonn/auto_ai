@@ -186,7 +186,14 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 8;
         // Lightly self-lit so the art reads inside the shaded room.
-        if (shown[i] === url) frame.material = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.45, roughness: 0.8 });
+        if (shown[i] === url)
+          frame.material = new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.45,
+            roughness: 0.8,
+          });
       });
     });
   };
@@ -221,7 +228,9 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     };
     for (const st of structures) {
       const key = st.kind === 'custom' ? `custom${JSON.stringify(st.design)}` : `${st.kind}${st.color}${st.name}`;
-      place(st.id, key, st.locationId, st.slot, () => (st.kind === 'custom' && st.design ? buildDesign(st.design) : structureMesh(st, night)));
+      place(st.id, key, st.locationId, st.slot, () =>
+        st.kind === 'custom' && st.design ? buildDesign(st.design) : structureMesh(st, night),
+      );
     }
     for (const pl of plants) {
       const stage = Math.min(4, Math.floor(pl.growth * 4)); // rebuild in quarter steps
@@ -284,7 +293,13 @@ function structureMesh(st: Structure, night: Refs): THREE.Object3D {
       add(new THREE.TorusKnotGeometry(0.45, 0.15, 48, 6, 2 + Math.floor(hash(st.id) * 3), 3), main, 0, 1.3, 0);
       break;
     case 'shelter':
-      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 5), wood, x, 0.9, z);
+      for (const [x, z] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ])
+        add(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 5), wood, x, 0.9, z);
       add(new THREE.ConeGeometry(1.9, 1.1, 4).rotateY(Math.PI / 4), main, 0, 2.3, 0);
       break;
     case 'signpost': {
@@ -304,7 +319,8 @@ function structureMesh(st: Structure, night: Refs): THREE.Object3D {
       for (let i = 0; i < 5; i++) add(new THREE.ConeGeometry(0.12, 0.4, 5), main, -0.7 + i * 0.35, 0.55, (hash(st.id + i) - 0.5) * 0.6);
       break;
     case 'totem':
-      for (let i = 0; i < 3; i++) add(new THREE.CylinderGeometry(0.35 - i * 0.05, 0.4 - i * 0.05, 0.8, 6), i % 2 ? main : wood, 0, 0.4 + i * 0.8, 0);
+      for (let i = 0; i < 3; i++)
+        add(new THREE.CylinderGeometry(0.35 - i * 0.05, 0.4 - i * 0.05, 0.8, 6), i % 2 ? main : wood, 0, 0.4 + i * 0.8, 0);
       add(new THREE.IcosahedronGeometry(0.3, 0), main, 0, 2.7, 0);
       break;
     case 'arch':
@@ -313,7 +329,14 @@ function structureMesh(st: Structure, night: Refs): THREE.Object3D {
     case 'wind_chime': {
       add(new THREE.CylinderGeometry(0.06, 0.08, 2.4, 5), wood, 0, 1.2, 0);
       add(new THREE.BoxGeometry(1, 0.06, 0.06), wood, 0.4, 2.35, 0);
-      for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.04, 0.04, 0.4 + i * 0.12, 5), std(st.color, { metalness: 0.6, roughness: 0.3 }), 0.05 + i * 0.25, 2.1 - i * 0.06, 0);
+      for (let i = 0; i < 4; i++)
+        add(
+          new THREE.CylinderGeometry(0.04, 0.04, 0.4 + i * 0.12, 5),
+          std(st.color, { metalness: 0.6, roughness: 0.3 }),
+          0.05 + i * 0.25,
+          2.1 - i * 0.06,
+          0,
+        );
       break;
     }
   }
@@ -326,15 +349,19 @@ function plantMesh(p: Plant, stage: number): THREE.Object3D {
   const leaf = std('#5f9a4c');
   if (p.kind === 'berry_bush') {
     g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 0).translate(0, 0.7, 0), leaf));
-    if (stage >= 4) for (let i = 0; i < 7; i++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 5, 4), std('#b0304a'));
-      const a = hash(p.id + i) * Math.PI * 2;
-      b.position.set(Math.cos(a) * 0.7, 0.5 + hash(p.id + 'y' + i) * 0.6, Math.sin(a) * 0.7);
-      g.add(b);
-    }
+    if (stage >= 4)
+      for (let i = 0; i < 7; i++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 5, 4), std('#b0304a'));
+        const a = hash(p.id + i) * Math.PI * 2;
+        b.position.set(Math.cos(a) * 0.7, 0.5 + hash(p.id + 'y' + i) * 0.6, Math.sin(a) * 0.7);
+        g.add(b);
+      }
   } else if (p.kind === 'flower') {
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.2, 4).translate(0, 0.6, 0), leaf));
-    const petals = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.3, 6).rotateX(Math.PI).translate(0, 1.3, 0), std(['#e88fb0', '#f2d06b', '#9fa8f0'][Math.floor(hash(p.id) * 3)]));
+    const petals = new THREE.Mesh(
+      new THREE.ConeGeometry(0.35, 0.3, 6).rotateX(Math.PI).translate(0, 1.3, 0),
+      std(['#e88fb0', '#f2d06b', '#9fa8f0'][Math.floor(hash(p.id) * 3)]),
+    );
     if (stage >= 2) g.add(petals);
   } else {
     for (let i = 0; i < 9; i++) {
@@ -347,7 +374,6 @@ function plantMesh(p: Plant, stage: number): THREE.Object3D {
   g.scale.setScalar(scale);
   return g;
 }
-
 
 function itemMesh(it: Item): THREE.Object3D {
   const visitor = it.origin === 'visitor';

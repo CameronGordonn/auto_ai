@@ -123,7 +123,10 @@ export function photographSvg(scene: PhotoScene): Shot {
   const lightDir = night ? moonDir : sunDir;
   const lamp = cam.project([scene.eye[0] + lightDir[0] * 1000, scene.eye[1] + lightDir[1] * 1000, scene.eye[2] + lightDir[2] * 1000]);
   if (night) {
-    for (let i = 0; i < 90; i++) out.push(`<circle cx="${n(r() * IW)}" cy="${n(r() * r() * HORIZON)}" r="${n(0.6 + r() * 1.3)}" fill="#e8eef8" opacity="${n(0.3 + r() * 0.6)}"/>`);
+    for (let i = 0; i < 90; i++)
+      out.push(
+        `<circle cx="${n(r() * IW)}" cy="${n(r() * r() * HORIZON)}" r="${n(0.6 + r() * 1.3)}" fill="#e8eef8" opacity="${n(0.3 + r() * 0.6)}"/>`,
+      );
   } else {
     for (let i = 0; i < 5; i++) {
       const cx = r() * IW;
@@ -131,7 +134,9 @@ export function photographSvg(scene: PhotoScene): Shot {
       const w = 60 + r() * 120;
       const c = dusk ? '#f6c9a6' : '#ffffff';
       for (let k = 0; k < 4; k++)
-        out.push(`<ellipse cx="${n(cx + (k - 1.5) * w * 0.35)}" cy="${n(cy - (k % 2) * 10)}" rx="${n(w * 0.38)}" ry="${n(w * 0.16)}" fill="${c}" opacity="${dusk ? 0.45 : 0.55}"/>`);
+        out.push(
+          `<ellipse cx="${n(cx + (k - 1.5) * w * 0.35)}" cy="${n(cy - (k % 2) * 10)}" rx="${n(w * 0.38)}" ry="${n(w * 0.16)}" fill="${c}" opacity="${dusk ? 0.45 : 0.55}"/>`,
+        );
     }
   }
   if (lamp.depth > 0 && lamp.x > -80 && lamp.x < IW + 80 && lamp.y > -80 && lamp.y < HORIZON + 30) {
@@ -157,7 +162,9 @@ export function photographSvg(scene: PhotoScene): Shot {
     // Light on the water under the sun or moon.
     for (let i = 0; i < 9; i++) {
       const y = HORIZON + 2 + i * i * 0.6;
-      out.push(`<rect x="${n(lamp.x - (30 - i * 2) * (0.6 + r()))}" y="${n(y)}" width="${n((60 - i * 4) * (0.6 + r()))}" height="1.6" fill="${sky.glint}" opacity="${n(0.6 - i * 0.05)}"/>`);
+      out.push(
+        `<rect x="${n(lamp.x - (30 - i * 2) * (0.6 + r()))}" y="${n(y)}" width="${n((60 - i * 4) * (0.6 + r()))}" height="1.6" fill="${sky.glint}" opacity="${n(0.6 - i * 0.05)}"/>`,
+      );
     }
   }
   out.push(`<rect y="${n(HORIZON - 0.5)}" width="${IW}" height="1.2" fill="${sky.horizon}" opacity="0.5"/>`);
@@ -186,7 +193,9 @@ export function photographSvg(scene: PhotoScene): Shot {
   order.sort((x, y) => y.c.depth - x.c.depth);
   const glows: string[] = [];
   for (const { p, i, c } of order) {
-    const across = Math.abs(p.size[0] * Math.cos(p.yaw - scene.facing + Math.PI / 2)) + Math.abs(p.size[2] * Math.sin(p.yaw - scene.facing + Math.PI / 2));
+    const across =
+      Math.abs(p.size[0] * Math.cos(p.yaw - scene.facing + Math.PI / 2)) +
+      Math.abs(p.size[2] * Math.sin(p.yaw - scene.facing + Math.PI / 2));
     const w = (cam.f * Math.max(0.05, across)) / c.depth;
     const h = (cam.f * p.size[1]) / c.depth;
     if (c.x + w < 0 || c.x - w > IW || c.y - h > IH + 40) continue;
@@ -201,7 +210,9 @@ export function photographSvg(scene: PhotoScene): Shot {
         const near = cam.project([p.at[0] - cam.d[0] * p.size[2] * 0.5, p.at[1], p.at[2] - cam.d[1] * p.size[2] * 0.5]);
         const far = cam.project([p.at[0] + cam.d[0] * p.size[2] * 0.5, p.at[1], p.at[2] + cam.d[1] * p.size[2] * 0.5]);
         const yn = near.depth > 0.3 ? Math.min(near.y, IH + 200) : IH + 200;
-        out.push(`<ellipse cx="${n(c.x)}" cy="${n((yn + far.y) / 2)}" rx="${n(w / 2)}" ry="${n(Math.max(0.5, (yn - far.y) / 2))}" fill="${fill}"${op}/>`);
+        out.push(
+          `<ellipse cx="${n(c.x)}" cy="${n((yn + far.y) / 2)}" rx="${n(w / 2)}" ry="${n(Math.max(0.5, (yn - far.y) / 2))}" fill="${fill}"${op}/>`,
+        );
         if (p.color === WATER && !night)
           out.push(
             `<ellipse cx="${n(c.x - w * 0.1)}" cy="${n((yn + far.y) / 2 - (yn - far.y) * 0.15)}" rx="${n(w * 0.3)}" ry="${n(Math.max(0.3, (yn - far.y) * 0.12))}" fill="#ffffff" opacity="0.18"/>`,
@@ -210,17 +221,26 @@ export function photographSvg(scene: PhotoScene): Shot {
       }
       case 'sphere':
         out.push(`<ellipse cx="${n(c.x)}" cy="${n(c.y)}" rx="${n(w / 2)}" ry="${n(h / 2)}" fill="${fill}"${op}/>`);
-        if (!p.glow && !night) out.push(`<ellipse cx="${n(c.x + lightSide * w * 0.15)}" cy="${n(c.y - h * 0.15)}" rx="${n(w * 0.25)}" ry="${n(h * 0.22)}" fill="#ffffff" opacity="0.14"/>`);
+        if (!p.glow && !night)
+          out.push(
+            `<ellipse cx="${n(c.x + lightSide * w * 0.15)}" cy="${n(c.y - h * 0.15)}" rx="${n(w * 0.25)}" ry="${n(h * 0.22)}" fill="#ffffff" opacity="0.14"/>`,
+          );
         break;
       case 'dome':
-        out.push(`<path d="M${n(c.x - w / 2)} ${n(bottom)}A${n(w / 2)} ${n(h)} 0 0 1 ${n(c.x + w / 2)} ${n(bottom)}Z" fill="${fill}"${op}/>`);
+        out.push(
+          `<path d="M${n(c.x - w / 2)} ${n(bottom)}A${n(w / 2)} ${n(h)} 0 0 1 ${n(c.x + w / 2)} ${n(bottom)}Z" fill="${fill}"${op}/>`,
+        );
         break;
       case 'cone':
       case 'pyramid':
-        out.push(`<polygon points="${n(c.x - w / 2)},${n(bottom)} ${n(c.x)},${n(top)} ${n(c.x + w / 2)},${n(bottom)}" fill="${fill}"${op}/>`);
+        out.push(
+          `<polygon points="${n(c.x - w / 2)},${n(bottom)} ${n(c.x)},${n(top)} ${n(c.x + w / 2)},${n(bottom)}" fill="${fill}"${op}/>`,
+        );
         break;
       case 'torus':
-        out.push(`<ellipse cx="${n(c.x)}" cy="${n(c.y)}" rx="${n(w * 0.4)}" ry="${n(h * 0.4)}" fill="none" stroke="${fill}" stroke-width="${n(Math.max(1, w * 0.18))}"${op}/>`);
+        out.push(
+          `<ellipse cx="${n(c.x)}" cy="${n(c.y)}" rx="${n(w * 0.4)}" ry="${n(h * 0.4)}" fill="none" stroke="${fill}" stroke-width="${n(Math.max(1, w * 0.18))}"${op}/>`,
+        );
         break;
       case 'arch':
         out.push(
@@ -229,12 +249,20 @@ export function photographSvg(scene: PhotoScene): Shot {
         break;
       default: {
         const rx = p.shape === 'capsule' ? w / 2 : p.shape === 'cylinder' ? w * 0.12 : 0;
-        out.push(`<rect x="${n(c.x - w / 2)}" y="${n(top)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(rx, h / 2))}" fill="${fill}"${op}/>`);
+        out.push(
+          `<rect x="${n(c.x - w / 2)}" y="${n(top)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(rx, h / 2))}" fill="${fill}"${op}/>`,
+        );
         // The side away from the light is a little darker.
-        if (!p.glow && w > 3) out.push(`<rect x="${n(lightSide < 0 ? c.x : c.x - w / 2)}" y="${n(top)}" width="${n(w / 2)}" height="${n(h)}" fill="#000000" opacity="${night ? 0.1 : 0.14}"/>`);
+        if (!p.glow && w > 3)
+          out.push(
+            `<rect x="${n(lightSide < 0 ? c.x : c.x - w / 2)}" y="${n(top)}" width="${n(w / 2)}" height="${n(h)}" fill="#000000" opacity="${night ? 0.1 : 0.14}"/>`,
+          );
       }
     }
-    if (p.glow && (night || dusk)) glows.push(`<circle cx="${n(c.x)}" cy="${n(c.y)}" r="${n(Math.min(60, Math.max(6, w * 2.2)))}" fill="url(#${id}h)" opacity="${night ? 0.75 : 0.4}"/>`);
+    if (p.glow && (night || dusk))
+      glows.push(
+        `<circle cx="${n(c.x)}" cy="${n(c.y)}" r="${n(Math.min(60, Math.max(6, w * 2.2)))}" fill="url(#${id}h)" opacity="${night ? 0.75 : 0.4}"/>`,
+      );
   }
   out.push(...glows);
 
@@ -267,4 +295,5 @@ export function photographSvg(scene: PhotoScene): Shot {
 export const WATER = '#3f8f96';
 
 /** Whether a work of art is one of the being's photographs (rather than a drawing). */
-export const isPhotograph = (a: { kind: string; source?: string }): boolean => a.kind === 'art' && (a.source ?? '').startsWith('{"photograph"');
+export const isPhotograph = (a: { kind: string; source?: string }): boolean =>
+  a.kind === 'art' && (a.source ?? '').startsWith('{"photograph"');

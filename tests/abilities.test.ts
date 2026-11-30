@@ -25,9 +25,17 @@ function setup(opts: { autoRituals?: boolean } = {}) {
   world.agent.identity = { name: 'Ilo', selfDescription: '', form: SEED_FORM, bornAt: now - 2 * 86400_000, formHistory: [] };
   const studio = new Studio(db);
   const notices: string[] = [];
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Ilo',
+  );
   const abilities = new AbilityBook(db, (t) => notices.push(t), opts.autoRituals ?? true);
-  const act = (name: string, input: Record<string, unknown> = {}, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown> = {}, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   return { db, world, memory, studio, gateway, abilities, notices, act, now };
 }
 
@@ -71,9 +79,15 @@ describe('abilities the being chooses', () => {
 
   it('rejects rituals with tools outside the allowed set, charter concerns, bad names, duplicates and floods', () => {
     const { act } = setup();
-    expect(act('propose_ability', { ...greeting, name: 'sell_all', steps: [{ tool: 'propose_release', input: {} }] }).result).toMatch(/cannot be part of a ritual/);
-    expect(act('propose_ability', { ...greeting, name: 'nested', steps: [{ tool: 'perform_ritual', input: {} }] }).result).toMatch(/cannot be part/);
-    expect(act('propose_ability', { ...greeting, name: 'pay_fans', description: 'Send money to the visitors I like best.' }).result).toMatch(/charter/);
+    expect(act('propose_ability', { ...greeting, name: 'sell_all', steps: [{ tool: 'propose_release', input: {} }] }).result).toMatch(
+      /cannot be part of a ritual/,
+    );
+    expect(act('propose_ability', { ...greeting, name: 'nested', steps: [{ tool: 'perform_ritual', input: {} }] }).result).toMatch(
+      /cannot be part/,
+    );
+    expect(
+      act('propose_ability', { ...greeting, name: 'pay_fans', description: 'Send money to the visitors I like best.' }).result,
+    ).toMatch(/charter/);
     expect(act('propose_ability', { ...greeting, name: 'Bad Name!' }).result).toMatch(/name must be/);
     expect(act('propose_ability', { ...greeting, steps: [{ tool: 'say', input: { text: '$nope' } }] }).result).toMatch(/unknown parameter/);
     expect(act('propose_ability', greeting).ok).toBe(true);
@@ -84,7 +98,15 @@ describe('abilities the being chooses', () => {
 
   it('a stopped ritual reports the failing step', () => {
     const { act } = setup();
-    act('propose_ability', { ...greeting, name: 'grab', params: [], steps: [{ tool: 'pick_up', input: { item_id: 'nothing-here' } }, { tool: 'say', input: { text: 'got it' } }] });
+    act('propose_ability', {
+      ...greeting,
+      name: 'grab',
+      params: [],
+      steps: [
+        { tool: 'pick_up', input: { item_id: 'nothing-here' } },
+        { tool: 'say', input: { text: 'got it' } },
+      ],
+    });
     const r = act('perform_ritual', { name: 'grab' });
     expect(r.ok).toBe(false);
     expect(r.result).toMatch(/stopped at step 1/);
@@ -92,7 +114,12 @@ describe('abilities the being chooses', () => {
 
   it('requests for genuinely new abilities go to the keeper and are never active by themselves', () => {
     const { act, abilities, notices } = setup();
-    const r = act('propose_ability', { name: 'paint_the_sky', kind: 'request', description: 'Change the color of the sky for an evening.', why: 'I want to share a mood with the whole world.' });
+    const r = act('propose_ability', {
+      name: 'paint_the_sky',
+      kind: 'request',
+      description: 'Change the color of the sky for an evening.',
+      why: 'I want to share a mood with the whole world.',
+    });
     expect(r.ok).toBe(true);
     expect(r.result).toMatch(/keeper/);
     const [req] = abilities.list();
@@ -119,7 +146,9 @@ describe('shaping the world', () => {
     expect(ok.ok).toBe(true);
     expect(world.structuresAt('burrow')).toHaveLength(1);
     expect(world.agent.needs.energy).toBeCloseTo(0.85);
-    expect(act('build', { kind: 'signpost', name: 'shop', description: 'visit www.example.com', color: '#ffffff' }).result).toMatch(/no links/);
+    expect(act('build', { kind: 'signpost', name: 'shop', description: 'visit www.example.com', color: '#ffffff' }).result).toMatch(
+      /no links/,
+    );
     expect(act('build', { kind: 'castle', name: 'x', description: 'y', color: '#ffffff' }).ok).toBe(false);
     expect(act('build', { kind: 'bench', name: 'x', description: 'y', color: 'red' }).result).toMatch(/color/);
     const id = world.structuresAt('burrow')[0].id;
@@ -181,15 +210,28 @@ describe('writing and music', () => {
   it('tells Murmel when a new work repeats an earlier title, and still makes it', () => {
     const { act, studio, world } = setup();
     world.agent.needs.energy = 1;
-    const first = act('write', { form: 'poem', title: 'Dawn Over a Single Shell', text: 'The water keeps its own time, and so do I.', statement: 'short' });
+    const first = act('write', {
+      form: 'poem',
+      title: 'Dawn Over a Single Shell',
+      text: 'The water keeps its own time, and so do I.',
+      statement: 'short',
+    });
     expect(first.ok).toBe(true);
     expect(first.result).not.toContain('already have');
-    const again = act('create_artwork', { title: '  dawn over a single SHELL ', statement: 'Circles.', program: { background: '#ffffff', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 100, fill: '#335577' }] } });
+    const again = act('create_artwork', {
+      title: '  dawn over a single SHELL ',
+      statement: 'Circles.',
+      program: { background: '#ffffff', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 100, fill: '#335577' }] },
+    });
     expect(again.ok).toBe(true);
     const firstId = studio.list().at(-1)!.id;
     expect(again.result).toContain(`note: you already have a work called "Dawn Over a Single Shell" (#${firstId}).`);
     expect(studio.list()).toHaveLength(2);
-    const fresh = act('compose_music', { title: 'Dusk Loop', statement: 'a loop', score: { instrument: 'pluck', tempo: 100, notes: [{ pitch: 'E4', beat: 0, length: 1 }] } });
+    const fresh = act('compose_music', {
+      title: 'Dusk Loop',
+      statement: 'a loop',
+      score: { instrument: 'pluck', tempo: 100, notes: [{ pitch: 'E4', beat: 0, length: 1 }] },
+    });
     expect(fresh.ok).toBe(true);
     expect(fresh.result).not.toContain('already have');
   });
@@ -198,7 +240,18 @@ describe('writing and music', () => {
     const { act, studio, world } = setup();
     const w = act('write', { form: 'poem', title: 'Low Tide', text: 'The water keeps its own time, and so do I.', statement: 'short' });
     expect(w.ok).toBe(true);
-    const m = act('compose_music', { title: 'Dusk Loop', statement: 'a loop', score: { instrument: 'pluck', tempo: 100, notes: [{ pitch: 'E4', beat: 0, length: 1 }, { pitch: 'G4', beat: 1, length: 2 }] } });
+    const m = act('compose_music', {
+      title: 'Dusk Loop',
+      statement: 'a loop',
+      score: {
+        instrument: 'pluck',
+        tempo: 100,
+        notes: [
+          { pitch: 'E4', beat: 0, length: 1 },
+          { pitch: 'G4', beat: 1, length: 2 },
+        ],
+      },
+    });
     expect(m.ok).toBe(true);
     const [music, writing] = studio.list();
     expect(music.kind).toBe('music');
@@ -219,9 +272,16 @@ describe('gumroad', () => {
       const body = init.body instanceof Uint8Array ? `<${init.body.length} bytes>` : String(init.body ?? '');
       calls.push({ url, method: String(init.method), body });
       if (url.startsWith('https://s3.example')) return new Response('', { status: 200, headers: { etag: '"abc"' } });
-      if (url.endsWith('/files/presign')) return Response.json({ success: true, upload_id: 'up1', key: 'k1', parts: [{ part_number: 1, presigned_url: 'https://s3.example/part1' }] });
+      if (url.endsWith('/files/presign'))
+        return Response.json({
+          success: true,
+          upload_id: 'up1',
+          key: 'k1',
+          parts: [{ part_number: 1, presigned_url: 'https://s3.example/part1' }],
+        });
       if (url.endsWith('/files/complete')) return Response.json({ success: true, file_url: `https://files.example/${calls.length}` });
-      if (url.endsWith('/products')) return Response.json({ success: true, product: { id: 'prod-1', published: true, short_url: 'https://ilo.gumroad.com/l/sun' } });
+      if (url.endsWith('/products'))
+        return Response.json({ success: true, product: { id: 'prod-1', published: true, short_url: 'https://ilo.gumroad.com/l/sun' } });
       return Response.json({ success: false, message: 'nope' }, { status: 404 });
     }) as unknown as typeof fetch;
     return { calls, fake };
@@ -242,7 +302,9 @@ describe('gumroad', () => {
     expect(params.getAll('files[][url]')).toHaveLength(2);
     expect(calls.filter((c) => c.url.startsWith('https://s3.example'))).toHaveLength(2);
     for (const c of calls) expect(c.url).not.toContain('gr_secret');
-    await expect(pub.publish({ artifact: { ...art, kind: 'code' }, title: 'x', description: 'y', priceUsd: 5 })).rejects.toThrow(/not sold/);
+    await expect(pub.publish({ artifact: { ...art, kind: 'code' }, title: 'x', description: 'y', priceUsd: 5 })).rejects.toThrow(
+      /not sold/,
+    );
   });
 
   it('credits each of the being’s own sales once, reverses refunds, and ignores other products', () => {

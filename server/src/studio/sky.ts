@@ -41,7 +41,8 @@ export function horizonSvg(sky: Sky, seed: number, label: string): string {
     sky === 'night'
       ? Array.from(
           { length: 70 },
-          () => `<circle cx="${(r() * W).toFixed(0)}" cy="${(4 + r() * (sea - 30)).toFixed(0)}" r="${(0.6 + r() * 1.2).toFixed(1)}" fill="#e2e8e5" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`,
+          () =>
+            `<circle cx="${(r() * W).toFixed(0)}" cy="${(4 + r() * (sea - 30)).toFixed(0)}" r="${(0.6 + r() * 1.2).toFixed(1)}" fill="#e2e8e5" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`,
         ).join('')
       : '';
   const glints = Array.from({ length: 34 }, () => {

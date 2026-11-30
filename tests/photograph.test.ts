@@ -36,7 +36,8 @@ function setup(now = at(12)) {
     () => 'Test',
   );
   const abilities = new AbilityBook(db, () => {});
-  const act = (name: string, input: Record<string, unknown> = {}, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown> = {}, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   const goTo = (id: string) => {
     world.agent.locationId = id;
     world.agent.position = [...world.loc(id).position];
@@ -63,7 +64,11 @@ describe('photographs', () => {
     expect(
       memory
         .recall('photograph garden', 3, at(12))
-        .some((m) => /I took a photograph called "Morning at the jars".*at Glass Garden, of the place itself, in the daylight\. In it: .*Glass Garden/.test(m.text)),
+        .some((m) =>
+          /I took a photograph called "Morning at the jars".*at Glass Garden, of the place itself, in the daylight\. In it: .*Glass Garden/.test(
+            m.text,
+          ),
+        ),
     ).toBe(true);
   });
 
@@ -71,7 +76,11 @@ describe('photographs', () => {
     const { world, studio, act, goTo, now } = setup();
     goTo('garden');
     act('take_photograph', shot);
-    act('create_artwork', { title: 'Rings', statement: 'Circles.', program: { background: '#ffffff', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 100, fill: '#335577' }] } });
+    act('create_artwork', {
+      title: 'Rings',
+      statement: 'Circles.',
+      program: { background: '#ffffff', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 100, fill: '#335577' }] },
+    });
     const text = perception({
       world,
       now,
@@ -123,7 +132,9 @@ describe('photographs', () => {
   it('frames different pictures for different directions and framings', () => {
     const { world, goTo } = setup();
     goTo('burrow');
-    const svgs = new Set(AIMS.flatMap((aim) => (['wide', 'close'] as const).map((f) => photographSvg(frameShot(world, aim, f, at(10)).scene).svg)));
+    const svgs = new Set(
+      AIMS.flatMap((aim) => (['wide', 'close'] as const).map((f) => photographSvg(frameShot(world, aim, f, at(10)).scene).svg)),
+    );
     expect(svgs.size).toBe(AIMS.length * 2);
   });
 

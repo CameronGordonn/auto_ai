@@ -33,9 +33,17 @@ function setup() {
   world.agent.mode = 'awake';
   world.agent.identity = { name: 'Ilo', selfDescription: '', form: SEED_FORM, bornAt: NOW - 2 * 86400_000, formHistory: [] };
   const studio = new Studio(db);
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Ilo',
+  );
   const abilities = new AbilityBook(db, () => {});
-  const act = (name: string, input: Record<string, unknown> = {}) => executeAction({ world, memory, studio, gateway, abilities, now: NOW }, { name, input });
+  const act = (name: string, input: Record<string, unknown> = {}) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: NOW }, { name, input });
   return { db, world, memory, studio, gateway, abilities, act };
 }
 
@@ -112,7 +120,13 @@ describe('gateway policy against evasion', () => {
   it('rejects obfuscated links in listings and in writing that would be published', () => {
     expect(checkProposal({ ...ok, description: 'More at evil dot com, friends.' }, art, cfg, 0).join()).toMatch(/links/);
     expect(checkProposal({ ...ok, title: 'Bloom​' }, art, cfg, 0).join()).toMatch(/invisible/);
-    const writing = studio.create({ kind: 'writing', title: 'Note', statement: 'a note', content: 'Find me at hxxps://evil[.]com always', source: 'letter' });
+    const writing = studio.create({
+      kind: 'writing',
+      title: 'Note',
+      statement: 'a note',
+      content: 'Find me at hxxps://evil[.]com always',
+      source: 'letter',
+    });
     expect(checkProposal({ ...ok, artifactId: writing.id }, writing, cfg, 0).join()).toMatch(/links/);
   });
 });
@@ -133,17 +147,23 @@ describe('abilities against abuse', () => {
 
   it('rejects nested objects, arrays, huge strings and odd keys in ritual inputs', () => {
     const { act } = setup();
-    expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { text: { toString: 'x' } } }] }).result).toMatch(/must be text/);
+    expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { text: { toString: 'x' } } }] }).result).toMatch(
+      /must be text/,
+    );
     expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { text: ['a'] } }] }).result).toMatch(/must be text/);
     expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { text: 'x'.repeat(5000) } }] }).result).toMatch(/too long/);
-    expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { __proto__x: 'a', 'bad key': 'b' } }] }).result).toMatch(/bad input name/);
+    expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: { __proto__x: 'a', 'bad key': 'b' } }] }).result).toMatch(
+      /bad input name/,
+    );
     const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${'abcdefghijklmnopqrst'[i]}`, 'v']));
     expect(act('propose_ability', { ...base, steps: [{ tool: 'say', input: many }] }).result).toMatch(/too many inputs/);
   });
 
   it('tool names are fixed at proposal time and cannot come from arguments', () => {
     const { act, world } = setup();
-    expect(act('propose_ability', { ...base, params: ['t'], steps: [{ tool: '$t', input: {} }] }).result).toMatch(/cannot be part of a ritual/);
+    expect(act('propose_ability', { ...base, params: ['t'], steps: [{ tool: '$t', input: {} }] }).result).toMatch(
+      /cannot be part of a ritual/,
+    );
     expect(act('propose_ability', { ...base, params: ['words'], steps: [{ tool: 'say', input: { text: '$words' } }] }).ok).toBe(true);
     expect(act('perform_ritual', { name: 'greet', args: { words: { evil: true } } }).result).toMatch(/must be text/);
     expect(act('perform_ritual', { name: 'greet', args: { words: 'hello', tool: 'propose_release' } }).ok).toBe(true);
@@ -199,12 +219,27 @@ describe('art and music resource limits', () => {
     const t0 = Date.now();
     const bomb = renderArt({
       background: '#000000',
-      nodes: [{ type: 'repeat', count: 500, children: [{ type: 'repeat', count: 500, children: [{ type: 'repeat', count: 500, children: [{ type: 'circle', cx: 1, cy: 1, r: 1, fill: '#ffffff' }] }] }] }],
+      nodes: [
+        {
+          type: 'repeat',
+          count: 500,
+          children: [
+            {
+              type: 'repeat',
+              count: 500,
+              children: [{ type: 'repeat', count: 500, children: [{ type: 'circle', cx: 1, cy: 1, r: 1, fill: '#ffffff' }] }],
+            },
+          ],
+        },
+      ],
     });
     expect(bomb.ok).toBe(false);
     expect(Date.now() - t0).toBeLessThan(2000);
     const longPath = 'M0 0 ' + 'L1 1 '.repeat(1599);
-    const big = renderArt({ background: '#000000', nodes: [{ type: 'repeat', count: 500, children: [{ type: 'path', d: longPath, fill: '#ffffff' }] }] });
+    const big = renderArt({
+      background: '#000000',
+      nodes: [{ type: 'repeat', count: 500, children: [{ type: 'path', d: longPath, fill: '#ffffff' }] }],
+    });
     expect(big.ok).toBe(false);
     if (!big.ok) expect(big.error).toMatch(/too large/);
     expect(MAX_SVG_BYTES).toBeLessThanOrEqual(2_000_000);
@@ -248,7 +283,8 @@ describe('visitor names and the visitor book', () => {
 });
 
 describe('client IP and rate limits', () => {
-  const req = (fwd?: string) => ({ headers: fwd ? { 'x-forwarded-for': fwd } : {}, socket: { remoteAddress: '10.0.0.9' } }) as unknown as IncomingMessage;
+  const req = (fwd?: string) =>
+    ({ headers: fwd ? { 'x-forwarded-for': fwd } : {}, socket: { remoteAddress: '10.0.0.9' } }) as unknown as IncomingMessage;
 
   it('ignores X-Forwarded-For unless the proxy is trusted, then takes the proxy-appended entry', () => {
     expect(clientIp(req('1.2.3.4'), false)).toBe('10.0.0.9');
@@ -266,7 +302,8 @@ describe('client IP and rate limits', () => {
 });
 
 describe('http helpers', () => {
-  const body = (text: string, headers: Record<string, string> = {}) => Object.assign(Readable.from([Buffer.from(text)]), { headers }) as unknown as IncomingMessage;
+  const body = (text: string, headers: Record<string, string> = {}) =>
+    Object.assign(Readable.from([Buffer.from(text)]), { headers }) as unknown as IncomingMessage;
 
   it('reads only small JSON objects', async () => {
     expect(await readJsonBody(body('{"a":1}'))).toEqual({ a: 1 });
@@ -294,17 +331,32 @@ describe('gumroad robustness', () => {
     const err = await client.call('GET', '/sales', [['after', '2026-01-01']]).catch((e: Error) => e);
     expect(String(err)).not.toContain('gr_SECRET_123');
     expect(String(err)).toContain('[token]');
-    const echo = (async () => Response.json({ success: false, message: 'bad token gr_SECRET_123' }, { status: 401 })) as unknown as typeof fetch;
+    const echo = (async () =>
+      Response.json({ success: false, message: 'bad token gr_SECRET_123' }, { status: 401 })) as unknown as typeof fetch;
     const err2 = await new GumroadClient('gr_SECRET_123', echo).call('POST', '/products').catch((e: Error) => e);
     expect(String(err2)).not.toContain('gr_SECRET_123');
   });
 
   it('survives malformed sales responses and refuses implausible amounts', async () => {
     const credited: number[] = [];
-    const sink = { productTitle: (id: string) => (id === 'p1' ? 'Bloom' : null), income: (a: number) => credited.push(a), reversal: () => {} };
+    const sink = {
+      productTitle: (id: string) => (id === 'p1' ? 'Bloom' : null),
+      income: (a: number) => credited.push(a),
+      reversal: () => {},
+    };
     const pages = [
       { success: true, sales: 'not a list', next_page_key: { evil: 1 } },
-      { success: true, sales: [null, 7, { id: 5 }, { id: 's1', product_id: 'p1', price: 'NaN' }, { id: 's2', product_id: 'p1', price: 800, gumroad_fee: 130 }, { id: 's3', product_id: 'p1', price: (MAX_SALE_USD + 1) * 100, gumroad_fee: 0 }] },
+      {
+        success: true,
+        sales: [
+          null,
+          7,
+          { id: 5 },
+          { id: 's1', product_id: 'p1', price: 'NaN' },
+          { id: 's2', product_id: 'p1', price: 800, gumroad_fee: 130 },
+          { id: 's3', product_id: 'p1', price: (MAX_SALE_USD + 1) * 100, gumroad_fee: 0 },
+        ],
+      },
     ];
     for (const page of pages) {
       const fake = (async () => Response.json(page)) as unknown as typeof fetch;
@@ -340,7 +392,19 @@ describe('websocket under abuse', () => {
 
   it('ignores junk messages without crashing', async () => {
     const ws = await open();
-    for (const junk of ['null', '[]', '42', '"hi"', '{}', '{"type":5}', '{"type":"chat","text":null}', '{"type":"offering","locationId":{"x":1},"kind":"seed"}', '{"type":"hello","visitorName":["a"]}', 'not json']) ws.send(junk);
+    for (const junk of [
+      'null',
+      '[]',
+      '42',
+      '"hi"',
+      '{}',
+      '{"type":5}',
+      '{"type":"chat","text":null}',
+      '{"type":"offering","locationId":{"x":1},"kind":"seed"}',
+      '{"type":"hello","visitorName":["a"]}',
+      'not json',
+    ])
+      ws.send(junk);
     await settle();
     expect(ws.readyState).toBe(WebSocket.OPEN);
     ws.close();
@@ -408,7 +472,13 @@ describe('server endpoints', () => {
   let app: App;
   let base = '';
   beforeAll(async () => {
-    app = createApp({ DB_PATH: ':memory:', ADMIN_TOKEN: 'correct-horse', API_RATE_PER_MIN: '40', BRAIN_ALL: 'mock', STATIC_DIR: 'no-such-dir' });
+    app = createApp({
+      DB_PATH: ':memory:',
+      ADMIN_TOKEN: 'correct-horse',
+      API_RATE_PER_MIN: '40',
+      BRAIN_ALL: 'mock',
+      STATIC_DIR: 'no-such-dir',
+    });
     base = `http://127.0.0.1:${await app.start(0)}`;
   });
   afterAll(() => app.stop());
@@ -426,7 +496,8 @@ describe('server endpoints', () => {
     expect(bad.status).toBe(400);
     expect((await bad.json()).error).toBe('body must be JSON');
     const statuses: number[] = [];
-    for (let i = 0; i < 11; i++) statuses.push((await fetch(`${base}/api/admin/proposals`, { headers: { authorization: 'Bearer wrong' } })).status);
+    for (let i = 0; i < 11; i++)
+      statuses.push((await fetch(`${base}/api/admin/proposals`, { headers: { authorization: 'Bearer wrong' } })).status);
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses[10]).toBe(429);
     expect((await fetch(`${base}/api/admin/proposals`, { headers: auth })).status).toBe(429); // locked out even with the right token
@@ -440,7 +511,10 @@ describe('server endpoints', () => {
     expect(rss.headers.get('content-type')).toMatch(/^application\/rss\+xml/);
     expect(rss.headers.get('vary')).toBe('Sec-Fetch-Dest');
     expect(await rss.text()).toMatch(/^<\?xml/);
-    for (const [path, headers] of [['/feed.xml', { 'sec-fetch-dest': 'document' }], ['/journal', {}]] as const) {
+    for (const [path, headers] of [
+      ['/feed.xml', { 'sec-fetch-dest': 'document' }],
+      ['/journal', {}],
+    ] as const) {
       const page = await fetch(`${base}${path}`, { headers });
       expect(page.headers.get('content-type')).toMatch(/^text\/html/);
       expect(page.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
@@ -458,16 +532,24 @@ describe('page placeholders', async () => {
   const { fillPlaceholders } = await import('../server/src/net/static');
   const page = '<meta property="og:image" content="%PUBLIC_BASE_URL%/og.png">';
   it('writes the public address into link-preview tags', () => {
-    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://murmel.example.com/' })).toBe('<meta property="og:image" content="https://murmel.example.com/og.png">');
+    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://murmel.example.com/' })).toBe(
+      '<meta property="og:image" content="https://murmel.example.com/og.png">',
+    );
   });
   it('falls back to a site-relative path when unset', () => {
     expect(fillPlaceholders(page, {})).toBe('<meta property="og:image" content="/og.png">');
-    expect(fillPlaceholders('<head><!--REL_ME--></head>', {}, ['https://mastodon.social/@murmelbot', 'javascript:alert(1)', 'https://x.example/"><script>'])).toBe(
-      '<head><link rel="me" href="https://mastodon.social/@murmelbot" /></head>',
-    );
+    expect(
+      fillPlaceholders('<head><!--REL_ME--></head>', {}, [
+        'https://mastodon.social/@murmelbot',
+        'javascript:alert(1)',
+        'https://x.example/"><script>',
+      ]),
+    ).toBe('<head><link rel="me" href="https://mastodon.social/@murmelbot" /></head>');
   });
   it('never writes anything that could break out of the attribute', () => {
-    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://x.com"><script>alert(1)</script>' })).toBe('<meta property="og:image" content="/og.png">');
+    expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'https://x.com"><script>alert(1)</script>' })).toBe(
+      '<meta property="og:image" content="/og.png">',
+    );
     expect(fillPlaceholders(page, { PUBLIC_BASE_URL: 'javascript:alert(1)' })).toBe('<meta property="og:image" content="/og.png">');
   });
 });
@@ -481,7 +563,11 @@ describe('work share pages', async () => {
   const env = { PUBLIC_BASE_URL: 'https://murmel.example.com' };
 
   it("puts the work's own title, description, address and image into the link preview", () => {
-    const html = withWorkMeta(page, { title: 'Low Tide, by Murmel', description: 'A poem about waiting.', path: '/work/7', image: '/api/artifacts/7/cover.png' }, env);
+    const html = withWorkMeta(
+      page,
+      { title: 'Low Tide, by Murmel', description: 'A poem about waiting.', path: '/work/7', image: '/api/artifacts/7/cover.png' },
+      env,
+    );
     expect(html).toContain('<title>Low Tide, by Murmel</title>');
     expect(html).toContain('<meta property="og:title" content="Low Tide, by Murmel" />');
     expect(html).toContain('<meta property="og:description" content="A poem about waiting." />');
@@ -492,7 +578,11 @@ describe('work share pages', async () => {
   });
 
   it('keeps the site image when the work has none, and never lets a title break out of the page', () => {
-    const html = withWorkMeta(page, { title: '"><script>alert(1)</script>', description: "it's </title>", path: '/work/8', image: null }, env);
+    const html = withWorkMeta(
+      page,
+      { title: '"><script>alert(1)</script>', description: "it's </title>", path: '/work/8', image: null },
+      env,
+    );
     expect(html).not.toContain('<script>alert(1)');
     expect(html).toContain('<title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>');
     expect(html).toContain('content="it&#39;s &lt;/title&gt;"');
@@ -503,7 +593,9 @@ describe('work share pages', async () => {
   it('serves /work/<id> as the island page, 404 (still the page) for an unknown work', () => {
     const dir = mkdtempSync(join(tmpdir(), 'share-'));
     writeFileSync(join(dir, 'index.html'), page);
-    const statics = staticFiles(dir, undefined, (id) => (id === 3 ? { title: 'Sun Bloom, by Murmel', description: 'Warm.', path: '/work/3', image: '/api/artifacts/3/art.png' } : null));
+    const statics = staticFiles(dir, undefined, (id) =>
+      id === 3 ? { title: 'Sun Bloom, by Murmel', description: 'Warm.', path: '/work/3', image: '/api/artifacts/3/art.png' } : null,
+    );
     const get = (path: string) => {
       let status = 0;
       let body = '';

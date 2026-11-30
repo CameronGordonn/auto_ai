@@ -15,8 +15,17 @@ export const socialTools: Tool[] = [
         properties: {
           text: str('the post, in your own voice (Bluesky allows 300 characters, Mastodon 500, including any link)'),
           artifact_id: { type: 'integer', description: 'a work of yours to share with the post' },
-          platforms: { type: 'array', items: { type: 'string', enum: ['bluesky', 'mastodon'] }, description: 'where to post; leave out for all of your accounts' },
-          link: { type: 'string', enum: ['none', 'world', 'shop', 'tip_jar'], description: 'a link the gateway adds: your world (with artifact_id, that work\'s own page there), your shop (or the work\'s listing), or your tip jar' },
+          platforms: {
+            type: 'array',
+            items: { type: 'string', enum: ['bluesky', 'mastodon'] },
+            description: 'where to post; leave out for all of your accounts',
+          },
+          link: {
+            type: 'string',
+            enum: ['none', 'world', 'shop', 'tip_jar'],
+            description:
+              "a link the gateway adds: your world (with artifact_id, that work's own page there), your shop (or the work's listing), or your tip jar",
+          },
         },
       },
     },
@@ -24,7 +33,13 @@ export const socialTools: Tool[] = [
     run: ({ ctx, world, now, input, name }) => {
       if (!ctx.social) return fail('you have no social accounts yet');
       const r = ctx.social.post({ text: input.text, artifactId: input.artifact_id, platforms: input.platforms, link: input.link }, now);
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} posts on social media: "${String(input.text ?? '').slice(0, 300)}"`, data: { social: true } });
+      if (r.ok)
+        world.emit({
+          type: 'action',
+          actor: 'agent',
+          text: `${name} posts on social media: "${String(input.text ?? '').slice(0, 300)}"`,
+          data: { social: true },
+        });
       return r;
     },
   },

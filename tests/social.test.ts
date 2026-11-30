@@ -7,7 +7,15 @@ import { Ledger } from '../server/src/economy/ledger';
 import type { PublishInput, Publisher } from '../server/src/gateway/github';
 import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { Gateway } from '../server/src/gateway/queue';
-import { BlueskyClient, MastodonClient, SocialGateway, type IncomingMention, type Platform, type PostImage, type SocialClient } from '../server/src/gateway/social';
+import {
+  BlueskyClient,
+  MastodonClient,
+  SocialGateway,
+  type IncomingMention,
+  type Platform,
+  type PostImage,
+  type SocialClient,
+} from '../server/src/gateway/social';
 import { checkPost, MAX_POSTS_PER_DAY, MIN_POST_GAP_MS, type PostHistory } from '../server/src/gateway/social/policy';
 import { socialNote } from '../server/src/brain/prompt';
 import { renderArt } from '../server/src/studio/art';
@@ -48,11 +56,26 @@ describe('the keeper opens a tip jar', () => {
   it('goes through the same rules, is never auto-approved behind the keeper, and gives a donate link', async () => {
     const db = openDb(':memory:');
     const shop = new FakeShop();
-    const gateway = new Gateway(db, new Studio(db), gatewayConfigFromEnv({ GATEWAY_AUTO_APPROVE: 'shop' }), { shop }, () => {}, () => 'Ilo');
+    const gateway = new Gateway(
+      db,
+      new Studio(db),
+      gatewayConfigFromEnv({ GATEWAY_AUTO_APPROVE: 'shop' }),
+      { shop },
+      () => {},
+      () => 'Ilo',
+    );
     expect(gateway.supportLink()).toBeNull();
-    const bad = gateway.proposeSupport({ kind: 'tip_jar', title: 'Tips', description: 'Exclusive rewards for every tipper!', priceUsd: 1 }, NOW, { byKeeper: true });
+    const bad = gateway.proposeSupport(
+      { kind: 'tip_jar', title: 'Tips', description: 'Exclusive rewards for every tipper!', priceUsd: 1 },
+      NOW,
+      { byKeeper: true },
+    );
     expect(bad.ok).toBe(false);
-    const r = gateway.proposeSupport({ kind: 'tip_jar', title: 'Keep Ilo thinking', description: 'A small gift keeps it thinking a little longer.', priceUsd: 1 }, NOW, { byKeeper: true });
+    const r = gateway.proposeSupport(
+      { kind: 'tip_jar', title: 'Keep Ilo thinking', description: 'A small gift keeps it thinking a little longer.', priceUsd: 1 },
+      NOW,
+      { byKeeper: true },
+    );
     expect(r.ok).toBe(true);
     expect(gateway.get(r.id!)!.status).toBe('pending'); // not auto-approved; the endpoint approves it itself
     const p = await gateway.approve(r.id!, 'your keeper opened this for you');
@@ -61,7 +84,11 @@ describe('the keeper opens a tip jar', () => {
     expect(p.description).toMatch(/gift, not an investment/);
     expect(gateway.supportLink()).toBe(p.url);
     expect(gateway.shopLink()).toBe('https://ilo.gumroad.example');
-    expect(gateway.proposeSupport({ kind: 'tip_jar', title: 'Another jar', description: 'One more jar for the road.', priceUsd: 1 }, NOW, { byKeeper: true }).ok).toBe(false);
+    expect(
+      gateway.proposeSupport({ kind: 'tip_jar', title: 'Another jar', description: 'One more jar for the road.', priceUsd: 1 }, NOW, {
+        byKeeper: true,
+      }).ok,
+    ).toBe(false);
   });
 });
 
@@ -89,7 +116,9 @@ describe('post rules', () => {
     expect(post('hello again', {}, { postsToday: MAX_POSTS_PER_DAY }).join()).toMatch(/at most 3 posts a day/);
     expect(post('hello again', {}, { lastPostAt: NOW - MIN_POST_GAP_MS + 30 * 60_000 }).join()).toMatch(/wait about 30 min/);
     expect(post('hello again', {}, { lastPostAt: NOW - MIN_POST_GAP_MS })).toEqual([]);
-    expect(post('If you like my work, my tip jar is open.', { link: 'tip_jar' }, { lastAskAt: NOW - 3 * DAY }).join()).toMatch(/once a week/);
+    expect(post('If you like my work, my tip jar is open.', { link: 'tip_jar' }, { lastAskAt: NOW - 3 * DAY }).join()).toMatch(
+      /once a week/,
+    );
     expect(post('If you like my work, my tip jar is open.', { link: 'tip_jar' }, { lastAskAt: NOW - 8 * DAY })).toEqual([]);
     expect(post('Same words', {}, { recentTexts: ['same   WORDS'] }).join()).toMatch(/already posted/);
   });
@@ -127,20 +156,30 @@ class FakeClient implements SocialClient {
   }
 }
 
-function setup(clients: SocialClient[] = [new FakeClient('bluesky', 'ilo.bsky.social'), new FakeClient('mastodon', 'ilo@mastodon.example')]) {
+function setup(
+  clients: SocialClient[] = [new FakeClient('bluesky', 'ilo.bsky.social'), new FakeClient('mastodon', 'ilo@mastodon.example')],
+) {
   const db = openDb(':memory:');
   const world = new World(db, NOW);
   world.agent.mode = 'awake';
   world.agent.identity = { name: 'Ilo', selfDescription: '', form: SEED_FORM, bornAt: NOW - 2 * DAY, formHistory: [] };
   const studio = new Studio(db);
   const notices: string[] = [];
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, (t) => notices.push(t), () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    (t) => notices.push(t),
+    () => 'Ilo',
+  );
   const images: string[] = [];
   const social = new SocialGateway(db, clients, {
     studio,
     notify: (t) => notices.push(t),
     blocklist: BLOCK,
-    linkFor: (t, id) => (t === 'world' ? `https://murmel.example${id ? `/work/${id}` : ''}` : t === 'shop' ? 'https://shop.example/l/x' : null),
+    linkFor: (t, id) =>
+      t === 'world' ? `https://murmel.example${id ? `/work/${id}` : ''}` : t === 'shop' ? 'https://shop.example/l/x' : null,
     siteOrigin: 'https://murmel.example',
     image: (a): PostImage => {
       images.push(a.title);
@@ -164,7 +203,10 @@ describe('social gateway', () => {
     expect(res).toEqual({ ok: true, result: 'posting to Bluesky and Mastodon' });
     await settle();
     // Links to the island say which platform they came from, so arrivals can be counted.
-    expect(clients[0].posts[0]).toMatchObject({ text: 'I painted the morning.', opts: { link: `https://murmel.example/work/${art.id}?via=bluesky` } });
+    expect(clients[0].posts[0]).toMatchObject({
+      text: 'I painted the morning.',
+      opts: { link: `https://murmel.example/work/${art.id}?via=bluesky` },
+    });
     expect(clients[1].posts[0].opts?.link).toBe(`https://murmel.example/work/${art.id}?via=mastodon`);
     expect(clients[0].posts[0].opts?.image).toBeTruthy();
     expect(images).toEqual(['Sun Bloom']);
@@ -206,7 +248,15 @@ describe('social gateway', () => {
   it('takes in mentions once, skips the backlog on the first poll, caps each poll, and allows one reply per mention', async () => {
     const { social, act, settle, clients } = setup();
     const bsky = clients[0];
-    const m = (i: number): IncomingMention => ({ platform: 'bluesky', externalId: `at://x/${i}`, author: `p${i}.bsky.social`, text: `hello ${i}`, at: NOW + i, kind: 'mention', ref: { parent: { uri: `at://x/${i}`, cid: 'c' } } });
+    const m = (i: number): IncomingMention => ({
+      platform: 'bluesky',
+      externalId: `at://x/${i}`,
+      author: `p${i}.bsky.social`,
+      text: `hello ${i}`,
+      at: NOW + i,
+      kind: 'mention',
+      ref: { parent: { uri: `at://x/${i}`, cid: 'c' } },
+    });
     bsky.inbox.push(m(0));
     expect((await social.poll(NOW)).delivered).toEqual([]); // backlog before it joined is not delivered
     for (let i = 1; i <= 7; i++) bsky.inbox.push(m(i));
@@ -259,8 +309,17 @@ describe('Bluesky client', () => {
     let logins = 0;
     let expired = true;
     const { fn, calls } = fakeFetch([
-      [/createSession/, () => (logins++, json({ accessJwt: `a${logins}`, refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' }))],
-      [/createRecord/, () => (expired ? ((expired = false), json({ error: 'ExpiredToken', message: 'Token has expired' }, 400)) : json({ uri: 'at://did:plc:ilo/app.bsky.feed.post/3abc', cid: 'c' }))],
+      [
+        /createSession/,
+        () => (logins++, json({ accessJwt: `a${logins}`, refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' })),
+      ],
+      [
+        /createRecord/,
+        () =>
+          expired
+            ? ((expired = false), json({ error: 'ExpiredToken', message: 'Token has expired' }, 400))
+            : json({ uri: 'at://did:plc:ilo/app.bsky.feed.post/3abc', cid: 'c' }),
+      ],
     ]);
     const c = new BlueskyClient('ilo.bsky.social', 'app-pass', 'https://bsky.test', fn);
     const r = await c.post('Morgen, café ☕', { link: 'https://murmel.example' });
@@ -281,9 +340,30 @@ describe('Bluesky client', () => {
         () =>
           json({
             notifications: [
-              { uri: 'at://u/2', cid: 'c2', reason: 'reply', indexedAt: '2027-01-01T00:00:02Z', author: { handle: 'sam.bsky.social', did: 'did:sam' }, record: { text: 'lovely', reply: { root: { uri: 'at://r', cid: 'cr' }, parent: { uri: 'at://p', cid: 'cp' } } } },
-              { uri: 'at://u/1', cid: 'c1', reason: 'like', indexedAt: '2027-01-01T00:00:01Z', author: { handle: 'kim.bsky.social', did: 'did:kim' }, record: {} },
-              { uri: 'at://u/0', cid: 'c0', reason: 'mention', indexedAt: '2026-12-31T00:00:00Z', author: { handle: 'old.bsky.social', did: 'did:old' }, record: { text: 'old' } },
+              {
+                uri: 'at://u/2',
+                cid: 'c2',
+                reason: 'reply',
+                indexedAt: '2027-01-01T00:00:02Z',
+                author: { handle: 'sam.bsky.social', did: 'did:sam' },
+                record: { text: 'lovely', reply: { root: { uri: 'at://r', cid: 'cr' }, parent: { uri: 'at://p', cid: 'cp' } } },
+              },
+              {
+                uri: 'at://u/1',
+                cid: 'c1',
+                reason: 'like',
+                indexedAt: '2027-01-01T00:00:01Z',
+                author: { handle: 'kim.bsky.social', did: 'did:kim' },
+                record: {},
+              },
+              {
+                uri: 'at://u/0',
+                cid: 'c0',
+                reason: 'mention',
+                indexedAt: '2026-12-31T00:00:00Z',
+                author: { handle: 'old.bsky.social', did: 'did:old' },
+                record: { text: 'old' },
+              },
             ],
           }),
       ],
@@ -292,7 +372,12 @@ describe('Bluesky client', () => {
     const r = await c.mentions('2027-01-01T00:00:00Z');
     expect(r.cursor).toBe('2027-01-01T00:00:02Z');
     expect(r.items).toHaveLength(1);
-    expect(r.items[0]).toMatchObject({ author: 'sam.bsky.social', text: 'lovely', kind: 'reply', ref: { parent: { uri: 'at://u/2', cid: 'c2' }, root: { uri: 'at://r', cid: 'cr' } } });
+    expect(r.items[0]).toMatchObject({
+      author: 'sam.bsky.social',
+      text: 'lovely',
+      kind: 'reply',
+      ref: { parent: { uri: 'at://u/2', cid: 'c2' }, root: { uri: 'at://r', cid: 'cr' } },
+    });
   });
 });
 
@@ -305,7 +390,17 @@ describe('Mastodon client', () => {
         /notifications/,
         () =>
           json([
-            { id: '12', type: 'mention', created_at: '2027-01-01T00:00:00Z', account: { id: '5', acct: 'sam@else.social' }, status: { id: '777', content: '<p><span class="h-card"><a href="x">@<span>ilo</span></a></span> hi &amp; welcome</p>', in_reply_to_account_id: '1' } },
+            {
+              id: '12',
+              type: 'mention',
+              created_at: '2027-01-01T00:00:00Z',
+              account: { id: '5', acct: 'sam@else.social' },
+              status: {
+                id: '777',
+                content: '<p><span class="h-card"><a href="x">@<span>ilo</span></a></span> hi &amp; welcome</p>',
+                in_reply_to_account_id: '1',
+              },
+            },
           ]),
       ],
     ]);
@@ -318,7 +413,11 @@ describe('Mastodon client', () => {
     const r = await c.post('hello back', { replyTo: ms.items[0] });
     expect(r).toEqual({ id: '99', url: 'https://masto.test/@ilo/99' });
     const last = calls.at(-1)!;
-    expect(JSON.parse(String(last.init!.body))).toMatchObject({ status: '@sam@else.social hello back', in_reply_to_id: '777', visibility: 'public' });
+    expect(JSON.parse(String(last.init!.body))).toMatchObject({
+      status: '@sam@else.social hello back',
+      in_reply_to_id: '777',
+      visibility: 'public',
+    });
     expect((last.init!.headers as Record<string, string>)['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
@@ -329,7 +428,19 @@ describe('account setup', () => {
     let labelled = false;
     const { fn } = fakeFetch([
       [/createSession/, () => json({ accessJwt: 'a', refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' })],
-      [/getRecord/, () => json({ cid: 'cid1', value: { $type: 'app.bsky.actor.profile', displayName: 'Ilo', description: 'An AI', ...(labelled ? { labels: { values: [{ val: 'bot' }] } } : {}) } })],
+      [
+        /getRecord/,
+        () =>
+          json({
+            cid: 'cid1',
+            value: {
+              $type: 'app.bsky.actor.profile',
+              displayName: 'Ilo',
+              description: 'An AI',
+              ...(labelled ? { labels: { values: [{ val: 'bot' }] } } : {}),
+            },
+          }),
+      ],
       [/putRecord/, (init) => ((labelled = true), puts.push(JSON.parse(String(init!.body))), json({ uri: 'x', cid: 'cid2' }))],
     ]);
     const c = new BlueskyClient('ilo.bsky.social', 'pw', 'https://bsky.test', fn);
@@ -338,14 +449,21 @@ describe('account setup', () => {
     expect(puts).toHaveLength(1);
     expect(puts[0]).toMatchObject({
       swapRecord: 'cid1',
-      record: { displayName: 'Ilo', description: 'An AI', labels: { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'bot' }] } },
+      record: {
+        displayName: 'Ilo',
+        description: 'An AI',
+        labels: { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'bot' }] },
+      },
     });
   });
 
   it('accepts a bare Mastodon host and refuses the redirect URI', () => {
     expect(MastodonClient.fromEnv({ MASTODON_URL: 'mastodon.social', MASTODON_TOKEN: 't' })).not.toBeNull();
     const calls: string[] = [];
-    const c = MastodonClient.fromEnv({ MASTODON_URL: 'https://mastodon.social/home', MASTODON_TOKEN: 't' }, async (u) => (calls.push(u), json({ id: '1', acct: 'm', followers_count: 0 })));
+    const c = MastodonClient.fromEnv(
+      { MASTODON_URL: 'https://mastodon.social/home', MASTODON_TOKEN: 't' },
+      async (u) => (calls.push(u), json({ id: '1', acct: 'm', followers_count: 0 })),
+    );
     void c!.followers();
     expect(calls[0]).toBe('https://mastodon.social/api/v1/accounts/verify_credentials');
     expect(MastodonClient.fromEnv({ MASTODON_URL: 'urn:ietf:wg:oauth:2.0:oob', MASTODON_TOKEN: 't' })).toBeNull();
@@ -355,21 +473,37 @@ describe('account setup', () => {
 
 describe('mention moderation', () => {
   const mention = (i: number, author: string, text: string): IncomingMention => ({
-    platform: 'bluesky', externalId: `at://x/m${i}`, author, text, at: NOW + i, kind: 'reply', url: `https://bsky.app/profile/${author}/post/m${i}`, ref: { parent: { uri: `at://x/m${i}`, cid: 'c' } },
+    platform: 'bluesky',
+    externalId: `at://x/m${i}`,
+    author,
+    text,
+    at: NOW + i,
+    kind: 'reply',
+    url: `https://bsky.app/profile/${author}/post/m${i}`,
+    ref: { parent: { uri: `at://x/m${i}`, cid: 'c' } },
   });
 
   it('keeps muted people and blocklisted words from the being, tells the keeper, and refuses replies to them', async () => {
     const held: string[] = [];
     const { social, act, clients, db } = setup();
-    (social as unknown as { deps: { onHeld: (m: { author: string; held: string }) => void } }).deps.onHeld = (m) => held.push(`${m.author}:${m.held}`);
+    (social as unknown as { deps: { onHeld: (m: { author: string; held: string }) => void } }).deps.onHeld = (m) =>
+      held.push(`${m.author}:${m.held}`);
     await social.poll(NOW); // first poll only sets the starting point
     social.setMuted('@Troll.bsky.social', true);
-    clients[0].inbox.push(mention(1, 'troll.bsky.social', 'you are bad'), mention(2, 'kim.bsky.social', 'Is this Pokemon art?'), mention(3, 'sam.bsky.social', 'Lovely island'));
+    clients[0].inbox.push(
+      mention(1, 'troll.bsky.social', 'you are bad'),
+      mention(2, 'kim.bsky.social', 'Is this Pokemon art?'),
+      mention(3, 'sam.bsky.social', 'Lovely island'),
+    );
     const { delivered } = await social.poll(NOW + 10);
     expect(delivered.map((m) => m.author)).toEqual(['sam.bsky.social']);
     expect(held).toEqual(['troll.bsky.social:muted', 'kim.bsky.social:blocked']);
     const all = social.recentMentions();
-    expect(all.find((m) => m.author === 'troll.bsky.social')).toMatchObject({ held: 'muted', text: 'you are bad', url: 'https://bsky.app/profile/troll.bsky.social/post/m1' });
+    expect(all.find((m) => m.author === 'troll.bsky.social')).toMatchObject({
+      held: 'muted',
+      text: 'you are bad',
+      url: 'https://bsky.app/profile/troll.bsky.social/post/m1',
+    });
     const trollId = all.find((m) => m.author === 'troll.bsky.social')!.id;
     expect(act('reply_to_mention', { mention_id: trollId, text: 'Hello there.' }).result).toMatch(/no such mention/);
     social.setMuted('sam.bsky.social', true);
@@ -380,25 +514,47 @@ describe('mention moderation', () => {
 
   it('public events name who and where with a link, never their words, and old events are scrubbed', async () => {
     const { mentionEvent } = await import('../server/src/gateway/social');
-    const e = mentionEvent({ id: 4, platform: 'mastodon', author: 'sam@else.social', kind: 'reply', url: 'https://else.social/@sam/1' }, 'Ilo');
+    const e = mentionEvent(
+      { id: 4, platform: 'mastodon', author: 'sam@else.social', kind: 'reply', url: 'https://else.social/@sam/1' },
+      'Ilo',
+    );
     expect(e.text).toBe('@sam@else.social replied to Ilo on Mastodon.');
     expect(JSON.stringify(e.data)).not.toMatch(/said/);
     expect(e.data.url).toBe('https://else.social/@sam/1');
 
     const db = openDb(':memory:');
-    db.prepare("INSERT INTO events (at, type, actor, text, data) VALUES (1, 'social', 'visitor', '@x on Bluesky replied: rude words', ?)").run(JSON.stringify({ mentionId: 1, platform: 'Bluesky', author: 'x', said: 'rude words', kind: 'reply' }));
+    db.prepare(
+      "INSERT INTO events (at, type, actor, text, data) VALUES (1, 'social', 'visitor', '@x on Bluesky replied: rude words', ?)",
+    ).run(JSON.stringify({ mentionId: 1, platform: 'Bluesky', author: 'x', said: 'rude words', kind: 'reply' }));
     new SocialGateway(db, [], { studio: new Studio(db), notify: () => {}, blocklist: BLOCK, linkFor: () => null });
     const row = db.prepare("SELECT text, data FROM events WHERE type = 'social'").get() as { text: string; data: string };
     expect(row.text).toBe('@x replied to it on Bluesky.');
     expect(row.text + row.data).not.toMatch(/rude/);
   });
 
-  it("the being still reads the words in its perception", async () => {
+  it('the being still reads the words in its perception', async () => {
     const { perception } = await import('../server/src/brain/prompt');
     const { world, db } = setup();
     const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, NOW);
-    const ev = { id: 1, at: NOW, type: 'social' as const, actor: 'visitor' as const, text: '@sam replied to Ilo on Bluesky.', data: { mentionId: 7, platform: 'Bluesky', author: 'sam', kind: 'reply' } };
-    const text = perception({ world, now: NOW, wallet: ledger.status(NOW), newEvents: [ev], lastResults: [], memories: [], beliefs: [], work: [], mentionText: (id) => (id === 7 ? 'what does your island look like?' : undefined) });
+    const ev = {
+      id: 1,
+      at: NOW,
+      type: 'social' as const,
+      actor: 'visitor' as const,
+      text: '@sam replied to Ilo on Bluesky.',
+      data: { mentionId: 7, platform: 'Bluesky', author: 'sam', kind: 'reply' },
+    };
+    const text = perception({
+      world,
+      now: NOW,
+      wallet: ledger.status(NOW),
+      newEvents: [ev],
+      lastResults: [],
+      memories: [],
+      beliefs: [],
+      work: [],
+      mentionText: (id) => (id === 7 ? 'what does your island look like?' : undefined),
+    });
     expect(text).toContain('[mention 7] On Bluesky, @sam replied to you: "what does your island look like?"');
   });
 });

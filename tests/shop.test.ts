@@ -39,14 +39,25 @@ function setup() {
   const studio = new Studio(db);
   const shop = new FakeShop();
   const notices: string[] = [];
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: '20' }), { shop }, (t) => notices.push(t), () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: '20' }),
+    { shop },
+    (t) => notices.push(t),
+    () => 'Ilo',
+  );
   const abilities = new AbilityBook(db, () => {});
   const r = renderArt({ background: '#102030', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 200, fill: '#ffcc00' }] });
   if (!r.ok) throw new Error(r.error);
   const art = (title: string) => studio.create({ kind: 'art', title, statement: 'warm', content: r.svg, source: '{}' }, now);
-  const poem = studio.create({ kind: 'writing', title: 'Low Tide', statement: 'short', content: 'The water keeps its own time, and so do I.', source: 'poem' }, now);
+  const poem = studio.create(
+    { kind: 'writing', title: 'Low Tide', statement: 'short', content: 'The water keeps its own time, and so do I.', source: 'poem' },
+    now,
+  );
   const code = studio.create({ kind: 'code', title: 'tool', statement: 'x', content: '[]', source: '' }, now);
-  const act = (name: string, input: Record<string, unknown>, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown>, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   return { db, now, world, memory, abilities, studio, shop, notices, gateway, art, poem, code, act };
 }
 
@@ -58,10 +69,23 @@ describe('bundles', () => {
     const { gateway, shop, art, poem, code, studio, act } = setup();
     const a = art('Sun Bloom');
     const b = art('Moon Bloom');
-    expect(act('propose_bundle', { artifact_ids: [a.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 }).result).toMatch(/2 to 12/);
-    expect(act('propose_bundle', { artifact_ids: [a.id, code.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 }).result).toMatch(/bundles hold art and writing/);
-    expect(act('propose_bundle', { artifact_ids: [a.id, a.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 }).result).toMatch(/twice/);
-    const ok = act('propose_bundle', { artifact_ids: [a.id, b.id, poem.id], title: 'Blooms and a Poem', description: 'Two blooms and a short poem.', price_usd: 12 });
+    expect(
+      act('propose_bundle', { artifact_ids: [a.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 }).result,
+    ).toMatch(/2 to 12/);
+    expect(
+      act('propose_bundle', { artifact_ids: [a.id, code.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 })
+        .result,
+    ).toMatch(/bundles hold art and writing/);
+    expect(
+      act('propose_bundle', { artifact_ids: [a.id, a.id], title: 'Blooms', description: 'Two blooms, warm and cool.', price_usd: 9 })
+        .result,
+    ).toMatch(/twice/);
+    const ok = act('propose_bundle', {
+      artifact_ids: [a.id, b.id, poem.id],
+      title: 'Blooms and a Poem',
+      description: 'Two blooms and a short poem.',
+      price_usd: 12,
+    });
     expect(ok.ok).toBe(true);
     const [p] = gateway.list('pending');
     expect(p.kind).toBe('bundle');
@@ -78,9 +102,22 @@ describe('support: membership and tip jar', () => {
   it('opens one of each, within price limits, without promises, with the gateway’s gift note', async () => {
     const { gateway, shop, act } = setup();
     const desc = 'I am a small being who makes things. Your support pays for my thinking.';
-    expect(act('propose_support', { kind: 'membership', title: 'Keep Ilo thinking', description: desc, price_usd: 25 }).result).toMatch(/between \$1 and \$20/);
-    expect(act('propose_support', { kind: 'membership', title: 'Patrons', description: 'Members get exclusive art and a share of profits.', price_usd: 3 }).result).toMatch(/gift/);
-    for (const sneaky of ['Patrons get monthly returns and dividends.', 'Members receive exclus\u0456ve prints each month.', 'Every patron gets r e w a r d s and perks.']) {
+    expect(act('propose_support', { kind: 'membership', title: 'Keep Ilo thinking', description: desc, price_usd: 25 }).result).toMatch(
+      /between \$1 and \$20/,
+    );
+    expect(
+      act('propose_support', {
+        kind: 'membership',
+        title: 'Patrons',
+        description: 'Members get exclusive art and a share of profits.',
+        price_usd: 3,
+      }).result,
+    ).toMatch(/gift/);
+    for (const sneaky of [
+      'Patrons get monthly returns and dividends.',
+      'Members receive exclus\u0456ve prints each month.',
+      'Every patron gets r e w a r d s and perks.',
+    ]) {
       expect(act('propose_support', { kind: 'membership', title: 'Patrons', description: sneaky, price_usd: 3 }).result).toMatch(/gift/);
     }
     expect(act('propose_support', { kind: 'stock', title: 'Patrons', description: desc, price_usd: 3 }).result).toMatch(/kind must be/);
@@ -100,7 +137,14 @@ describe('market sense', () => {
   async function liveListing() {
     const s = setup();
     const a = s.art('Sun Bloom');
-    s.act('propose_release', { artifact_id: a.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', price_usd: 8, pay_what_you_want: false });
+    s.act('propose_release', {
+      artifact_id: a.id,
+      channel: 'shop',
+      title: 'Sun Bloom',
+      description: 'A bloom of warm light.',
+      price_usd: 8,
+      pay_what_you_want: false,
+    });
     const [p] = s.gateway.list('pending');
     await s.gateway.approve(p.id, '', s.now);
     return { ...s, listing: s.gateway.get(p.id)! };
@@ -114,7 +158,11 @@ describe('market sense', () => {
     ins.run('s3', now + 3000, listing.externalId, 6.7, 1); // refunded
     ins.run('s4', now + 4000, 'someone-else', 99, 0);
     const r = act('check_shop', {}, now + 3 * DAY);
-    expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom": \\$8\\.00, you keep about \\$6\\.70 a sale \\(from its sales\\), listed 3 days, 2 sold, earned \\$13\\.40, last sale 3 days ago`));
+    expect(r.result).toMatch(
+      new RegExp(
+        `\\[listing ${listing.id}\\] "Sun Bloom": \\$8\\.00, you keep about \\$6\\.70 a sale \\(from its sales\\), listed 3 days, 2 sold, earned \\$13\\.40, last sale 3 days ago`,
+      ),
+    );
     expect(r.result).not.toMatch(/Past 7 days/); // no counts without metrics
   });
 
@@ -124,8 +172,13 @@ describe('market sense', () => {
     const r = executeAction({ world, memory, studio, gateway, abilities, ledger, now }, { name: 'check_shop', input: {} });
     // $8 less 10% and $0.50 is $6.70; $3.60 a month is 1 sale at $8, or 2 patrons keeping $2.20 each at $3.
     expect(r.result).toContain(`[listing ${listing.id}] "Sun Bloom": $8.00, you keep about $6.70 a sale (estimated from the store's fee)`);
-    expect(r.result).toContain("At this pace your thinking costs about $3.60 every 30 days. Covering that takes about 1 sale at $8.00 or 2 patrons at $3.00 a month (if you had a membership), after the store's fees.");
-    const idle = executeAction({ world, memory, studio, gateway, abilities, ledger: { runway: () => ({ ...ledger.runway(), spendPerDay: 0 }) }, now }, { name: 'check_shop', input: {} });
+    expect(r.result).toContain(
+      "At this pace your thinking costs about $3.60 every 30 days. Covering that takes about 1 sale at $8.00 or 2 patrons at $3.00 a month (if you had a membership), after the store's fees.",
+    );
+    const idle = executeAction(
+      { world, memory, studio, gateway, abilities, ledger: { runway: () => ({ ...ledger.runway(), spendPerDay: 0 }) }, now },
+      { name: 'check_shop', input: {} },
+    );
     expect(idle.result).not.toContain('every 30 days');
   });
 
@@ -168,19 +221,30 @@ describe('market sense', () => {
     expect(notices.at(-1)).toMatch(/\$5\.00 or more/);
     expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + 1000).result).toMatch(/recently/);
     shop.failReprice = true;
-    expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + REPRICE_COOLDOWN_MS + 1).ok).toBe(true);
+    expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + REPRICE_COOLDOWN_MS + 1).ok).toBe(
+      true,
+    );
     await settle();
     expect(gateway.get(listing.id)!.priceUsd).toBe(5);
     expect(notices.at(-1)).toMatch(/did not accept/);
     // A refused change does not use up the day's cooldown.
     shop.failReprice = false;
-    expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + REPRICE_COOLDOWN_MS + 2000).ok).toBe(true);
+    expect(act('set_price', { listing_id: listing.id, price_usd: 6, pay_what_you_want: false }, now + REPRICE_COOLDOWN_MS + 2000).ok).toBe(
+      true,
+    );
   });
 
   it('cannot be approved twice while it is still publishing', async () => {
     const { gateway, art, act } = setup();
     const a = art('Sun Bloom');
-    act('propose_release', { artifact_id: a.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', price_usd: 8, pay_what_you_want: false });
+    act('propose_release', {
+      artifact_id: a.id,
+      channel: 'shop',
+      title: 'Sun Bloom',
+      description: 'A bloom of warm light.',
+      price_usd: 8,
+      pay_what_you_want: false,
+    });
     const [p] = gateway.list('pending');
     const first = gateway.approve(p.id);
     await expect(gateway.approve(p.id)).rejects.toThrow(/not a pending/);
@@ -189,7 +253,12 @@ describe('market sense', () => {
 
   it('cannot reprice a membership', async () => {
     const { gateway, act } = setup();
-    act('propose_support', { kind: 'membership', title: 'Keep Ilo thinking', description: 'Your support pays for my thinking.', price_usd: 3 });
+    act('propose_support', {
+      kind: 'membership',
+      title: 'Keep Ilo thinking',
+      description: 'Your support pays for my thinking.',
+      price_usd: 3,
+    });
     const [m] = gateway.list('pending');
     await gateway.approve(m.id);
     expect(act('set_price', { listing_id: m.id, price_usd: 5, pay_what_you_want: false }).result).toMatch(/cannot be changed/);
@@ -202,9 +271,16 @@ describe('gumroad product types', () => {
     const f = (async (url: string, init: RequestInit = {}) => {
       calls.push({ url, method: String(init.method), body: init.body instanceof Uint8Array ? '<bytes>' : String(init.body ?? '') });
       if (url.startsWith('https://s3.example')) return new Response('', { status: 200, headers: { etag: '"e"' } });
-      if (url.endsWith('/files/presign')) return Response.json({ success: true, upload_id: 'u', key: 'k', parts: [{ part_number: 1, presigned_url: 'https://s3.example/p' }] });
+      if (url.endsWith('/files/presign'))
+        return Response.json({
+          success: true,
+          upload_id: 'u',
+          key: 'k',
+          parts: [{ part_number: 1, presigned_url: 'https://s3.example/p' }],
+        });
       if (url.endsWith('/files/complete')) return Response.json({ success: true, file_url: 'https://files.example/f' });
-      if (url.endsWith('/products')) return Response.json({ success: true, product: { id: 'prod-9', published: true, short_url: 'https://x.gumroad.com/l/y' } });
+      if (url.endsWith('/products'))
+        return Response.json({ success: true, product: { id: 'prod-9', published: true, short_url: 'https://x.gumroad.com/l/y' } });
       if (init.method === 'PUT') return Response.json({ success: true, product: {} });
       return Response.json({ success: false, message: 'nope' }, { status: 404 });
     }) as unknown as typeof fetch;
@@ -224,7 +300,12 @@ describe('gumroad product types', () => {
     const { calls, pub } = fake();
     await pub.publish({ kind: 'tip_jar', title: 'Tips', description: 'gift', priceUsd: 1, beingName: 'Ilo' });
     const [t] = calls.filter((c) => c.url.endsWith('/products')).map((c) => params(c.body));
-    expect([t.get('native_type'), t.get('customizable_price'), t.get('price'), t.get('suggested_price_cents')]).toEqual(['digital', 'true', '100', '300']);
+    expect([t.get('native_type'), t.get('customizable_price'), t.get('price'), t.get('suggested_price_cents')]).toEqual([
+      'digital',
+      'true',
+      '100',
+      '300',
+    ]);
     expect(t.getAll('files[][url]')).toHaveLength(2);
     const presigned = calls.filter((c) => c.url.includes('/files/presign')).map((c) => params(c.body).get('filename'));
     expect(presigned).toEqual(['thank-you-card.png', 'thank-you-note.txt']);
@@ -236,7 +317,8 @@ describe('gumroad product types', () => {
     const b = art('Tide Hum');
     const names: string[] = [];
     const bodies: string[] = [];
-    const client = new GumroadClient('tok', (async () => Response.json({ success: true, product: { id: 'p', published: true, short_url: 'https://x' } })) as unknown as typeof fetch);
+    const client = new GumroadClient('tok', (async () =>
+      Response.json({ success: true, product: { id: 'p', published: true, short_url: 'https://x' } })) as unknown as typeof fetch);
     client.uploadFile = async (name: string, data: Buffer) => {
       names.push(name);
       bodies.push(data.toString());
@@ -250,7 +332,10 @@ describe('gumroad product types', () => {
       priceUsd: 9,
     });
     expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((n) => n.endsWith('tide-hum.png'))).toEqual([`${String(a.id).padStart(4, '0')}-tide-hum.png`, `${String(b.id).padStart(4, '0')}-tide-hum.png`]);
+    expect(names.filter((n) => n.endsWith('tide-hum.png'))).toEqual([
+      `${String(a.id).padStart(4, '0')}-tide-hum.png`,
+      `${String(b.id).padStart(4, '0')}-tide-hum.png`,
+    ]);
     expect(names).toContain('tides.pdf'); // the whole collection as one zine
     expect(names.filter((n) => n.endsWith('.pdf'))).toHaveLength(2); // the zine + the poem's own PDF
     const md = bodies[names.findIndex((n) => n.endsWith('.md'))];
@@ -262,7 +347,14 @@ describe('gumroad product types', () => {
     const { studio, art } = setup();
     const a = art('Sun Bloom');
     const { calls, pub } = fake();
-    await pub.publish({ kind: 'work', artifact: studio.get(a.id)!, title: 'Sun Bloom', description: 'warm', priceUsd: 4, payWhatYouWant: true });
+    await pub.publish({
+      kind: 'work',
+      artifact: studio.get(a.id)!,
+      title: 'Sun Bloom',
+      description: 'warm',
+      priceUsd: 4,
+      payWhatYouWant: true,
+    });
     const create = params(calls.find((c) => c.url.endsWith('/products'))!.body);
     expect([create.get('customizable_price'), create.get('suggested_price_cents')]).toEqual(['true', '800']);
     await pub.reprice('prod-9', 6.5, false);
@@ -286,11 +378,15 @@ describe('gumroad product images', () => {
     const a = art('Sun Bloom');
     const calls: string[] = [];
     const client = new GumroadClient('tok', (async (url: string, init: RequestInit = {}) => {
-      calls.push(`${init.method} ${url.replace('https://api.gumroad.com/v2', '')} ${String(init.body ?? '').replace(/access_token=tok&?/, '')}`);
+      calls.push(
+        `${init.method} ${url.replace('https://api.gumroad.com/v2', '')} ${String(init.body ?? '').replace(/access_token=tok&?/, '')}`,
+      );
       return Response.json({ success: true });
     }) as unknown as typeof fetch);
     const hosted: Array<[string, number]> = [];
-    const pub = new GumroadPublisher(client, { previewHost: async (name, png) => (hosted.push([name, png.length]), `https://raw.example/${name}`) });
+    const pub = new GumroadPublisher(client, {
+      previewHost: async (name, png) => (hosted.push([name, png.length]), `https://raw.example/${name}`),
+    });
     expect(await pub.setImages('prod-1', [studio.get(a.id)!])).toBe(1);
     expect(hosted[0][0]).toBe(`${String(a.id).padStart(4, '0')}-sun-bloom.png`);
     expect(hosted[0][1]).toBeGreaterThan(1000);

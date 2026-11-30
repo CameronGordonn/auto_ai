@@ -54,7 +54,11 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
   if (!b) return null;
   const { from, to } = b;
   const name = beingName || 'It';
-  const events = db.prepare('SELECT type, text, data FROM events WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{ type: string; text: string; data: string | null }>;
+  const events = db.prepare('SELECT type, text, data FROM events WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{
+    type: string;
+    text: string;
+    data: string | null;
+  }>;
   const data = (e: { data: string | null }) => (e.data ? (JSON.parse(e.data) as Record<string, unknown>) : {});
 
   const places = [...new Set(events.filter((e) => e.type === 'arrived').map((e) => e.text.replace(/^Arrived at /, '').replace(/\.$/, '')))];
@@ -67,9 +71,18 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
   const writers = new Set(socialEvents.map((e) => String(data(e).author ?? e.text).toLowerCase())).size;
   const slept = events.some((e) => e.type === 'slept');
 
-  const works = has(db, 'artifacts') ? (db.prepare('SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{ kind: string; title: string }>) : [];
+  const works = has(db, 'artifacts')
+    ? (db.prepare('SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{
+        kind: string;
+        title: string;
+      }>)
+    : [];
   const posts = has(db, 'social_posts')
-    ? (db.prepare("SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ?").get(from, to) as { n: number }).n
+    ? (
+        db
+          .prepare("SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ?")
+          .get(from, to) as { n: number }
+      ).n
     : 0;
   let sales = 0;
   let tips = 0;
@@ -87,20 +100,36 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
       earned += r.net;
     }
   }
-  const spent = has(db, 'ledger') ? -(db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ?").get(from, to) as { s: number }).s : 0;
-  const quote = has(db, 'journal') ? ((db.prepare('SELECT text FROM journal WHERE at >= ? AND at < ? ORDER BY id LIMIT 1').get(from, to) as { text: string } | undefined)?.text ?? null) : null;
+  const spent = has(db, 'ledger')
+    ? -(
+        db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ?").get(from, to) as {
+          s: number;
+        }
+      ).s
+    : 0;
+  const quote = has(db, 'journal')
+    ? ((db.prepare('SELECT text FROM journal WHERE at >= ? AND at < ? ORDER BY id LIMIT 1').get(from, to) as { text: string } | undefined)
+        ?.text ?? null)
+    : null;
 
   const s: string[] = [];
-  if (places.length) s.push(`${name} went to ${list(places.slice(0, 5))}${places.length > 5 ? ` and ${plural(places.length - 5, 'other place')}` : ''}.`);
+  if (places.length)
+    s.push(`${name} went to ${list(places.slice(0, 5))}${places.length > 5 ? ` and ${plural(places.length - 5, 'other place')}` : ''}.`);
   if (works.length) {
     const titles = works.slice(0, 3).map((w) => `"${w.title}"`);
     s.push(`It made ${plural(works.length, 'new work')}: ${list(titles)}${works.length > 3 ? ' and more' : ''}.`);
   }
   if (built.length) s.push(built.length === 1 ? built[0] : `It built ${plural(built.length, 'thing')} around the island.`);
   if (planted) s.push(`It planted ${plural(planted, 'thing')}.`);
-  const company = [visitors ? `${plural(visitors, 'visitor')} talked with it` : '', offerings ? `${plural(offerings, 'offering was', 'offerings were')} left for it` : ''].filter(Boolean);
+  const company = [
+    visitors ? `${plural(visitors, 'visitor')} talked with it` : '',
+    offerings ? `${plural(offerings, 'offering was', 'offerings were')} left for it` : '',
+  ].filter(Boolean);
   if (company.length) s.push(cap(`${list(company)}.`));
-  const social = [posts ? `it posted ${posts === 1 ? 'once' : `${posts} times`} on social media` : '', writers ? `${plural(writers, 'person', 'people')} wrote to it there` : ''].filter(Boolean);
+  const social = [
+    posts ? `it posted ${posts === 1 ? 'once' : `${posts} times`} on social media` : '',
+    writers ? `${plural(writers, 'person', 'people')} wrote to it there` : '',
+  ].filter(Boolean);
   if (social.length) s.push(cap(`${list(social)}.`));
   const money = [sales ? `sold ${plural(sales, 'work')}` : '', tips ? `received ${plural(tips, 'gift')}` : ''].filter(Boolean);
   if (money.length) s.push(`It ${list(money)}, earning $${earned.toFixed(2)}.`);
@@ -111,6 +140,21 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
     day,
     sentences: s,
     quote,
-    counts: { places: places.length, works: works.length, built: built.length, planted, visitors, offerings, posts, mentions, writers, events: events.length, sales, tips, earnedUsd: earned, spentUsd: spent },
+    counts: {
+      places: places.length,
+      works: works.length,
+      built: built.length,
+      planted,
+      visitors,
+      offerings,
+      posts,
+      mentions,
+      writers,
+      events: events.length,
+      sales,
+      tips,
+      earnedUsd: earned,
+      spentUsd: spent,
+    },
   };
 }

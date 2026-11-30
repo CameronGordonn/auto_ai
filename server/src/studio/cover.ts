@@ -51,7 +51,14 @@ export function wrapWords(text: string, maxChars: number, maxLines: number): str
   return lines;
 }
 
-const KIND_LABEL: Record<string, string> = { poem: 'a poem', story: 'a story', letter: 'a letter', essay: 'an essay', lyrics: 'lyrics', journal_zine: 'a zine' };
+const KIND_LABEL: Record<string, string> = {
+  poem: 'a poem',
+  story: 'a story',
+  letter: 'a letter',
+  essay: 'an essay',
+  lyrics: 'lyrics',
+  journal_zine: 'a zine',
+};
 
 /** Notes of a score as small glowing marks, like lights on water. */
 function scoreMotif(a: Artifact, x0: number, y0: number, w: number, h: number, colour: string): string {
@@ -67,7 +74,11 @@ function scoreMotif(a: Artifact, x0: number, y0: number, w: number, h: number, c
   const end = Math.max(...notes.map((n) => n.beat + n.length));
   const midi = (p: string) => {
     const m = /^([A-G])(#|b)?([0-8])$/.exec(p)!;
-    return ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 } as Record<string, number>)[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) + 1) * 12;
+    return (
+      ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 } as Record<string, number>)[m[1]] +
+      (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) +
+      (Number(m[3]) + 1) * 12
+    );
   };
   const ps = notes.map((n) => midi(n.pitch));
   const lo = Math.min(...ps);
@@ -95,9 +106,12 @@ export function coverSvg(a: Artifact, beingName: string, square = false): string
   const lines = wrapWords(a.title, square ? 17 : 23, 3);
   const lineH = size * 1.08;
   const firstLine = 300;
-  const title = lines.map((l, i) => `<text x="${left}" y="${(firstLine + i * lineH).toFixed(0)}" font-size="${size}" fill="${INK}">${esc(l)}</text>`).join('');
+  const title = lines
+    .map((l, i) => `<text x="${left}" y="${(firstLine + i * lineH).toFixed(0)}" font-size="${size}" fill="${INK}">${esc(l)}</text>`)
+    .join('');
   const byY = firstLine + (lines.length - 1) * lineH + 86;
-  const label = a.kind === 'music' ? 'A piece of music' : (KIND_LABEL[a.source] ?? 'a piece of writing').replace(/^./, (c) => c.toUpperCase());
+  const label =
+    a.kind === 'music' ? 'A piece of music' : (KIND_LABEL[a.source] ?? 'a piece of writing').replace(/^./, (c) => c.toUpperCase());
 
   // The window: the island's sky and sea at the hour it was made.
   const bandTop = 650;
@@ -108,9 +122,17 @@ export function coverSvg(a: Artifact, beingName: string, square = false): string
   const halo = when === 'night' ? 0.18 : 0.5;
   const stars =
     when === 'night'
-      ? Array.from({ length: square ? 40 : 60 }, () => `<circle cx="${(r() * W).toFixed(0)}" cy="${(bandTop + 8 + r() * (seaTop - bandTop - 30)).toFixed(0)}" r="${(0.8 + r() * 1.5).toFixed(1)}" fill="#e2e8e5" opacity="${(0.25 + r() * 0.55).toFixed(2)}"/>`).join('')
+      ? Array.from(
+          { length: square ? 40 : 60 },
+          () =>
+            `<circle cx="${(r() * W).toFixed(0)}" cy="${(bandTop + 8 + r() * (seaTop - bandTop - 30)).toFixed(0)}" r="${(0.8 + r() * 1.5).toFixed(1)}" fill="#e2e8e5" opacity="${(0.25 + r() * 0.55).toFixed(2)}"/>`,
+        ).join('')
       : '';
-  const glints = Array.from({ length: square ? 18 : 26 }, () => `<rect x="${(r() * W).toFixed(0)}" y="${(seaTop + 12 + r() * (H - seaTop - 24)).toFixed(0)}" width="${(14 + r() * 50).toFixed(0)}" height="3" rx="1.5" fill="${sky.glint}" opacity="${(0.15 + r() * 0.4).toFixed(2)}"/>`).join('');
+  const glints = Array.from(
+    { length: square ? 18 : 26 },
+    () =>
+      `<rect x="${(r() * W).toFixed(0)}" y="${(seaTop + 12 + r() * (H - seaTop - 24)).toFixed(0)}" width="${(14 + r() * 50).toFixed(0)}" height="3" rx="1.5" fill="${sky.glint}" opacity="${(0.15 + r() * 0.4).toFixed(2)}"/>`,
+  ).join('');
   const motif = a.kind === 'music' ? scoreMotif(a, W * 0.1, bandTop + 40, W * 0.56, seaTop - bandTop - 90, sky.light) : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${FONT_FAMILY}">

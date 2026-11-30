@@ -16,7 +16,6 @@ interface Proposal {
   payWhatYouWant: boolean;
 }
 
-
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** A date the way a person writes it: 18 Nov, 6:51 pm. */
@@ -118,7 +117,8 @@ function abilityCard(a: Ability): string {
         : a.status === 'active'
           ? `<button data-ability="retire">Retire</button>`
           : '';
-  const steps = a.kind === 'ritual' ? `<pre>${a.steps.map((s, i) => `${i + 1}. ${esc(s.tool)} ${esc(JSON.stringify(s.input))}`).join('\n')}</pre>` : '';
+  const steps =
+    a.kind === 'ritual' ? `<pre>${a.steps.map((s, i) => `${i + 1}. ${esc(s.tool)} ${esc(JSON.stringify(s.input))}`).join('\n')}</pre>` : '';
   const uses = a.kind === 'ritual' ? `, used ${a.uses === 1 ? 'once' : `${a.uses} times`}` : '';
   return `<div class="item plain" data-ability-id="${a.id}">
     <div>
@@ -130,7 +130,6 @@ function abilityCard(a: Ability): string {
     </div>
   </div>`;
 }
-
 
 async function card(p: Proposal, actions: string): Promise<string> {
   return `<div class="item card" data-id="${p.id}">
@@ -151,7 +150,16 @@ async function render() {
   const pending = all.filter((p) => p.status === 'pending');
   const listing = all.filter((p) => p.status === 'awaiting_listing');
   $('pending').innerHTML = pending.length
-    ? (await Promise.all(pending.map((p) => card(p, `<div class="row"><input class="note" placeholder="Note to the being (optional)" /><button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button></div>`)))).join('')
+    ? (
+        await Promise.all(
+          pending.map((p) =>
+            card(
+              p,
+              `<div class="row"><input class="note" placeholder="Note to the being (optional)" /><button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button></div>`,
+            ),
+          ),
+        )
+      ).join('')
     : '<p class="meta">Nothing to review.</p>';
   $('listing').innerHTML = listing.length
     ? (
@@ -168,16 +176,29 @@ async function render() {
   const abilities = await api<Ability[]>('/api/admin/abilities');
   const open = abilities.filter((a) => ['pending', 'accepted'].includes(a.status));
   const rest = abilities.filter((a) => !['pending', 'accepted'].includes(a.status));
-  $('abilities').innerHTML = (open.length ? open.map(abilityCard).join('') : '<p class="meta">No requests waiting.</p>') + (rest.length ? `<details><summary>Show ${count(rest.length, 'decided ability', 'decided abilities')}</summary>${rest.map(abilityCard).join('')}</details>` : '');
+  $('abilities').innerHTML =
+    (open.length ? open.map(abilityCard).join('') : '<p class="meta">No requests waiting.</p>') +
+    (rest.length
+      ? `<details><summary>Show ${count(rest.length, 'decided ability', 'decided abilities')}</summary>${rest.map(abilityCard).join('')}</details>`
+      : '');
   const topUpDue = await renderWallet(all);
-  $('waiting').textContent = waitingLine({ review: pending.length, listings: listing.length, abilities: open.filter((a) => a.status === 'pending').length, topUpDue });
+  $('waiting').textContent = waitingLine({
+    review: pending.length,
+    listings: listing.length,
+    abilities: open.filter((a) => a.status === 'pending').length,
+    topUpDue,
+  });
   await renderSocial();
   await renderMentions();
   await renderAlerts();
-  $('history').innerHTML = all
-    .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
-    .map((p) => `<p>${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`)
-    .join('') || '<p class="meta">Nothing decided yet.</p>';
+  $('history').innerHTML =
+    all
+      .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
+      .map(
+        (p) =>
+          `<p>${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
+      )
+      .join('') || '<p class="meta">Nothing decided yet.</p>';
 }
 
 document.addEventListener('click', async (e) => {
@@ -186,7 +207,9 @@ document.addEventListener('click', async (e) => {
     const el = abilityBtn.closest('[data-ability-id]') as HTMLElement;
     abilityBtn.disabled = true;
     try {
-      await api(`/api/admin/abilities/${el.dataset.abilityId}/${abilityBtn.dataset.ability}`, { note: (el.querySelector('.note') as HTMLInputElement)?.value ?? '' });
+      await api(`/api/admin/abilities/${el.dataset.abilityId}/${abilityBtn.dataset.ability}`, {
+        note: (el.querySelector('.note') as HTMLInputElement)?.value ?? '',
+      });
       await render();
     } catch (err) {
       alert((err as Error).message);
@@ -202,7 +225,10 @@ document.addEventListener('click', async (e) => {
   btn.disabled = true;
   try {
     if (act === 'listed')
-      await api(`/api/admin/proposals/${id}/listed`, { url: (cardEl.querySelector('.url') as HTMLInputElement).value, product_id: (cardEl.querySelector('.product') as HTMLInputElement).value });
+      await api(`/api/admin/proposals/${id}/listed`, {
+        url: (cardEl.querySelector('.url') as HTMLInputElement).value,
+        product_id: (cardEl.querySelector('.product') as HTMLInputElement).value,
+      });
     else await api(`/api/admin/proposals/${id}/${act}`, { note: (cardEl.querySelector('.note') as HTMLInputElement)?.value ?? '' });
     await render();
   } catch (err) {
@@ -268,7 +294,10 @@ async function renderWallet(all: Proposal[]): Promise<boolean> {
 $('tell').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const r = await api<{ woke: boolean }>('/api/admin/tell', { text: ($('tell-text') as HTMLInputElement).value, wake: ($('tell-wake') as HTMLInputElement).checked });
+    const r = await api<{ woke: boolean }>('/api/admin/tell', {
+      text: ($('tell-text') as HTMLInputElement).value,
+      wake: ($('tell-wake') as HTMLInputElement).checked,
+    });
     alert(r.woke ? 'Sent. It is waking up to hear it.' : 'Sent.');
     ($('tell-text') as HTMLInputElement).value = '';
   } catch (err) {
@@ -419,7 +448,9 @@ document.addEventListener('click', async (e) => {
 $('poll-sales').addEventListener('click', async () => {
   try {
     const r = await api<{ handled: number; configured: boolean }>('/api/admin/sales/poll', {});
-    $('poll-result').textContent = r.configured ? `${r.handled} new sale or refund event(s) recorded.` : 'Gumroad is not configured (set GUMROAD_TOKEN).';
+    $('poll-result').textContent = r.configured
+      ? `${r.handled} new sale or refund event(s) recorded.`
+      : 'Gumroad is not configured (set GUMROAD_TOKEN).';
   } catch (err) {
     $('poll-result').textContent = (err as Error).message;
   }

@@ -69,10 +69,12 @@ export function titleFrom(text: string, max = 70): string {
 }
 
 /** Content-Security-Policy for the journal page: no scripts at all; pictures and its typeface from the island only. */
-export const FEED_PAGE_CSP = "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const FEED_PAGE_CSP =
+  "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** The hour on the island (0–23). */
-const islandHour = (at: number, timeZone?: string) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(at));
+const islandHour = (at: number, timeZone?: string) =>
+  Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(at));
 
 /** The island's own words for the time of day (the same ones Murmel hears in its prompt). */
 export function islandTimeOfDay(at: number, timeZone?: string): string {
@@ -117,7 +119,13 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
   const year = (t: number) => new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone }).format(t);
   const thisYear = sorted.length ? year(sorted[0].at) : '';
   const day = (t: number) =>
-    new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(year(t) === thisYear ? {} : { year: 'numeric' }), timeZone }).format(t);
+    new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      ...(year(t) === thisYear ? {} : { year: 'numeric' }),
+      timeZone,
+    }).format(t);
   const when = (t: number) => `<time datetime="${new Date(t).toISOString()}">${xml(islandTimeOfDay(t, timeZone))}</time>`;
   const paras = (t: string, cls = '') =>
     t
@@ -171,7 +179,12 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
   // A run of journal entries from the same part of the day says when only once, under the last of them.
   const said = (list: FeedItem[], i: number) => {
     const next = list[i + 1];
-    return !(next && (next.kind ?? 'journal') === 'journal' && (list[i].kind ?? 'journal') === 'journal' && islandTimeOfDay(next.at, timeZone) === islandTimeOfDay(list[i].at, timeZone));
+    return !(
+      next &&
+      (next.kind ?? 'journal') === 'journal' &&
+      (list[i].kind ?? 'journal') === 'journal' &&
+      islandTimeOfDay(next.at, timeZone) === islandTimeOfDay(list[i].at, timeZone)
+    );
   };
   const body = days
     .map((d) => {
@@ -181,8 +194,14 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
     .join('');
   const sky = skyAtHour(islandHour(now, timeZone));
   const night = sky === 'night';
-  const horizon = horizonSvg(sky, Math.floor(now / 86_400_000), xml(`The sea and sky at the island now, ${islandTimeOfDay(now, timeZone)}.`));
-  const empty = !sorted.length ? `<p class="empty">${xml(name)} hasn't written anything yet. <a href="/">Visit the island</a> to see what it's doing now.</p>` : '';
+  const horizon = horizonSvg(
+    sky,
+    Math.floor(now / 86_400_000),
+    xml(`The sea and sky at the island now, ${islandTimeOfDay(now, timeZone)}.`),
+  );
+  const empty = !sorted.length
+    ? `<p class="empty">${xml(name)} hasn't written anything yet. <a href="/">Visit the island</a> to see what it's doing now.</p>`
+    : '';
 
   return `<!doctype html>
 <html lang="en" data-island="${night ? 'night' : 'day'}">

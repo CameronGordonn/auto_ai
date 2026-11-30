@@ -15,9 +15,16 @@ function setup() {
   const bin = join(root, 'bin');
   for (const d of [server, dest, bin]) mkdirSync(d);
   // Copies every world-*.db from the fake server into the last argument (the destination).
-  writeFileSync(join(bin, 'rsync'), `#!/usr/bin/env bash\nfor a; do last="$a"; done\ncp -n "${server}"/world-*.db "$last" 2>/dev/null; exit 0\n`);
+  writeFileSync(
+    join(bin, 'rsync'),
+    `#!/usr/bin/env bash\nfor a; do last="$a"; done\ncp -n "${server}"/world-*.db "$last" 2>/dev/null; exit 0\n`,
+  );
   chmodSync(join(bin, 'rsync'), 0o755);
-  const run = () => execFileSync('bash', [SCRIPT, 'hamlet@example', dest], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+  const run = () =>
+    execFileSync('bash', [SCRIPT, 'hamlet@example', dest], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: 'utf8',
+    });
   const hook = (body: string) => {
     writeFileSync(join(dest, 'post-pull.sh'), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(join(dest, 'post-pull.sh'), 0o755);

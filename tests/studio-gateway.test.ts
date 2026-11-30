@@ -9,7 +9,13 @@ import { Studio, validateCodeFiles } from '../server/src/studio/artifacts';
 const program = {
   background: '#101820',
   nodes: [
-    { type: 'repeat', count: 24, rotate: 15, hueShift: 12, children: [{ type: 'ellipse', cx: 500, cy: 300, rx: 40, ry: 160, fill: '#f2aa4c', opacity: 0.6 }] },
+    {
+      type: 'repeat',
+      count: 24,
+      rotate: 15,
+      hueShift: 12,
+      children: [{ type: 'ellipse', cx: 500, cy: 300, rx: 40, ry: 160, fill: '#f2aa4c', opacity: 0.6 }],
+    },
     { type: 'circle', cx: 500, cy: 500, r: 60, fill: '#ffffff' },
     { type: 'path', d: 'M 100 900 Q 500 700 900 900', stroke: '#88ccff', strokeWidth: 6 },
   ],
@@ -38,7 +44,12 @@ describe('art renderer', () => {
   });
 
   it('caps runaway repeats', () => {
-    const deep = { background: '#000000', nodes: [{ type: 'repeat', count: 500, children: [{ type: 'repeat', count: 500, children: [{ type: 'circle', cx: 1, cy: 1, r: 1 }] }] }] };
+    const deep = {
+      background: '#000000',
+      nodes: [
+        { type: 'repeat', count: 500, children: [{ type: 'repeat', count: 500, children: [{ type: 'circle', cx: 1, cy: 1, r: 1 }] }] },
+      ],
+    };
     const r = renderArt(deep);
     expect(r.ok).toBe(false);
   });
@@ -47,7 +58,8 @@ describe('art renderer', () => {
 describe('code projects', () => {
   it('rejects unsafe paths and oversized files', () => {
     expect(validateCodeFiles([{ path: 'main.js', content: 'x' }]).ok).toBe(true);
-    for (const path of ['../evil', '/etc/passwd', '.git/config', 'a/../../b', 'sp ace.js']) expect(validateCodeFiles([{ path, content: '' }]).ok).toBe(false);
+    for (const path of ['../evil', '/etc/passwd', '.git/config', 'a/../../b', 'sp ace.js'])
+      expect(validateCodeFiles([{ path, content: '' }]).ok).toBe(false);
     expect(validateCodeFiles([{ path: 'big.txt', content: 'x'.repeat(20_001) }]).ok).toBe(false);
     expect(validateCodeFiles(Array.from({ length: 11 }, (_, i) => ({ path: `f${i}`, content: '' }))).ok).toBe(false);
   });
@@ -57,11 +69,24 @@ function setup(publishers: Partial<Record<'github' | 'shop', Publisher>> = {}, e
   const db = openDb(':memory:');
   const studio = new Studio(db);
   const notices: string[] = [];
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv(env), publishers, (t) => notices.push(t), () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv(env),
+    publishers,
+    (t) => notices.push(t),
+    () => 'Ilo',
+  );
   const r = renderArt(program);
   if (!r.ok) throw new Error();
   const art = studio.create({ kind: 'art', title: 'Sun Bloom', statement: 'warmth', content: r.svg, source: JSON.stringify(program) });
-  const code = studio.create({ kind: 'code', title: 'tiny', statement: 'a tool', content: JSON.stringify([{ path: 'a.js', content: '1' }]), source: '' });
+  const code = studio.create({
+    kind: 'code',
+    title: 'tiny',
+    statement: 'a tool',
+    content: JSON.stringify([{ path: 'a.js', content: '1' }]),
+    source: '',
+  });
   return { db, studio, gateway, notices, art, code };
 }
 
@@ -99,7 +124,13 @@ describe('gateway queue', () => {
   it('queues for review, adds the disclosure, and publishes on approval', async () => {
     const publish = vi.fn(async () => ({ url: 'https://github.com/x/y/tree/main/art/1', note: 'ok' }));
     const { gateway, studio, art, notices } = setup({ github: { publish } });
-    const r = gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 });
+    const r = gateway.propose({
+      artifactId: art.id,
+      channel: 'github',
+      title: 'Sun Bloom',
+      description: 'A bloom of warm light.',
+      priceUsd: 0,
+    });
     expect(r.ok).toBe(true);
     expect(studio.get(art.id)!.status).toBe('proposed');
     const [p] = gateway.list('pending');
@@ -109,7 +140,9 @@ describe('gateway queue', () => {
     expect(done.status).toBe('published');
     expect(studio.get(art.id)!.status).toBe('released');
     expect(notices.join()).toMatch(/released/);
-    expect(gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 }).ok).toBe(false);
+    expect(
+      gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 }).ok,
+    ).toBe(false);
   });
 
   it('shop approvals wait for a manual listing; rejections tell the being why', async () => {
@@ -128,7 +161,13 @@ describe('gateway queue', () => {
   });
 
   it('a failed publish returns the work to draft', async () => {
-    const { gateway, studio, art } = setup({ github: { publish: async () => { throw new Error('boom'); } } });
+    const { gateway, studio, art } = setup({
+      github: {
+        publish: async () => {
+          throw new Error('boom');
+        },
+      },
+    });
     gateway.propose({ artifactId: art.id, channel: 'github', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0 });
     const [p] = gateway.list('pending');
     expect((await gateway.approve(p.id)).status).toBe('failed');
@@ -139,7 +178,8 @@ describe('gateway queue', () => {
     const { gateway, studio } = setup();
     const H = 3600_000;
     const t0 = Date.UTC(2026, 10, 25, 20);
-    const work = (title: string) => studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+    const work = (title: string) =>
+      studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
     const propose = (title: string, at: number) =>
       gateway.propose({ artifactId: work(title).id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, at);
 
@@ -154,7 +194,10 @@ describe('gateway queue', () => {
     const refused = propose('Four', t0 + 3 * H);
     expect(refused.ok).toBe(false);
     expect(refused.result).toMatch(/at most 3 proposals per day \(your next proposal slot opens in about 21h\)/);
-    const support = gateway.proposeSupport({ kind: 'tip_jar', title: 'Keep the lantern lit', description: 'A small tip.', priceUsd: 1 }, t0 + 23.5 * H);
+    const support = gateway.proposeSupport(
+      { kind: 'tip_jar', title: 'Keep the lantern lit', description: 'A small tip.', priceUsd: 1 },
+      t0 + 23.5 * H,
+    );
     expect(support.result).toMatch(/opens within the hour/);
 
     expect(propose('Five', t0 + 24 * H + 1).ok).toBe(true); // the oldest has aged out of the rolling day
@@ -166,9 +209,13 @@ describe('gateway queue', () => {
     const t0 = Date.UTC(2026, 10, 25, 20);
     expect(gateway.reviewSummary(t0)).toBe('Your proposals: nothing is waiting for your keeper. 3 of 3 proposal slots free.');
 
-    const work = (title: string) => studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+    const work = (title: string) =>
+      studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
     for (const [i, title] of ['One', 'Two', 'Three'].entries())
-      gateway.propose({ artifactId: work(title).id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, t0 + i * H);
+      gateway.propose(
+        { artifactId: work(title).id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 },
+        t0 + i * H,
+      );
     const [first] = gateway.list('pending').slice(-1);
     await gateway.approve(first.id, '', t0 + 3 * H);
     const second = gateway.list('pending').find((p) => p.title === 'Two')!;
@@ -180,14 +227,25 @@ describe('gateway queue', () => {
     expect(s).not.toMatch(/Two/); // a rejection is no longer waiting
     expect(s).toMatch(/No proposal slots free; the next opens in about 21h\.$/);
     // A refused proposal never shows up as waiting.
-    expect(gateway.propose({ artifactId: work('Four').id, channel: 'shop', title: 'Four', description: 'A short poem about dusk.', priceUsd: 2 }, t0 + 3 * H).ok).toBe(false);
+    expect(
+      gateway.propose(
+        { artifactId: work('Four').id, channel: 'shop', title: 'Four', description: 'A short poem about dusk.', priceUsd: 2 },
+        t0 + 3 * H,
+      ).ok,
+    ).toBe(false);
     expect(gateway.reviewSummary(t0 + 3 * H)).not.toMatch(/Four/);
     expect(gateway.reviewSummary(t0 + 25 * H)).toMatch(/1 of 3 proposal slots free/);
   });
 
   it('a refusal for other reasons says nothing about slots', () => {
     const { gateway, art } = setup();
-    const r = gateway.propose({ artifactId: art.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0.5 });
+    const r = gateway.propose({
+      artifactId: art.id,
+      channel: 'shop',
+      title: 'Sun Bloom',
+      description: 'A bloom of warm light.',
+      priceUsd: 0.5,
+    });
     expect(r.ok).toBe(false);
     expect(r.result).not.toMatch(/slot/);
   });
@@ -204,7 +262,12 @@ describe('github publisher', () => {
     const pub = new GitHubPublisher('tok_secret', 'bot/gallery', 'main', fake);
     const r = await pub.publish({ artifact: studio.get(art.id)!, title: 'Sun Bloom', description: 'desc' });
     expect(r.url).toBe('https://github.com/bot/gallery/tree/main/art/0001-sun-bloom');
-    expect(calls.map((c) => c.url.split('/contents/')[1])).toEqual(['art/0001-sun-bloom/sun-bloom.png', 'art/0001-sun-bloom/sun-bloom.svg', 'art/0001-sun-bloom/program.json', 'art/0001-sun-bloom/README.md']);
+    expect(calls.map((c) => c.url.split('/contents/')[1])).toEqual([
+      'art/0001-sun-bloom/sun-bloom.png',
+      'art/0001-sun-bloom/sun-bloom.svg',
+      'art/0001-sun-bloom/program.json',
+      'art/0001-sun-bloom/README.md',
+    ]);
     for (const c of calls) {
       expect(c.init.method).toBe('PUT');
       expect(String(c.init.body)).not.toContain('tok_secret');

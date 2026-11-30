@@ -65,7 +65,10 @@ export class Ground extends PlaceLayout {
     const n = fbm(x * 0.08, z * 0.08, 3);
     const n2 = noise2(x * 0.5, z * 0.5);
     // Meadow grass in broad drifts of lusher and paler green, darker clover in patches, drier ground here and there.
-    out.copy(C.lush).lerp(C.meadow, fbm(x * 0.035 - 6, z * 0.035 + 2, 3)).lerp(C.pale, smoothstep(0.5, 0.75, n) * 0.5);
+    out
+      .copy(C.lush)
+      .lerp(C.meadow, fbm(x * 0.035 - 6, z * 0.035 + 2, 3))
+      .lerp(C.pale, smoothstep(0.5, 0.75, n) * 0.5);
     out.lerp(C.clover, smoothstep(0.6, 0.72, fbm(x * 0.11 + 40, z * 0.11, 2)) * 0.55);
     out.lerp(C.dry, smoothstep(0.58, 0.8, fbm(x * 0.02 + 9, z * 0.02, 3)) * 0.55);
     // Tops of rises catch more light than the hollows; slopes show bare earth.
@@ -76,7 +79,7 @@ export class Ground extends PlaceLayout {
     if (place) {
       const k = 1 - smoothstep(4.5, 7.5 + n * 1.5, d);
       if (k > 0) {
-        const g = place.founded ? place.ground ?? 'grass' : 'trodden';
+        const g = place.founded ? (place.ground ?? 'grass') : 'trodden';
         const c = GROUND_COLOR[g] ?? GROUND_COLOR.trodden;
         tmp.copy(c);
         if (g === 'stone') tmp.multiplyScalar(0.85 + (noise2(x * 1.6, z * 1.6) > 0.5 ? 0.18 : 0));
@@ -161,7 +164,9 @@ export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry 
     pos.setXYZ(i, x, y, 0);
     const z = -y; // where this vertex lands once the disc is laid flat
     const depth = SEA_LEVEL - ground.heightAt(x, z);
-    c.copy(SEA.shallow).lerp(SEA.sea, smoothstep(0.1, 1.6, depth)).lerp(SEA.deep, smoothstep(70, 220, r));
+    c.copy(SEA.shallow)
+      .lerp(SEA.sea, smoothstep(0.1, 1.6, depth))
+      .lerp(SEA.deep, smoothstep(70, 220, r));
     col.set([c.r, c.g, c.b, seaAlpha(r)], i * 4);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 4)); // with alpha: the vertex colours carry the sea's clarity

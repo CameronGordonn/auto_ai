@@ -18,9 +18,17 @@ function setup() {
   world.agent.mode = 'awake';
   world.agent.identity = { name: 'Test', selfDescription: '', form: SEED_FORM, bornAt: now - 2 * 86400_000, formHistory: [] };
   const studio = new Studio(db);
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Test');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Test',
+  );
   const abilities = new AbilityBook(db, () => {});
-  const act = (name: string, input: Record<string, unknown> = {}, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown> = {}, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   return { db, world, memory, studio, gateway, abilities, act, now };
 }
 
@@ -39,7 +47,9 @@ describe('body spec validation', () => {
     const extra = validateBodySpec({ ...SEED_FORM, evil: '<script>' });
     expect(extra.ok && 'evil' in extra.spec).toBe(false);
     expect(validateBodySpec({ ...SEED_FORM, palette: { ...SEED_FORM.palette, glow: 'red' } }).ok).toBe(false);
-    expect(validateBodySpec({ ...SEED_FORM, appendages: Array(7).fill({ kind: 'fin', count: 1, length: 1, placement: 'top' }) }).ok).toBe(false);
+    expect(validateBodySpec({ ...SEED_FORM, appendages: Array(7).fill({ kind: 'fin', count: 1, length: 1, placement: 'top' }) }).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -64,7 +74,7 @@ describe('world rules', () => {
     const { world, act } = setup();
     const ids = [...world.locations.keys()];
     let seed = 1;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let trip = 0; trip < 200; trip++) {
       const to = ids[Math.floor(rnd() * ids.length)];
       if (to === world.agent.locationId) continue;
@@ -105,7 +115,11 @@ describe('world rules', () => {
       return world.agent.needs.mood;
     };
     world.agent.locationId = 'garden';
-    expect(lifted(() => act('write', { form: 'poem', title: 'Low Tide', text: 'The water keeps its own time, and so do I.', statement: 'short' }))).toBeCloseTo(0.05);
+    expect(
+      lifted(() =>
+        act('write', { form: 'poem', title: 'Low Tide', text: 'The water keeps its own time, and so do I.', statement: 'short' }),
+      ),
+    ).toBeCloseTo(0.05);
     act('pick_up', { item_id: 'i-seeds-1' });
     expect(lifted(() => act('plant', { item_id: 'i-seeds-1', kind: 'flower' }))).toBeCloseTo(0.04);
     expect(lifted(() => act('leave_note', { text: 'back soon' }))).toBeCloseTo(0.02);
@@ -139,7 +153,15 @@ describe('world rules', () => {
     };
     expect(settle('burrow')).toBeCloseTo(0.2, 2);
     expect(settle('library')).toBeCloseTo(0, 2);
-    world.plants.set('pl1', { id: 'pl1', kind: 'flower', locationId: 'library', slot: 0, plantedAt: now - 100 * 3600_000, growth: 1, lastYieldAt: now });
+    world.plants.set('pl1', {
+      id: 'pl1',
+      kind: 'flower',
+      locationId: 'library',
+      slot: 0,
+      plantedAt: now - 100 * 3600_000,
+      growth: 1,
+      lastYieldAt: now,
+    });
     expect(settle('library')).toBeCloseTo(0.2, 2);
   });
 
@@ -183,7 +205,17 @@ describe('world rules', () => {
     const { db, world, now } = setup();
     const H = 3600_000;
     for (const id of ['i-berry-1', 'i-seeds-1']) world.items.delete(id);
-    for (let i = 0; i < 12; i++) world.items.set(`x${i}`, { id: `x${i}`, kind: 'pebble', name: 'pebble', description: '', locationId: 'garden', heldByAgent: false, origin: 'world', createdAt: now });
+    for (let i = 0; i < 12; i++)
+      world.items.set(`x${i}`, {
+        id: `x${i}`,
+        kind: 'pebble',
+        name: 'pebble',
+        description: '',
+        locationId: 'garden',
+        heldByAgent: false,
+        origin: 'world',
+        createdAt: now,
+      });
     world.tick(1000, now + 13 * H);
     expect(world.itemsAt('garden').some((i) => i.kind === 'berry')).toBe(false);
     for (let i = 0; i < 12; i++) world.items.delete(`x${i}`);
@@ -245,7 +277,12 @@ describe('memory', () => {
       'Eating berries in the garden lifted satiety; check the garden early.',
     ];
     for (const t of food) memory.add('reflection', t, 7, now - 3600_000);
-    const other = ['I picked up two shells at the tide pool to make something from.', 'I posted my first introduction on Bluesky.', 'A visitor left me a lantern at the market.', 'The light changed over the garden while I watched.'];
+    const other = [
+      'I picked up two shells at the tide pool to make something from.',
+      'I posted my first introduction on Bluesky.',
+      'A visitor left me a lantern at the market.',
+      'The light changed over the garden while I watched.',
+    ];
     for (const t of other) memory.add('event', t, 5, now - 2 * 3600_000);
     const got = memory.recall('Glass Garden keep a food source growing ate berries', 6, now).map((m) => m.text);
     expect(got).toHaveLength(6);

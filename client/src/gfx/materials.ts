@@ -17,13 +17,33 @@ export function material(kind: DesignMaterial, color: string): THREE.Material {
   const c = new THREE.Color(color);
   switch (kind) {
     case 'wood':
-      m = new THREE.MeshStandardMaterial({ color: c, map: woodGrain(), roughness: 0.78, normalMap: noiseNormal(9, 1.2), normalScale: new THREE.Vector2(0.2, 0.2) });
+      m = new THREE.MeshStandardMaterial({
+        color: c,
+        map: woodGrain(),
+        roughness: 0.78,
+        normalMap: noiseNormal(9, 1.2),
+        normalScale: new THREE.Vector2(0.2, 0.2),
+      });
       break;
     case 'stone':
-      m = new THREE.MeshStandardMaterial({ color: c, map: stoneGrain(), roughness: 0.95, normalMap: noiseNormal(6, 1), normalScale: new THREE.Vector2(0.3, 0.3) });
+      m = new THREE.MeshStandardMaterial({
+        color: c,
+        map: stoneGrain(),
+        roughness: 0.95,
+        normalMap: noiseNormal(6, 1),
+        normalScale: new THREE.Vector2(0.3, 0.3),
+      });
       break;
     case 'glass':
-      m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.06, transmission: 0.92, thickness: 0.6, ior: 1.45, transparent: true, envMapIntensity: 1.2 });
+      m = new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 0.06,
+        transmission: 0.92,
+        thickness: 0.6,
+        ior: 1.45,
+        transparent: true,
+        envMapIntensity: 1.2,
+      });
       break;
     case 'metal':
       m = new THREE.MeshStandardMaterial({ color: c, metalness: 0.92, roughness: 0.32, envMapIntensity: 1.3 });
@@ -35,13 +55,34 @@ export function material(kind: DesignMaterial, color: string): THREE.Material {
       break;
     }
     case 'moss':
-      m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, normalMap: noiseNormal(14, 0.6), normalScale: new THREE.Vector2(0.35, 0.35) });
+      m = new THREE.MeshStandardMaterial({
+        color: c,
+        roughness: 1,
+        normalMap: noiseNormal(14, 0.6),
+        normalScale: new THREE.Vector2(0.35, 0.35),
+      });
       break;
     case 'water':
-      m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.04, transmission: 0.6, thickness: 1, ior: 1.33, transparent: true, normalMap: noiseNormal(5, 1.5), normalScale: new THREE.Vector2(0.3, 0.3) });
+      m = new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 0.04,
+        transmission: 0.6,
+        thickness: 1,
+        ior: 1.33,
+        transparent: true,
+        normalMap: noiseNormal(5, 1.5),
+        normalScale: new THREE.Vector2(0.3, 0.3),
+      });
       break;
     case 'cloth':
-      m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.9, sheen: 1, sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.4), sheenRoughness: 0.6, side: THREE.DoubleSide });
+      m = new THREE.MeshPhysicalMaterial({
+        color: c,
+        roughness: 0.9,
+        sheen: 1,
+        sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.4),
+        sheenRoughness: 0.6,
+        side: THREE.DoubleSide,
+      });
       break;
     default:
       m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });

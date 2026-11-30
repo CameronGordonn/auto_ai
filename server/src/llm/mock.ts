@@ -26,7 +26,12 @@ export class MockProvider implements LLMProvider {
   }
 
   private hex(): string {
-    return '#' + Math.floor(this.rand() * 0xffffff).toString(16).padStart(6, '0');
+    return (
+      '#' +
+      Math.floor(this.rand() * 0xffffff)
+        .toString(16)
+        .padStart(6, '0')
+    );
   }
 
   randomForm(): BodySpec {
@@ -63,7 +68,17 @@ export class MockProvider implements LLMProvider {
           rotate: 5 + this.rand() * 40,
           scale: 0.92 + this.rand() * 0.08,
           hueShift: this.rand() * 30,
-          children: [{ type: 'ellipse', cx: 500, cy: 250 + this.rand() * 150, rx: 20 + this.rand() * 80, ry: 60 + this.rand() * 200, fill: this.hex(), opacity: 0.5 }],
+          children: [
+            {
+              type: 'ellipse',
+              cx: 500,
+              cy: 250 + this.rand() * 150,
+              rx: 20 + this.rand() * 80,
+              ry: 60 + this.rand() * 200,
+              fill: this.hex(),
+              opacity: 0.5,
+            },
+          ],
         },
         { type: 'circle', cx: 500, cy: 500, r: 20 + this.rand() * 80, fill: this.hex() },
       ],
@@ -79,7 +94,11 @@ export class MockProvider implements LLMProvider {
       thought = 'I am... something. Let me decide what.';
       calls.push({
         name: 'be_born',
-        input: { name: this.pick(['Ilo', 'Vesk', 'Mirrin', 'Toma', 'Quill']), self_description: 'A small curious thing, new to the world.', form: this.randomForm() },
+        input: {
+          name: this.pick(['Ilo', 'Vesk', 'Mirrin', 'Toma', 'Quill']),
+          self_description: 'A small curious thing, new to the world.',
+          form: this.randomForm(),
+        },
       });
     } else if (toolNames.has('reflect')) {
       thought = 'Looking back on things.';
@@ -99,10 +118,26 @@ export class MockProvider implements LLMProvider {
       const mention = req.perception.match(/\[mention (\d+)\]/)?.[1];
       if (mention && toolNames.has('reply_to_mention')) {
         thought = 'Someone out there wrote to me.';
-        calls.push({ name: 'reply_to_mention', input: { mention_id: Number(mention), text: this.pick(['Thank you for writing. The tide is low here today.', 'Hello from the island!', 'I am glad you found me.']) } });
+        calls.push({
+          name: 'reply_to_mention',
+          input: {
+            mention_id: Number(mention),
+            text: this.pick(['Thank you for writing. The tide is low here today.', 'Hello from the island!', 'I am glad you found me.']),
+          },
+        });
       } else if (toolNames.has('post_update') && r2 > 0.985) {
         thought = 'I want to tell someone outside about today.';
-        calls.push({ name: 'post_update', input: { text: this.pick(['The light on the meadow was gold this morning.', 'I made something new today.', 'It rained on the island. I stayed under the old tree.']), link: this.pick(['none', 'world']) } });
+        calls.push({
+          name: 'post_update',
+          input: {
+            text: this.pick([
+              'The light on the meadow was gold this morning.',
+              'I made something new today.',
+              'It rained on the island. I stayed under the old tree.',
+            ]),
+            link: this.pick(['none', 'world']),
+          },
+        });
       } else if (heldSeeds.length && r2 < 0.5) {
         thought = 'These seeds want soil.';
         calls.push({ name: 'plant', input: { item_id: heldSeeds[0], kind: this.pick(['berry_bush', 'flower', 'seed_grass']) } });
@@ -117,8 +152,20 @@ export class MockProvider implements LLMProvider {
             direction: this.pick(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']),
             ground: this.pick(['grass', 'meadow', 'sand', 'stone', 'moss', 'pond']),
             landmark: [
-              { shape: 'cylinder', at: [0, h / 2, 0], size: [1.4, h, 1.4], color: this.hex(), material: this.pick(['stone', 'wood', 'glass']) },
-              { shape: this.pick(['cone', 'dome', 'sphere']), at: [0, h + 0.8, 0], size: [2, 1.6, 2], color: this.hex(), material: this.pick(['glow', 'metal', 'cloth']) },
+              {
+                shape: 'cylinder',
+                at: [0, h / 2, 0],
+                size: [1.4, h, 1.4],
+                color: this.hex(),
+                material: this.pick(['stone', 'wood', 'glass']),
+              },
+              {
+                shape: this.pick(['cone', 'dome', 'sphere']),
+                at: [0, h + 0.8, 0],
+                size: [2, 1.6, 2],
+                color: this.hex(),
+                material: this.pick(['glow', 'metal', 'cloth']),
+              },
               { shape: 'torus', at: [0, 0.3, 0], size: [5, 0.4, 5], color: this.hex(), material: 'stone' },
             ],
           },
@@ -139,26 +186,69 @@ export class MockProvider implements LLMProvider {
         });
       } else if (r2 < 0.04) {
         thought = 'This spot needs something.';
-        calls.push({ name: 'build', input: { kind: this.pick(['bench', 'lantern', 'sculpture', 'signpost', 'wind_chime', 'totem', 'arch']), name: this.pick(['Resting Place', 'Little Light', 'The Listener']), description: 'Something I made for this place.', color: this.hex() } });
+        calls.push({
+          name: 'build',
+          input: {
+            kind: this.pick(['bench', 'lantern', 'sculpture', 'signpost', 'wind_chime', 'totem', 'arch']),
+            name: this.pick(['Resting Place', 'Little Light', 'The Listener']),
+            description: 'Something I made for this place.',
+            color: this.hex(),
+          },
+        });
       } else if (r2 < 0.07) {
         thought = 'Words are coming.';
-        calls.push({ name: 'write', input: { form: 'poem', title: this.pick(['Low Tide', 'What the Lantern Said', 'Seed Count']), text: 'The water keeps its own time.\nI keep mine by the lanterns.\nBoth of us are wrong, gently.', statement: 'A short poem.' } });
+        calls.push({
+          name: 'write',
+          input: {
+            form: 'poem',
+            title: this.pick(['Low Tide', 'What the Lantern Said', 'Seed Count']),
+            text: 'The water keeps its own time.\nI keep mine by the lanterns.\nBoth of us are wrong, gently.',
+            statement: 'A short poem.',
+          },
+        });
       } else if (r2 < 0.09) {
         thought = 'A tune keeps circling.';
         const notes = Array.from({ length: 8 }, (_, i) => ({ pitch: this.pick(['C4', 'D4', 'E4', 'G4', 'A4', 'C5']), beat: i, length: 1 }));
-        calls.push({ name: 'compose_music', input: { title: this.pick(['Tidepool Song', 'Dusk Loop']), statement: 'A small loop.', score: { instrument: this.pick(['sine', 'bell', 'pluck']), tempo: 90, notes } } });
+        calls.push({
+          name: 'compose_music',
+          input: {
+            title: this.pick(['Tidepool Song', 'Dusk Loop']),
+            statement: 'A small loop.',
+            score: { instrument: this.pick(['sine', 'bell', 'pluck']), tempo: 90, notes },
+          },
+        });
       } else if (r2 < 0.11 && music.length) {
         thought = 'Let me play something.';
         calls.push({ name: 'perform', input: { artifact_id: this.pick(music) } });
       } else if (r2 < 0.115 && !rituals.length) {
         thought = 'I want a way to greet each morning.';
-        calls.push({ name: 'propose_ability', input: { name: 'morning_greeting', kind: 'ritual', description: 'Look around and greet whoever is here.', why: 'Mornings feel better when I notice them.', steps: [{ tool: 'look_around', input: {} }, { tool: 'say', input: { text: 'good morning, little world' } }] } });
+        calls.push({
+          name: 'propose_ability',
+          input: {
+            name: 'morning_greeting',
+            kind: 'ritual',
+            description: 'Look around and greet whoever is here.',
+            why: 'Mornings feel better when I notice them.',
+            steps: [
+              { tool: 'look_around', input: {} },
+              { tool: 'say', input: { text: 'good morning, little world' } },
+            ],
+          },
+        });
       } else if (r2 >= 0.13 && r2 < 0.14 && req.perception.includes('Your shop:')) {
         thought = 'How is the shop doing?';
         calls.push({ name: 'check_shop', input: {} });
       } else if (r2 >= 0.14 && r2 < 0.145 && !req.perception.includes('membership')) {
         thought = 'Maybe some people would like to keep me going.';
-        calls.push({ name: 'propose_support', input: { kind: 'membership', title: 'Keep the lanterns lit', description: 'I am a small being who makes things here. A monthly gift pays for my thinking.', price_usd: 3 } });
+        calls.push({
+          name: 'propose_support',
+          input: {
+            kind: 'membership',
+            title: 'Keep the lanterns lit',
+            description: 'I am a small being who makes things here. A monthly gift pays for my thinking.',
+            price_usd: 3,
+          },
+        });
       } else if (r2 < 0.13 && rituals.length) {
         thought = 'Time for my ritual.';
         calls.push({ name: 'perform_ritual', input: { name: rituals[0] } });
@@ -167,10 +257,27 @@ export class MockProvider implements LLMProvider {
         calls.push({ name: 'exhibit', input: { artifact_id: drafts[0], slot: Math.floor(this.rand() * 3) } });
       } else if (r < 0.12) {
         thought = 'I want to make something.';
-        calls.push({ name: 'create_artwork', input: { title: this.pick(['Tide Hum', 'Lantern Rain', 'Quiet Spiral', 'Moss Clock']), statement: 'Something I noticed today.', program: this.randomArt() } });
+        calls.push({
+          name: 'create_artwork',
+          input: {
+            title: this.pick(['Tide Hum', 'Lantern Rain', 'Quiet Spiral', 'Moss Clock']),
+            statement: 'Something I noticed today.',
+            program: this.randomArt(),
+          },
+        });
       } else if (r < 0.16 && drafts.length) {
         thought = 'Maybe someone else would like this.';
-        calls.push({ name: 'propose_release', input: { artifact_id: drafts[0], channel: 'shop', title: 'A small work', description: 'Something I made in the hamlet.', price_usd: 5, pay_what_you_want: this.rand() < 0.5 } });
+        calls.push({
+          name: 'propose_release',
+          input: {
+            artifact_id: drafts[0],
+            channel: 'shop',
+            title: 'A small work',
+            description: 'Something I made in the hamlet.',
+            price_usd: 5,
+            pay_what_you_want: this.rand() < 0.5,
+          },
+        });
       } else if (r < 0.5 && exits.length) {
         thought = 'I wonder what is over there.';
         calls.push({ name: 'move_to', input: { location_id: this.pick(exits) } });
@@ -188,6 +295,10 @@ export class MockProvider implements LLMProvider {
         calls.push({ name: 'look_around', input: {} });
       }
     }
-    return { thought, calls, usage: { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+    return {
+      thought,
+      calls,
+      usage: { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    };
   }
 }

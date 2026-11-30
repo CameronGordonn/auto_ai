@@ -34,7 +34,14 @@ export interface ContactShadow {
 }
 
 export function contactShadow(): ContactShadow {
-  const mat = new THREE.MeshBasicMaterial({ map: spot(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mat = new THREE.MeshBasicMaterial({
+    map: spot(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat);
   mesh.renderOrder = 1; // over the ground, under the marker ring
   mesh.userData.noShadow = true;

@@ -87,7 +87,17 @@ export interface Design {
 
 export type ItemOrigin = 'world' | 'visitor' | 'agent' | 'plant';
 
-export const STRUCTURE_KINDS = ['bench', 'lantern', 'sculpture', 'shelter', 'signpost', 'garden_bed', 'totem', 'arch', 'wind_chime'] as const;
+export const STRUCTURE_KINDS = [
+  'bench',
+  'lantern',
+  'sculpture',
+  'shelter',
+  'signpost',
+  'garden_bed',
+  'totem',
+  'arch',
+  'wind_chime',
+] as const;
 export type StructureKind = (typeof STRUCTURE_KINDS)[number];
 
 /** Something the being built. Persists in the world. */

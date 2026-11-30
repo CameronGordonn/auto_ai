@@ -35,7 +35,6 @@ import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
 
-
 export interface App {
   server: Server;
   db: DB;
@@ -65,13 +64,26 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       const a = studio.get(id);
       if (!a || a.status === 'rejected') return null;
       const name = world.agent.identity.name || 'an AI';
-      const what = isPhotograph(a) ? 'photograph' : a.kind === 'art' ? 'artwork' : a.kind === 'code' ? 'code project' : a.kind === 'music' ? 'piece of music' : (a.source ?? 'writing').replace('_', ' ');
+      const what = isPhotograph(a)
+        ? 'photograph'
+        : a.kind === 'art'
+          ? 'artwork'
+          : a.kind === 'code'
+            ? 'code project'
+            : a.kind === 'music'
+              ? 'piece of music'
+              : (a.source ?? 'writing').replace('_', ' ');
       return {
         title: `${a.title}, by ${name}`,
         description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${name}'s own small island. Come visit.`,
         path: `/work/${a.id}`,
         // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
-        image: a.kind === 'art' ? `/api/artifacts/${a.id}/art.png` : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft' ? `/api/artifacts/${a.id}/cover.png` : null,
+        image:
+          a.kind === 'art'
+            ? `/api/artifacts/${a.id}/art.png`
+            : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft'
+              ? `/api/artifacts/${a.id}/cover.png`
+              : null,
       };
     },
   );
@@ -102,9 +114,18 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
   const deskUrl = /^https:\/\//.test(publicUrl) ? `${publicUrl}/admin` : undefined;
   const beingName = () => world.agent.identity.name || 'The being';
   gateway.onPending = (p) =>
-    void alerts.send(`pending-${p.id}`, `${beingName()} wants your approval`, `${p.kind === 'work' ? 'A release' : `A ${p.kind.replace('_', ' ')}`}: "${p.title}"${p.channel === 'shop' ? ` at $${p.priceUsd.toFixed(2)}` : ` on ${p.channel}`}.`, { priority: 'high', click: deskUrl, tags: ['inbox_tray'] });
+    void alerts.send(
+      `pending-${p.id}`,
+      `${beingName()} wants your approval`,
+      `${p.kind === 'work' ? 'A release' : `A ${p.kind.replace('_', ' ')}`}: "${p.title}"${p.channel === 'shop' ? ` at $${p.priceUsd.toFixed(2)}` : ` on ${p.channel}`}.`,
+      { priority: 'high', click: deskUrl, tags: ['inbox_tray'] },
+    );
   const abilities = new AbilityBook(db, tell);
-  abilities.onPending = (a) => void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, { click: deskUrl, tags: ['sparkles'] });
+  abilities.onPending = (a) =>
+    void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, {
+      click: deskUrl,
+      tags: ['sparkles'],
+    });
   const router = new Router(env);
   const brain = new Brain(db, world, memory, ledger, router, studio, gateway, abilities, brainOptionsFromEnv(env));
 
@@ -117,10 +138,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
     notify: tell,
     blocklist: gateway.cfg.blocklist,
     alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
-    onHeld: (m) => void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, { priority: 'low', click: deskUrl }),
+    onHeld: (m) =>
+      void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, {
+        priority: 'low',
+        click: deskUrl,
+      }),
     siteOrigin: /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : undefined,
     linkFor: (target, artifactId) =>
-      target === 'world' ? (/^https:\/\/[^\s"'<>]+$/.test(publicBase) ? (artifactId ? `${publicBase}/work/${artifactId}` : publicBase) : null) : target === 'shop' ? gateway.shopLink(artifactId) : gateway.supportLink(),
+      target === 'world'
+        ? /^https:\/\/[^\s"'<>]+$/.test(publicBase)
+          ? artifactId
+            ? `${publicBase}/work/${artifactId}`
+            : publicBase
+          : null
+        : target === 'shop'
+          ? gateway.shopLink(artifactId)
+          : gateway.supportLink(),
     image: (a) => {
       let png = svgToPng(a.content, 1200);
       if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
@@ -132,7 +165,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
   const pollSocial = async () => {
     const { delivered, skipped } = await social.poll();
     // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
-    for (const m of [...delivered].reverse()) world.emit({ type: 'social', actor: 'visitor', ...mentionEvent(m, world.agent.identity.name || 'it') });
+    for (const m of [...delivered].reverse())
+      world.emit({ type: 'social', actor: 'visitor', ...mentionEvent(m, world.agent.identity.name || 'it') });
     if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
   };
 
@@ -144,7 +178,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           ledger.credit(amount, detail, now);
           world.feelMet(0.12, now); // a sale, tip or patron payment: someone valued its work
           const kindOf = productId ? gateway.listingFor(productId)?.kind : undefined;
-          void alerts.send(`sale-${now}-${detail}`, kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!', `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`, { priority: 'high', tags: ['moneybag'] });
+          void alerts.send(
+            `sale-${now}-${detail}`,
+            kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!',
+            `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`,
+            { priority: 'high', tags: ['moneybag'] },
+          );
           const what = detail.replace(/^sale: /, '');
           const kind = productId ? gateway.listingFor(productId)?.kind : undefined;
           const after = `$${amount.toFixed(2)} after the store's fee`;
@@ -159,7 +198,9 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         },
         reversal: (amount, detail, now) => {
           ledger.reverse(amount, detail, now);
-          void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, { tags: ['leftwards_arrow_with_hook'] });
+          void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, {
+            tags: ['leftwards_arrow_with_hook'],
+          });
           tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
         },
       })
@@ -169,10 +210,28 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
   const DAY_MS = 86400_000;
   const walletWatch = () => {
     const s = ledger.status();
-    if (s.hibernating) void alerts.send('hibernating', `${beingName()} is hibernating`, `Its wallet is at $${s.balance.toFixed(2)}. Top it up from the keeper's desk.`, { priority: 'urgent', click: deskUrl, cooldownMs: DAY_MS });
-    else if (s.balance < envNumber(env, 'ALERT_LOW_WALLET_USD', 2)) void alerts.send('wallet-low', `${beingName()}'s wallet is low`, `$${s.balance.toFixed(2)} left, spending about $${s.burnPerDay.toFixed(2)} a day.`, { priority: 'high', click: deskUrl, cooldownMs: DAY_MS });
+    if (s.hibernating)
+      void alerts.send(
+        'hibernating',
+        `${beingName()} is hibernating`,
+        `Its wallet is at $${s.balance.toFixed(2)}. Top it up from the keeper's desk.`,
+        { priority: 'urgent', click: deskUrl, cooldownMs: DAY_MS },
+      );
+    else if (s.balance < envNumber(env, 'ALERT_LOW_WALLET_USD', 2))
+      void alerts.send(
+        'wallet-low',
+        `${beingName()}'s wallet is low`,
+        `$${s.balance.toFixed(2)} left, spending about $${s.burnPerDay.toFixed(2)} a day.`,
+        { priority: 'high', click: deskUrl, cooldownMs: DAY_MS },
+      );
     const last = ledger.lastSupport();
-    if (last && Date.now() - last.at >= 30 * DAY_MS) void alerts.send('topup-due', 'Monthly top-up due', `Last top-up was ${Math.floor((Date.now() - last.at) / DAY_MS)} days ago ($${last.amount.toFixed(2)}).`, { click: deskUrl, cooldownMs: DAY_MS });
+    if (last && Date.now() - last.at >= 30 * DAY_MS)
+      void alerts.send(
+        'topup-due',
+        'Monthly top-up due',
+        `Last top-up was ${Math.floor((Date.now() - last.at) / DAY_MS)} days ago ($${last.amount.toFixed(2)}).`,
+        { click: deskUrl, cooldownMs: DAY_MS },
+      );
   };
 
   const json = (res: ServerResponse, status: number, body: unknown) => sendJson(res, status, body);
@@ -236,7 +295,14 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
     const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
     const name = world.agent.identity.name || 'The being';
     const items: FeedItem[] = [
-      ...memory.journal(30).map((j) => ({ id: `journal-${j.at}`, at: j.at, title: `Journal: ${titleFrom(j.text)}`, link: `${base}/?via=rss`, text: j.text, kind: 'journal' as const })),
+      ...memory.journal(30).map((j) => ({
+        id: `journal-${j.at}`,
+        at: j.at,
+        title: `Journal: ${titleFrom(j.text)}`,
+        link: `${base}/?via=rss`,
+        text: j.text,
+        kind: 'journal' as const,
+      })),
       ...studio
         .list(60)
         .filter((a) => a.status === 'released')
@@ -249,16 +315,38 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
           kind: 'work' as const,
         })),
-      ...social.publicPosts(20).map((p) => ({ id: `post-${p.at}`, at: p.at, title: `Posted: ${titleFrom(p.text)}`, link: p.links[0]?.url ?? `${base}/`, text: p.text, kind: 'post' as const })),
+      ...social.publicPosts(20).map((p) => ({
+        id: `post-${p.at}`,
+        at: p.at,
+        title: `Posted: ${titleFrom(p.text)}`,
+        link: p.links[0]?.url ?? `${base}/`,
+        text: p.text,
+        kind: 'post' as const,
+      })),
     ];
     // A digest for each of the last 7 finished days, dated at the end of that day.
     for (let i = 1; i <= 7; i++) {
       const day = dayOf(now - i * 86400_000);
       const d = buildDigest(db, day, name);
       const b = dayBounds(day);
-      if (d && b && d.counts.events > 0) items.push({ id: `digest-${day}`, at: b.to - 1, title: `On the island, ${day}`, link: `${base}/?via=rss`, text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '), pageText: d.sentences.join(' '), kind: 'digest' });
+      if (d && b && d.counts.events > 0)
+        items.push({
+          id: `digest-${day}`,
+          at: b.to - 1,
+          title: `On the island, ${day}`,
+          link: `${base}/?via=rss`,
+          text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '),
+          pageText: d.sentences.join(' '),
+          kind: 'digest',
+        });
     }
-    const info: FeedInfo = { title: `${name}, a being that lives on its own`, link: `${base}/`, description: `What ${name}, an AI living on its own small island, writes, makes and posts.`, self: `${base}/feed.xml`, name };
+    const info: FeedInfo = {
+      title: `${name}, a being that lives on its own`,
+      link: `${base}/`,
+      description: `What ${name}, an AI living on its own small island, writes, makes and posts.`,
+      self: `${base}/feed.xml`,
+      name,
+    };
     return (feedCache = { at: now, info, items });
   }
   const thankYouPngs: Array<Buffer | undefined> = [];
@@ -285,13 +373,19 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         if (font) {
           // Its own typeface (Crimson Text, SIL OFL), served from the island for the journal page.
           const body = fontBytes(font[1] as 'regular' | 'italic');
-          res.writeHead(200, { 'content-type': 'font/ttf', 'content-length': body.length, 'cache-control': 'public, max-age=604800', 'x-content-type-options': 'nosniff' });
+          res.writeHead(200, {
+            'content-type': 'font/ttf',
+            'content-length': body.length,
+            'cache-control': 'public, max-age=604800',
+            'x-content-type-options': 'nosniff',
+          });
           return res.end(body);
         }
         if (path === '/api/review') {
           const days = Math.max(1, Math.min(31, Number(url.searchParams.get('days') ?? 7) || 7));
           const key = String(days);
-          if (!reviewCache || reviewCache.key !== key || Date.now() - reviewCache.at > 10 * 60_000) reviewCache = { key, at: Date.now(), body: review(days) };
+          if (!reviewCache || reviewCache.key !== key || Date.now() - reviewCache.at > 10 * 60_000)
+            reviewCache = { key, at: Date.now(), body: review(days) };
           res.setHeader('cache-control', 'public, max-age=600');
           return json(res, 200, reviewCache.body);
         }
@@ -324,7 +418,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         }
         if (path === '/api/mind') return json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity });
         if (path === '/api/artifacts') return json(res, 200, studio.list(60).map(publicArtifact));
-        if (path === '/api/releases') return json(res, 200, gateway.list('published').map(({ externalId: _e, ...p }) => p));
+        if (path === '/api/releases')
+          return json(
+            res,
+            200,
+            gateway.list('published').map(({ externalId: _e, ...p }) => p),
+          );
         if (path === '/api/charter') return json(res, 200, { charter: CHARTER });
         if (path === '/api/abilities') return json(res, 200, abilities.list(100));
         if (path === '/api/thank-you-card.png' || path === '/api/thank-you-card-square.png') {
@@ -340,7 +439,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           const a = studio.get(Number(m[1]));
           if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
           // SVG is generated by our own renderer, but serve it locked down anyway.
-          res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'x-content-type-options': 'nosniff' });
+          res.writeHead(200, {
+            'content-type': 'image/svg+xml',
+            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+            'x-content-type-options': 'nosniff',
+          });
           return res.end(a.content);
         }
         m = path.match(/^\/api\/artifacts\/(\d+)\/art\.png$/);
@@ -378,7 +481,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         if (m) {
           const a = studio.get(Number(m[1]));
           if (!a || a.kind !== (m[2] === 'text' ? 'writing' : 'music')) return json(res, 404, { error: 'not found' });
-          return json(res, 200, m[2] === 'text' ? { title: a.title, form: a.source, text: a.content, statement: a.statement } : JSON.parse(a.content));
+          return json(
+            res,
+            200,
+            m[2] === 'text' ? { title: a.title, form: a.source, text: a.content, statement: a.statement } : JSON.parse(a.content),
+          );
         }
         m = path.match(/^\/api\/artifacts\/(\d+)\/files$/);
         if (m) {
@@ -396,11 +503,16 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         admin = true;
         if (req.method === 'GET' && path === '/api/admin/proposals') return json(res, 200, gateway.list(undefined, 100));
         if (req.method === 'GET' && path === '/api/admin/abilities') return json(res, 200, abilities.list(100));
-        if (req.method === 'POST' && path === '/api/admin/sales/poll') return json(res, 200, { handled: sales ? await sales.poll() : 0, configured: !!sales });
+        if (req.method === 'POST' && path === '/api/admin/sales/poll')
+          return json(res, 200, { handled: sales ? await sales.poll() : 0, configured: !!sales });
         const am = path.match(/^\/api\/admin\/abilities\/(\d+)\/(approve|decline|built|retire)$/);
         if (req.method === 'POST' && am) {
           const body = await readBody(req);
-          return json(res, 200, abilities.decide(Number(am[1]), am[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)));
+          return json(
+            res,
+            200,
+            abilities.decide(Number(am[1]), am[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)),
+          );
         }
         // Money into the wallet: the keeper's monthly support (default), or income the store could not report.
         if (req.method === 'POST' && path === '/api/admin/credit') {
@@ -408,12 +520,28 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           const amount = Number(body.amount);
           if (!(amount > 0 && amount <= 500)) return json(res, 400, { error: 'amount must be between 0 and 500' });
           const kind = body.kind === 'income' ? 'income' : 'support';
-          const note = String(body.note ?? '').trim().slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
+          const note =
+            String(body.note ?? '')
+              .trim()
+              .slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
           if (kind === 'support') ledger.support(amount, note);
           else ledger.credit(amount, note);
           const who = world.agent.identity.name || 'The being';
-          world.emit({ type: 'system', actor: 'world', text: kind === 'support' ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).` : `${who} received $${amount.toFixed(2)} (${note}).` });
-          memory.add('event', kind === 'support' ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}` : `I received $${amount.toFixed(2)}: ${note}`, 7);
+          world.emit({
+            type: 'system',
+            actor: 'world',
+            text:
+              kind === 'support'
+                ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).`
+                : `${who} received $${amount.toFixed(2)} (${note}).`,
+          });
+          memory.add(
+            'event',
+            kind === 'support'
+              ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}`
+              : `I received $${amount.toFixed(2)}: ${note}`,
+            7,
+          );
           return json(res, 200, { balance: ledger.balance() });
         }
         // The keeper speaks to the being (and can wake it). Like anything it hears, it decides what to do with it.
@@ -427,12 +555,18 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           tell(`Your keeper says: "${text}"`, 7);
           return json(res, 200, { delivered: true, woke, mode: a.mode });
         }
-        if (req.method === 'GET' && path === '/api/admin/wallet') return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
+        if (req.method === 'GET' && path === '/api/admin/wallet')
+          return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
         // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
         if (req.method === 'POST' && path === '/api/admin/support') {
           const body = await readBody(req);
           const r = gateway.proposeSupport(
-            { kind: String(body.kind ?? 'tip_jar'), title: String(body.title ?? ''), description: String(body.description ?? ''), priceUsd: Number(body.price_usd ?? 1) },
+            {
+              kind: String(body.kind ?? 'tip_jar'),
+              title: String(body.title ?? ''),
+              description: String(body.description ?? ''),
+              priceUsd: Number(body.price_usd ?? 1),
+            },
             Date.now(),
             { byKeeper: true },
           );
@@ -442,10 +576,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
         if (req.method === 'GET' && path === '/api/admin/social') return json(res, 200, { ...social.status(), posts: social.recent(60) });
         if (req.method === 'GET' && path === '/api/admin/alerts') return json(res, 200, { enabled: alerts.enabled });
         if (req.method === 'POST' && path === '/api/admin/alerts/test') {
-          const sent = await alerts.send(`test-${Date.now()}`, 'Test alert', `Alerts from ${beingName()}'s island work.`, { click: deskUrl });
+          const sent = await alerts.send(`test-${Date.now()}`, 'Test alert', `Alerts from ${beingName()}'s island work.`, {
+            click: deskUrl,
+          });
           return json(res, 200, { enabled: alerts.enabled, sent });
         }
-        if (req.method === 'GET' && path === '/api/admin/social/mentions') return json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) });
+        if (req.method === 'GET' && path === '/api/admin/social/mentions')
+          return json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) });
         if (req.method === 'POST' && path === '/api/admin/social/mute') {
           const body = await readBody(req);
           return json(res, 200, { muted: social.setMuted(String(body.handle ?? ''), body.muted !== false) });
@@ -475,7 +612,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
           const body = await readBody(req);
           if (m[2] === 'approve') return json(res, 200, await gateway.approve(id, String(body.note ?? '').slice(0, 500)));
           if (m[2] === 'reject') return json(res, 200, gateway.reject(id, String(body.note ?? '').slice(0, 500)));
-          return json(res, 200, gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined));
+          return json(
+            res,
+            200,
+            gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined),
+          );
         }
       }
       if (statics.handle(req, res, path)) return;
@@ -515,14 +656,23 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.normal} deep=${router.specs.deep}`);
       console.log(`[server] wallet: $${ledger.balance().toFixed(2)} (daily cap $${ledger.cfg.dailyCapUsd})`);
       // Its days, the daily cap, day and night and the Sunday look-back follow local time: say which.
-      console.log(`[server] time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${env.TZ ? '' : ' (TZ not set: using the machine\'s zone)'}`);
+      console.log(
+        `[server] time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${env.TZ ? '' : " (TZ not set: using the machine's zone)"}`,
+      );
       console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
-      console.log(`[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`);
-      console.log(`[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`);
+      console.log(
+        `[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`,
+      );
+      console.log(
+        `[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`,
+      );
 
       if (socialClients.length) {
         once(20_000, () => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))));
-        every(envNumber(env, 'SOCIAL_POLL_MINUTES', 10) * 60_000, () => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))));
+        every(
+          envNumber(env, 'SOCIAL_POLL_MINUTES', 10) * 60_000,
+          () => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))),
+        );
       }
       if (sales) {
         once(5_000, pollSales);
@@ -544,7 +694,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       every(200, () => {
         if (agentDirty) net.broadcast({ type: 'agent', agent: world.agent, dayPhase: World.dayPhase(Date.now()) });
         if (itemsDirty) net.broadcast({ type: 'items', items: [...world.items.values()] });
-        if (worldDirty) net.broadcast({ type: 'world', locations: [...world.locations.values()], structures: [...world.structures.values()], plants: [...world.plants.values()] });
+        if (worldDirty)
+          net.broadcast({
+            type: 'world',
+            locations: [...world.locations.values()],
+            structures: [...world.structures.values()],
+            plants: [...world.plants.values()],
+          });
         agentDirty = itemsDirty = worldDirty = false;
       });
       every(10_000, () => world.saveIfDirty());

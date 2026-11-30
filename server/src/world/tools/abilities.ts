@@ -17,7 +17,11 @@ export const abilityTools: Tool[] = [
           kind: { type: 'string', enum: ['ritual', 'request'] },
           description: str('what the ability does'),
           why: str('why you want it'),
-          params: { type: 'array', items: { type: 'string' }, description: 'ritual only: up to 3 parameter names, used in step inputs as "$name"' },
+          params: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'ritual only: up to 3 parameter names, used in step inputs as "$name"',
+          },
           steps: {
             type: 'array',
             description: 'ritual only: 1-6 steps, each {tool, input} using actions you already have',
@@ -28,7 +32,12 @@ export const abilityTools: Tool[] = [
     },
     run: ({ ctx, world, now, input, name }) => {
       const r = ctx.abilities.propose(input, now);
-      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} decides it wants a new ability: ${String(input.name ?? '')} — ${String(input.description ?? '').slice(0, 140)}` });
+      if (r.ok)
+        world.emit({
+          type: 'action',
+          actor: 'agent',
+          text: `${name} decides it wants a new ability: ${String(input.name ?? '')} — ${String(input.description ?? '').slice(0, 140)}`,
+        });
       return r;
     },
   },
@@ -48,7 +57,8 @@ export const abilityTools: Tool[] = [
       if (ctx.inRitual) return fail('rituals cannot contain rituals');
       const ritual = ctx.abilities.activeRitual(String(input.name ?? ''));
       if (!ritual) return fail(`you have no active ritual called "${String(input.name ?? '')}"`);
-      const rawArgs = input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? (input.args as Record<string, unknown>) : {};
+      const rawArgs =
+        input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? (input.args as Record<string, unknown>) : {};
       // Arguments are plain values only: no objects smuggled into step inputs.
       const args: Record<string, unknown> = {};
       for (const p of ritual.params) {

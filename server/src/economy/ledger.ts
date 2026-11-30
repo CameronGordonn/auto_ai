@@ -50,7 +50,10 @@ function anthropicCost(model: string, t: TokenCounts): number {
   const p = priceFor(model);
   const key = Object.keys(LONG_PROMPT_MULTIPLIER).find((k) => model.startsWith(k));
   const long = key && t.inputTokens + t.cacheReadTokens + t.cacheWriteTokens > LONG_PROMPT_TOKENS ? LONG_PROMPT_MULTIPLIER[key] : 1;
-  return (long * (t.inputTokens * p.input + t.outputTokens * p.output + t.cacheReadTokens * p.cacheRead + t.cacheWriteTokens * p.cacheWrite)) / 1e6;
+  return (
+    (long * (t.inputTokens * p.input + t.outputTokens * p.output + t.cacheReadTokens * p.cacheRead + t.cacheWriteTokens * p.cacheWrite)) /
+    1e6
+  );
 }
 
 export function costOf(u: Usage, localUsdPerMTok = 0): number {
@@ -123,7 +126,13 @@ export class Ledger {
   charge(u: Usage, now = Date.now(), mode?: string): number {
     const cost = costOf(u, this.cfg.localUsdPerMTok);
     if (cost > 0) {
-      const detail: Record<string, unknown> = { model: u.model, in: u.inputTokens, out: u.outputTokens, cr: u.cacheReadTokens, cw: u.cacheWriteTokens };
+      const detail: Record<string, unknown> = {
+        model: u.model,
+        in: u.inputTokens,
+        out: u.outputTokens,
+        cr: u.cacheReadTokens,
+        cw: u.cacheWriteTokens,
+      };
       if (mode) detail.mode = mode;
       if (u.parts && u.parts.length > 1) detail.parts = u.parts.map((p) => p.model);
       this.record('compute', -cost, JSON.stringify(detail), now);
@@ -144,7 +153,10 @@ export class Ledger {
 
   /** When the keeper last topped up, if ever. */
   lastSupport(): { at: number; amount: number } | null {
-    return (this.db.prepare("SELECT at, amount FROM ledger WHERE kind = 'support' ORDER BY at DESC LIMIT 1").get() as { at: number; amount: number } | undefined) ?? null;
+    return (
+      (this.db.prepare("SELECT at, amount FROM ledger WHERE kind = 'support' ORDER BY at DESC LIMIT 1").get() as
+        { at: number; amount: number } | undefined) ?? null
+    );
   }
 
   /** A refund or chargeback of earlier income. */
@@ -158,13 +170,19 @@ export class Ledger {
   }
 
   spentSince(at: number): number {
-    return -(this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ?").get(at) as { s: number }).s;
+    return -(
+      this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ?").get(at) as { s: number }
+    ).s;
   }
 
   status(now = Date.now()): WalletStatus {
     const balance = this.balance();
     const spentToday = this.spentSince(startOfDay(now));
-    const income = (this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind IN ('income', 'refund') AND at >= ?").get(now - 7 * 86400_000) as { s: number }).s;
+    const income = (
+      this.db
+        .prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind IN ('income', 'refund') AND at >= ?")
+        .get(now - 7 * 86400_000) as { s: number }
+    ).s;
     return {
       balance,
       spentToday,
@@ -188,7 +206,9 @@ export class Ledger {
     const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
     const basisDays = Math.min(7, Math.max(0.25, (now - first) / 86400_000));
     const from = now - basisDays * 86400_000;
-    const rows = this.db.prepare("SELECT at, kind, amount FROM ledger WHERE kind IN ('compute', 'income', 'refund') AND at >= ? AND at <= ?").all(from, now) as Array<{ at: number; kind: LedgerKind; amount: number }>;
+    const rows = this.db
+      .prepare("SELECT at, kind, amount FROM ledger WHERE kind IN ('compute', 'income', 'refund') AND at >= ? AND at <= ?")
+      .all(from, now) as Array<{ at: number; kind: LedgerKind; amount: number }>;
     let spent = 0;
     let earned = 0;
     const perDay = new Map<number, number>();

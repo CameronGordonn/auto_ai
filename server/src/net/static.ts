@@ -32,7 +32,10 @@ export function fillPlaceholders(html: string, env: Record<string, string | unde
   // Only an http(s) origin is ever written into the page.
   const safe = /^https?:\/\/[^\s"'<>]+$/.test(base) ? base : '';
   // <!--REL_ME-->: <link rel="me"> to the being's own profiles (lets Mastodon show the website as verified).
-  const me = meLinks.filter((u) => /^https:\/\/[^\s"'<>&]+$/.test(u)).map((u) => `<link rel="me" href="${u}" />`).join('');
+  const me = meLinks
+    .filter((u) => /^https:\/\/[^\s"'<>&]+$/.test(u))
+    .map((u) => `<link rel="me" href="${u}" />`)
+    .join('');
   return html.replaceAll('%PUBLIC_BASE_URL%', safe).replaceAll('<!--REL_ME-->', me);
 }
 
@@ -44,14 +47,18 @@ export interface WorkMeta {
   image: string | null;
 }
 
-const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const attr = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** The island page with a work's title, description, address and image in its link preview. */
 export function withWorkMeta(html: string, meta: WorkMeta, env: Record<string, string | undefined> = process.env): string {
   const base = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
   const origin = /^https?:\/\/[^\s"'<>]+$/.test(base) ? base : '';
   const set = (key: string, value: string) => {
-    html = html.replace(new RegExp(`(<meta (?:property|name)="${key}" content=")[^"]*(")`), (_m, a: string, b: string) => a + attr(value) + b);
+    html = html.replace(
+      new RegExp(`(<meta (?:property|name)="${key}" content=")[^"]*(")`),
+      (_m, a: string, b: string) => a + attr(value) + b,
+    );
   };
   html = html.replace(/<title>[^<]*<\/title>/, `<title>${attr(meta.title)}</title>`);
   set('description', meta.description);
@@ -72,7 +79,11 @@ export interface StaticServer {
   enabled: boolean;
 }
 
-export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: () => string[], workMeta?: (id: number) => WorkMeta | null): StaticServer {
+export function staticFiles(
+  dir = process.env.STATIC_DIR ?? 'dist',
+  meLinks?: () => string[],
+  workMeta?: (id: number) => WorkMeta | null,
+): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
 
@@ -86,7 +97,12 @@ export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: ()
       let html = fillPlaceholders(readFileSync(join(root, 'index.html'), 'utf8'), process.env, meLinks?.() ?? []);
       if (meta) html = withWorkMeta(html, meta);
       const body = Buffer.from(html);
-      res.writeHead(meta ? 200 : 404, { 'content-type': TYPES['.html'], 'content-length': body.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+      res.writeHead(meta ? 200 : 404, {
+        'content-type': TYPES['.html'],
+        'content-length': body.length,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-cache',
+      });
       res.end(req.method === 'HEAD' ? undefined : body);
       return true;
     }
@@ -112,7 +128,12 @@ export function staticFiles(dir = process.env.STATIC_DIR ?? 'dist', meLinks?: ()
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
     if (ext === '.html') {
       const body = Buffer.from(fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []));
-      res.writeHead(200, { 'content-type': TYPES[ext], 'content-length': body.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+      res.writeHead(200, {
+        'content-type': TYPES[ext],
+        'content-length': body.length,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-cache',
+      });
       res.end(req.method === 'HEAD' ? undefined : body);
       return true;
     }

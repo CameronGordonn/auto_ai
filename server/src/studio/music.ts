@@ -50,7 +50,8 @@ export type ScoreResult = { ok: true; score: Score; seconds: number } | { ok: fa
 export function validateScore(input: unknown): ScoreResult {
   const s = input as Partial<Score> | null;
   if (!s || typeof s !== 'object') return { ok: false, error: 'score must be an object' };
-  if (!(INSTRUMENTS as readonly string[]).includes(s.instrument as string)) return { ok: false, error: `instrument must be one of ${INSTRUMENTS.join(', ')}` };
+  if (!(INSTRUMENTS as readonly string[]).includes(s.instrument as string))
+    return { ok: false, error: `instrument must be one of ${INSTRUMENTS.join(', ')}` };
   if (typeof s.tempo !== 'number' || !(s.tempo >= 40 && s.tempo <= 200)) return { ok: false, error: 'tempo must be 40 to 200' };
   if (!Array.isArray(s.notes) || !s.notes.length) return { ok: false, error: 'notes must be a non-empty array' };
   if (s.notes.length > MAX_NOTES) return { ok: false, error: `at most ${MAX_NOTES} notes` };
@@ -60,7 +61,8 @@ export function validateScore(input: unknown): ScoreResult {
     if (!n || typeof n !== 'object') return { ok: false, error: `notes[${i}] must be an object` };
     if (typeof n.pitch !== 'string' || !PITCH.test(n.pitch)) return { ok: false, error: `notes[${i}].pitch must look like C4, F#3 or Bb5` };
     if (typeof n.beat !== 'number' || !(n.beat >= 0)) return { ok: false, error: `notes[${i}].beat must be >= 0` };
-    if (typeof n.length !== 'number' || !(n.length > 0 && n.length <= 16)) return { ok: false, error: `notes[${i}].length must be > 0 and <= 16` };
+    if (typeof n.length !== 'number' || !(n.length > 0 && n.length <= 16))
+      return { ok: false, error: `notes[${i}].length must be > 0 and <= 16` };
     const velocity = n.velocity === undefined ? 0.7 : Number(n.velocity);
     if (!(velocity >= 0 && velocity <= 1)) return { ok: false, error: `notes[${i}].velocity must be 0 to 1` };
     notes.push({ pitch: n.pitch, beat: n.beat, length: n.length, velocity });

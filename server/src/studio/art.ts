@@ -40,7 +40,15 @@ export const ART_PROGRAM_SCHEMA = {
   required: ['background', 'nodes'],
   properties: {
     background: { type: 'string', description: '#rrggbb' },
-    nodes: { type: 'array', description: 'shapes, drawn in order', items: { type: 'object', description: 'one of: circle{cx,cy,r} ellipse{cx,cy,rx,ry,rotate} rect{x,y,w,h,rotate} line{x1,y1,x2,y2} path{d} polygon{points:[x,y,...]} repeat{count,dx,dy,rotate,scale,opacityStep,hueShift,children}; common optional: fill, stroke, strokeWidth, opacity' } },
+    nodes: {
+      type: 'array',
+      description: 'shapes, drawn in order',
+      items: {
+        type: 'object',
+        description:
+          'one of: circle{cx,cy,r} ellipse{cx,cy,rx,ry,rotate} rect{x,y,w,h,rotate} line{x1,y1,x2,y2} path{d} polygon{points:[x,y,...]} repeat{count,dx,dy,rotate,scale,opacityStep,hueShift,children}; common optional: fill, stroke, strokeWidth, opacity',
+      },
+    },
   },
 } as const;
 
@@ -76,8 +84,12 @@ function shiftHue(hex: string | undefined, deg: number): string | undefined {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = l - c / 2;
-  const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  const to = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  const [r1, g1, b1] =
+    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const to = (v: number) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, '0');
   return `#${to(r1)}${to(g1)}${to(b1)}`;
 }
 
@@ -95,7 +107,8 @@ function paint(n: Record<string, unknown>, ctx: Ctx): string {
   const stroke = shiftHue(color(n.stroke, 'stroke'), ctx.hue);
   const op = n.opacity === undefined ? 1 : num(n.opacity, 0, 1, 'opacity');
   const parts = [`fill="${fill ?? (stroke ? 'none' : '#000000')}"`];
-  if (stroke) parts.push(`stroke="${stroke}" stroke-width="${f(n.strokeWidth === undefined ? 2 : num(n.strokeWidth, 0, 200, 'strokeWidth'))}"`);
+  if (stroke)
+    parts.push(`stroke="${stroke}" stroke-width="${f(n.strokeWidth === undefined ? 2 : num(n.strokeWidth, 0, 200, 'strokeWidth'))}"`);
   const o = Math.max(0, Math.min(1, op * ctx.opacity));
   if (o < 1) parts.push(`opacity="${f(o)}"`);
   return parts.join(' ');
@@ -114,18 +127,24 @@ function renderShape(raw: unknown, ctx: Ctx, depth: number): string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('each node must be an object');
   const n = raw as Record<string, unknown>;
   if (n.type !== 'repeat' && ++ctx.counter.n > MAX_NODES) throw new Error(`too many shapes (max ${MAX_NODES} after repeats)`);
-  const rot = (cx: number, cy: number) => (n.rotate ? ` transform="rotate(${f(num(n.rotate, -3600, 3600, 'rotate'))} ${f(cx)} ${f(cy)})"` : '');
+  const rot = (cx: number, cy: number) =>
+    n.rotate ? ` transform="rotate(${f(num(n.rotate, -3600, 3600, 'rotate'))} ${f(cx)} ${f(cy)})"` : '';
   switch (n.type) {
     case 'circle': {
-      const cx = num(n.cx, -B, B, 'cx'), cy = num(n.cy, -B, B, 'cy');
+      const cx = num(n.cx, -B, B, 'cx'),
+        cy = num(n.cy, -B, B, 'cy');
       return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(num(n.r, 0, B, 'r'))}" ${paint(n, ctx)}/>`;
     }
     case 'ellipse': {
-      const cx = num(n.cx, -B, B, 'cx'), cy = num(n.cy, -B, B, 'cy');
+      const cx = num(n.cx, -B, B, 'cx'),
+        cy = num(n.cy, -B, B, 'cy');
       return `<ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(num(n.rx, 0, B, 'rx'))}" ry="${f(num(n.ry, 0, B, 'ry'))}" ${paint(n, ctx)}${rot(cx, cy)}/>`;
     }
     case 'rect': {
-      const x = num(n.x, -B, B, 'x'), y = num(n.y, -B, B, 'y'), w = num(n.w, 0, B, 'w'), h = num(n.h, 0, B, 'h');
+      const x = num(n.x, -B, B, 'x'),
+        y = num(n.y, -B, B, 'y'),
+        w = num(n.w, 0, B, 'w'),
+        h = num(n.h, 0, B, 'h');
       return `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" ${paint(n, ctx)}${rot(x + w / 2, y + h / 2)}/>`;
     }
     case 'line':
@@ -135,7 +154,8 @@ function renderShape(raw: unknown, ctx: Ctx, depth: number): string {
       return `<path d="${n.d.replace(/\s+/g, ' ').trim()}" ${paint(n, ctx)}/>`;
     }
     case 'polygon': {
-      if (!Array.isArray(n.points) || n.points.length < 6 || n.points.length > 2000 || n.points.length % 2) throw new Error('polygon.points must be [x,y,x,y,...] with 3..1000 points');
+      if (!Array.isArray(n.points) || n.points.length < 6 || n.points.length > 2000 || n.points.length % 2)
+        throw new Error('polygon.points must be [x,y,x,y,...] with 3..1000 points');
       return `<polygon points="${n.points.map((p, i) => f(num(p, -B, B, `points[${i}]`))).join(' ')}" ${paint(n, ctx)}/>`;
     }
     case 'repeat': {
@@ -151,7 +171,11 @@ function renderShape(raw: unknown, ctx: Ctx, depth: number): string {
       const c = CANVAS / 2;
       let out = '';
       for (let i = 0; i < count; i++) {
-        const inner = n.children.map((ch) => renderNode(ch, { ...ctx, hue: ctx.hue + dh * i, opacity: Math.max(0, Math.min(1, ctx.opacity * (1 + dop * i))) }, depth + 1)).join('');
+        const inner = n.children
+          .map((ch) =>
+            renderNode(ch, { ...ctx, hue: ctx.hue + dh * i, opacity: Math.max(0, Math.min(1, ctx.opacity * (1 + dop * i))) }, depth + 1),
+          )
+          .join('');
         const s = Math.pow(ds, i);
         ctx.counter.bytes += 160; // the group wrapper
         if (ctx.counter.bytes > MAX_SVG_BYTES) throw new Error(`the drawing is too large (max ${MAX_SVG_BYTES / 1_000_000} MB of shapes)`);

@@ -57,7 +57,10 @@ export const REPEAT_PENALTY = 4;
  * chosen, so eight versions of one lesson come back as one, and the other places go to different memories.
  */
 export function varied(scored: Array<{ m: MemoryRow; s: number }>, k: number): MemoryRow[] {
-  const pool = scored.map((x) => ({ ...x, t: tokens(x.m.text) })).sort((a, b) => b.s - a.s).slice(0, Math.max(k * 8, 40));
+  const pool = scored
+    .map((x) => ({ ...x, t: tokens(x.m.text) }))
+    .sort((a, b) => b.s - a.s)
+    .slice(0, Math.max(k * 8, 40));
   const chosen: typeof pool = [];
   while (chosen.length < k && pool.length) {
     let best = 0;
@@ -112,9 +115,9 @@ export class Memory {
 
   /** Sum of importance of non-reflection memories since a time; drives reflection. */
   importanceSince(at: number): number {
-    const row = this.db
-      .prepare("SELECT COALESCE(SUM(importance), 0) AS s FROM memories WHERE at > ? AND kind != 'reflection'")
-      .get(at) as { s: number };
+    const row = this.db.prepare("SELECT COALESCE(SUM(importance), 0) AS s FROM memories WHERE at > ? AND kind != 'reflection'").get(at) as {
+      s: number;
+    };
     return row.s;
   }
 
@@ -124,6 +127,8 @@ export class Memory {
   }
 
   journal(limit = 20): Array<{ at: number; text: string }> {
-    return (this.db.prepare('SELECT at, text FROM journal ORDER BY id DESC LIMIT ?').all(limit) as Array<{ at: number; text: string }>).reverse();
+    return (
+      this.db.prepare('SELECT at, text FROM journal ORDER BY id DESC LIMIT ?').all(limit) as Array<{ at: number; text: string }>
+    ).reverse();
   }
 }

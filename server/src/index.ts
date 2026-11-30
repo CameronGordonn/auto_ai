@@ -11,7 +11,9 @@ if (process.env.NODE_ENV === 'production' && (process.env.ADMIN_TOKEN ?? '').len
 // A mistyped number (DAILY_CAP_USD=3usd) would otherwise become NaN and quietly switch off the limit it sets.
 const problems = settingsProblems(process.env);
 if (problems.length) {
-  console.error(`[server] refusing to start: ${problems.length === 1 ? 'a setting is' : 'some settings are'} invalid (fix or remove them in .env):\n  ${problems.join('\n  ')}`);
+  console.error(
+    `[server] refusing to start: ${problems.length === 1 ? 'a setting is' : 'some settings are'} invalid (fix or remove them in .env):\n  ${problems.join('\n  ')}`,
+  );
   process.exit(1);
 }
 

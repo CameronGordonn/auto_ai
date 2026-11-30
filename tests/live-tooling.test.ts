@@ -25,7 +25,11 @@ describe('dry run: the $1 wallet path, offline', () => {
   });
 
   it('respects the daily cap across days and sleeps instead of overspending', async () => {
-    const r = await runDryRun({ ledger: { ...ledger, startUsd: 5, dailyCapUsd: 0.3 }, mix: { quick: 0, normal: 0.5, deep: 0.5 }, maxDays: 3 });
+    const r = await runDryRun({
+      ledger: { ...ledger, startUsd: 5, dailyCapUsd: 0.3 },
+      mix: { quick: 0, normal: 0.5, deep: 0.5 },
+      maxDays: 3,
+    });
     expect(r.hibernated).toBe(false);
     expect(r.daysCapped).toBeGreaterThanOrEqual(2);
     expect(r.maxDaySpend).toBeLessThanOrEqual(0.3 + r.maxCallCost);
@@ -59,7 +63,13 @@ function fakeClient(response: Omit<Partial<Anthropic.Beta.BetaMessage>, 'usage'>
   return { client, bodies };
 }
 
-const usage = (o: Record<string, unknown> = {}) => ({ input_tokens: 1500, output_tokens: 300, cache_read_input_tokens: 9000, cache_creation_input_tokens: 0, ...o });
+const usage = (o: Record<string, unknown> = {}) => ({
+  input_tokens: 1500,
+  output_tokens: 300,
+  cache_read_input_tokens: 9000,
+  cache_creation_input_tokens: 0,
+  ...o,
+});
 
 describe('anthropic provider', () => {
   it('drops strict mode once and for all if the API refuses the strict tools', async () => {
@@ -72,9 +82,19 @@ describe('anthropic provider', () => {
             bodies.push(body as unknown as Record<string, unknown>);
             if (refuse) {
               refuse = false;
-              throw new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'The compiled grammar is too large' } }, 'The compiled grammar is too large', new Headers());
+              throw new Anthropic.BadRequestError(
+                400,
+                { type: 'error', error: { type: 'invalid_request_error', message: 'The compiled grammar is too large' } },
+                'The compiled grammar is too large',
+                new Headers(),
+              );
             }
-            return { model: 'claude-haiku-5-5', content: [], stop_reason: 'end_turn', usage: usage() } as unknown as Anthropic.Beta.BetaMessage;
+            return {
+              model: 'claude-haiku-5-5',
+              content: [],
+              stop_reason: 'end_turn',
+              usage: usage(),
+            } as unknown as Anthropic.Beta.BetaMessage;
           },
         },
       },
@@ -83,18 +103,33 @@ describe('anthropic provider', () => {
     await p.decide(req);
     await p.decide(req);
     const stricts = bodies.map((b) => (b.tools as Array<{ strict: boolean }>).map((t) => t.strict));
-    expect(stricts).toEqual([[true, false], [false, false], [false, false]]);
+    expect(stricts).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+    ]);
   });
 
   it('does not retry other bad requests', async () => {
     const client: MessagesClient = {
-      beta: { messages: { create: async () => Promise.reject(new Anthropic.BadRequestError(400, undefined, 'max_tokens too large', new Headers())) } },
+      beta: {
+        messages: {
+          create: async () => Promise.reject(new Anthropic.BadRequestError(400, undefined, 'max_tokens too large', new Headers())),
+        },
+      },
     };
     await expect(new AnthropicProvider('claude-haiku-5-5', 'low', { client }).decide(req)).rejects.toThrow(/max_tokens/);
   });
 
   it('sends a request shaped for cost and safety', async () => {
-    const { client, bodies } = fakeClient({ usage: usage(), content: [{ type: 'text', text: 'hm' }, { type: 'tool_use', id: 't1', name: 'say', input: { text: 'hi' } }] as never, stop_reason: 'tool_use' });
+    const { client, bodies } = fakeClient({
+      usage: usage(),
+      content: [
+        { type: 'text', text: 'hm' },
+        { type: 'tool_use', id: 't1', name: 'say', input: { text: 'hi' } },
+      ] as never,
+      stop_reason: 'tool_use',
+    });
     const d = await new AnthropicProvider('claude-haiku-5-5', 'low', { client }).decide(req);
     const b = bodies[0] as unknown as Record<string, unknown>;
     expect(b.max_tokens).toBe(MAX_TOKENS_BY_EFFORT.low);
@@ -105,7 +140,14 @@ describe('anthropic provider', () => {
     expect((b.system as Array<Record<string, unknown>>)[0].cache_control).toEqual({ type: 'ephemeral' });
     expect((b.tools as Array<Record<string, unknown>>).map((t) => t.strict)).toEqual([true, false]);
     expect(d).toMatchObject({ thought: 'hm', calls: [{ name: 'say', input: { text: 'hi' } }], stopReason: 'tool_use' });
-    expect(d.usage).toEqual({ provider: 'anthropic', model: 'claude-haiku-5-5', inputTokens: 1500, outputTokens: 300, cacheReadTokens: 9000, cacheWriteTokens: 0 });
+    expect(d.usage).toEqual({
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5',
+      inputTokens: 1500,
+      outputTokens: 300,
+      cacheReadTokens: 9000,
+      cacheWriteTokens: 0,
+    });
   });
 
   it('leaves the cache marker off when the provider is not cached', async () => {
@@ -120,7 +162,8 @@ describe('anthropic provider', () => {
     expect(cachedModes({ PROMPT_CACHE_MODES: 'quick, normal,bogus' })).toEqual(['quick', 'normal']);
     expect(cachedModes({ PROMPT_CACHE_MODES: '' })).toEqual([]);
     const flags = (env: NodeJS.ProcessEnv) => {
-      const providers = (new Router({ ANTHROPIC_API_KEY: 'test', ...env }) as unknown as { providers: Record<string, { cache: boolean }> }).providers;
+      const providers = (new Router({ ANTHROPIC_API_KEY: 'test', ...env }) as unknown as { providers: Record<string, { cache: boolean }> })
+        .providers;
       return { quick: providers.quick.cache, normal: providers.normal.cache, deep: providers.deep.cache };
     };
     expect(flags({})).toEqual({ quick: true, normal: false, deep: false });
@@ -140,22 +183,53 @@ describe('anthropic provider', () => {
 
   it('bills every attempt of a fallback-served request at its own model price', async () => {
     const iterations = [
-      { type: 'message', model: 'claude-opus-5-5', input_tokens: 1500, output_tokens: 0, cache_read_input_tokens: 9000, cache_creation_input_tokens: 0, cache_creation: null },
-      { type: 'fallback_message', model: 'claude-opus-4-8', input_tokens: 10500, output_tokens: 800, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, cache_creation: null },
+      {
+        type: 'message',
+        model: 'claude-opus-5-5',
+        input_tokens: 1500,
+        output_tokens: 0,
+        cache_read_input_tokens: 9000,
+        cache_creation_input_tokens: 0,
+        cache_creation: null,
+      },
+      {
+        type: 'fallback_message',
+        model: 'claude-opus-4-8',
+        input_tokens: 10500,
+        output_tokens: 800,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_creation: null,
+      },
     ];
     // Top-level usage only covers the attempt that produced the message.
-    const { client } = fakeClient({ model: 'claude-opus-4-8', usage: { ...usage({ input_tokens: 10500, output_tokens: 800, cache_read_input_tokens: 0 }), iterations }, stop_reason: 'end_turn' });
+    const { client } = fakeClient({
+      model: 'claude-opus-4-8',
+      usage: { ...usage({ input_tokens: 10500, output_tokens: 800, cache_read_input_tokens: 0 }), iterations },
+      stop_reason: 'end_turn',
+    });
     const d = await new AnthropicProvider('claude-opus-5-5', 'high', { client }).decide({ ...req, mode: 'deep' });
     expect(d.usage.parts).toHaveLength(2);
     expect(d.usage.inputTokens).toBe(12000);
     expect(d.usage.cacheReadTokens).toBe(9000);
-    const onlyTop = costOf({ provider: 'anthropic', model: 'claude-opus-4-8', inputTokens: 10500, outputTokens: 800, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    const onlyTop = costOf({
+      provider: 'anthropic',
+      model: 'claude-opus-4-8',
+      inputTokens: 10500,
+      outputTokens: 800,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
     const declined = (1500 * 4 + 9000 * 0.2) / 1e6;
     expect(costOf(d.usage)).toBeCloseTo(onlyTop + declined, 8);
   });
 
   it('a refusal yields no actions but is still billed', async () => {
-    const { client } = fakeClient({ usage: usage(), stop_reason: 'refusal', content: [{ type: 'tool_use', id: 't', name: 'say', input: { text: 'partial' } }] as never });
+    const { client } = fakeClient({
+      usage: usage(),
+      stop_reason: 'refusal',
+      content: [{ type: 'tool_use', id: 't', name: 'say', input: { text: 'partial' } }] as never,
+    });
     const d = await new AnthropicProvider('claude-haiku-5-5', 'low', { client }).decide(req);
     expect(d.calls).toEqual([]);
     expect(d.stopReason).toBe('refusal');
@@ -175,7 +249,14 @@ describe('anthropic provider', () => {
 
 describe('pricing details', () => {
   it('charges Haiku 5.5 long prompts at the higher tier', () => {
-    const base = { provider: 'anthropic', model: 'claude-haiku-5-5', inputTokens: 50_000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const base = {
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5',
+      inputTokens: 50_000,
+      outputTokens: 1000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    };
     const long = { ...base, inputTokens: 120_000 };
     expect(costOf(long) / costOf({ ...long, model: 'claude-haiku-5-5-x' })).toBeCloseTo(1); // prefix match keeps the tier
     expect(costOf(long)).toBeCloseTo((5 * (120_000 * 0.1 + 1000 * 0.5)) / 1e6, 8);
@@ -214,7 +295,13 @@ describe('live-check preflight', () => {
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/ANTHROPIC_API_KEY is not set/);
     const withKey = spawnSync('node_modules/.bin/tsx', ['scripts/live-check.ts'], {
-      env: { ...process.env, ANTHROPIC_API_KEY: 'sk-ant-test-SECRETVALUE-abcd', BRAIN_ALL: '', WALLET_START_USD: '1', DB_PATH: join(dir, 'w.db') },
+      env: {
+        ...process.env,
+        ANTHROPIC_API_KEY: 'sk-ant-test-SECRETVALUE-abcd',
+        BRAIN_ALL: '',
+        WALLET_START_USD: '1',
+        DB_PATH: join(dir, 'w.db'),
+      },
       encoding: 'utf8',
     });
     expect(withKey.stdout).toMatch(/…abcd/);
