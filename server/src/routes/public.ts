@@ -1,0 +1,324 @@
+// Public routes: read-only views of the island, its works and its wallet, plus anonymous click counts.
+// Nothing here may reveal a visitor's name, IP, chat text or the text of a social mention (CLAUDE.md, rule 6).
+import type { AbilityBook } from '../abilities/abilities.js';
+import { CHARTER } from '../abilities/charter.js';
+import type { Brain } from '../brain/loop.js';
+import type { Memory } from '../brain/memory.js';
+import type { DB } from '../db.js';
+import type { Ledger } from '../economy/ledger.js';
+import { feeEstimateFromEnv, publicRunway } from '../economy/shop-economics.js';
+import type { Gateway } from '../gateway/queue.js';
+import type { SocialGateway } from '../gateway/social/index.js';
+import { buildFeed, buildFeedPage, FEED_PAGE_CSP, titleFrom, type FeedInfo, type FeedItem } from '../net/feed.js';
+import { sendJson as json } from '../net/http.js';
+import { RateLimiter } from '../net/limits.js';
+import type { Studio } from '../studio/artifacts.js';
+import { coverPng } from '../studio/cover.js';
+import { svgToPng } from '../studio/export.js';
+import { fontBytes } from '../studio/fonts.js';
+import { thankYouCardPng } from '../studio/thankyou.js';
+import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
+import { isClickKey, type Metrics } from '../world/metrics.js';
+import type { World } from '../world/world.js';
+import type { Route } from './route.js';
+
+export interface PublicDeps {
+  db: DB;
+  world: World;
+  memory: Memory;
+  ledger: Ledger;
+  studio: Studio;
+  metrics: Metrics;
+  gateway: Gateway;
+  abilities: AbilityBook;
+  brain: Brain;
+  social: SocialGateway;
+  /** PUBLIC_BASE_URL, without a trailing slash ('' when unset). */
+  publicUrl: string;
+  /** The week in numbers (public-safe aggregates), shared with the being's Sunday look-back. */
+  review(days?: number): unknown;
+}
+
+export function publicRoutes({
+  db,
+  world,
+  memory,
+  ledger,
+  studio,
+  metrics,
+  gateway,
+  abilities,
+  brain,
+  social,
+  publicUrl,
+  review,
+}: PublicDeps): Route[] {
+  const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
+  const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
+  const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
+  let reviewCache: { key: string; at: number; body: unknown } | null = null;
+  const pngCache = new Map<number, Buffer>();
+
+  // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
+  // The same entries make the journal page (/journal, and /feed.xml when a browser opens it).
+  let feedCache: { at: number; info: FeedInfo; items: FeedItem[]; xml?: string; page?: string } | null = null;
+  function feedXml(now = Date.now()): string {
+    const f = feedEntries(now);
+    return (f.xml ??= buildFeed(f.info, f.items));
+  }
+  function feedPage(now = Date.now()): string {
+    const f = feedEntries(now);
+    return (f.page ??= buildFeedPage(f.info, f.items));
+  }
+  function feedEntries(now: number): NonNullable<typeof feedCache> {
+    if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache;
+    const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
+    const name = world.agent.identity.name || 'The being';
+    const items: FeedItem[] = [
+      ...memory.journal(30).map((j) => ({
+        id: `journal-${j.at}`,
+        at: j.at,
+        title: `Journal: ${titleFrom(j.text)}`,
+        link: `${base}/?via=rss`,
+        text: j.text,
+        kind: 'journal' as const,
+      })),
+      ...studio
+        .list(60)
+        .filter((a) => a.status === 'released')
+        .map((a) => ({
+          id: `work-${a.id}`,
+          at: a.at,
+          title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
+          link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
+          text: a.statement,
+          ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
+          kind: 'work' as const,
+        })),
+      ...social.publicPosts(20).map((p) => ({
+        id: `post-${p.at}`,
+        at: p.at,
+        title: `Posted: ${titleFrom(p.text)}`,
+        link: p.links[0]?.url ?? `${base}/`,
+        text: p.text,
+        kind: 'post' as const,
+      })),
+    ];
+    // A digest for each of the last 7 finished days, dated at the end of that day.
+    for (let i = 1; i <= 7; i++) {
+      const day = dayOf(now - i * 86400_000);
+      const d = buildDigest(db, day, name);
+      const b = dayBounds(day);
+      if (d && b && d.counts.events > 0)
+        items.push({
+          id: `digest-${day}`,
+          at: b.to - 1,
+          title: `On the island, ${day}`,
+          link: `${base}/?via=rss`,
+          text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '),
+          pageText: d.sentences.join(' '),
+          kind: 'digest',
+        });
+    }
+    const info: FeedInfo = {
+      title: `${name}, a being that lives on its own`,
+      link: `${base}/`,
+      description: `What ${name}, an AI living on its own small island, writes, makes and posts.`,
+      self: `${base}/feed.xml`,
+      name,
+    };
+    return (feedCache = { at: now, info, items });
+  }
+
+  const thankYouPngs: Array<Buffer | undefined> = [];
+  const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
+
+  return [
+    {
+      method: 'POST',
+      path: '/api/click',
+      handle: ({ res, url, ip }) => {
+        // A browser reporting a click (Buy, Donate, read/play). Counted per day, never who.
+        const key = url.searchParams.get('k');
+        if (isClickKey(key) && clickLimiter.hit(ip)) metrics.bump(key);
+        res.writeHead(204);
+        return res.end();
+      },
+    },
+    { method: 'GET', path: '/api/journal', handle: ({ res }) => json(res, 200, memory.journal(50)) },
+    {
+      method: 'GET',
+      path: /^\/fonts\/crimson-(regular|italic)\.ttf$/,
+      handle: ({ res, m }) => {
+        // Its own typeface (Crimson Text, SIL OFL), served from the island for the journal page.
+        const body = fontBytes(m[1] as 'regular' | 'italic');
+        res.writeHead(200, {
+          'content-type': 'font/ttf',
+          'content-length': body.length,
+          'cache-control': 'public, max-age=604800',
+          'x-content-type-options': 'nosniff',
+        });
+        return res.end(body);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/review',
+      handle: ({ res, url }) => {
+        const days = Math.max(1, Math.min(31, Number(url.searchParams.get('days') ?? 7) || 7));
+        const key = String(days);
+        if (!reviewCache || reviewCache.key !== key || Date.now() - reviewCache.at > 10 * 60_000)
+          reviewCache = { key, at: Date.now(), body: review(days) };
+        res.setHeader('cache-control', 'public, max-age=600');
+        return json(res, 200, reviewCache.body);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/(feed\.xml|journal)$/,
+      handle: ({ req, res, path }) => {
+        // A browser opening it directly (feed readers don't send Sec-Fetch-Dest) gets the readable journal page.
+        const page = path === '/journal' || req.headers['sec-fetch-dest'] === 'document';
+        res.writeHead(200, {
+          'content-type': page ? 'text/html; charset=utf-8' : 'application/rss+xml; charset=utf-8',
+          'cache-control': 'public, max-age=600',
+          'x-content-type-options': 'nosniff',
+          ...(path === '/feed.xml' ? { vary: 'Sec-Fetch-Dest' } : {}),
+          ...(page ? { 'content-security-policy': FEED_PAGE_CSP } : {}),
+        });
+        return res.end(page ? feedPage() : feedXml());
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/digest',
+      handle: ({ res, url }) => {
+        const today = dayOf(Date.now());
+        const day = url.searchParams.get('day') ?? today;
+        if (!dayBounds(day) || day > today) return json(res, 400, { error: 'day must be a date (YYYY-MM-DD), today or earlier' });
+        const prev = dayOf(dayBounds(day)!.from - 12 * 3600_000);
+        const next = day < today ? dayOf(dayBounds(day)!.to + 12 * 3600_000) : null;
+        return json(res, 200, { ...buildDigest(db, day, world.agent.identity.name || 'It'), today: day === today, prev, next });
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/wallet',
+      handle: ({ res }) => {
+        const now = Date.now();
+        const status = ledger.status(now);
+        // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
+        const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), gateway.supportLink(), now);
+        return json(res, 200, { status, runway, recent: ledger.recent(30) });
+      },
+    },
+    { method: 'GET', path: '/api/mind', handle: ({ res }) => json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity }) },
+    { method: 'GET', path: '/api/artifacts', handle: ({ res }) => json(res, 200, studio.list(60).map(publicArtifact)) },
+    {
+      method: 'GET',
+      path: '/api/releases',
+      handle: ({ res }) =>
+        json(
+          res,
+          200,
+          gateway.list('published').map(({ externalId: _e, ...p }) => p),
+        ),
+    },
+    { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
+    { method: 'GET', path: '/api/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    {
+      method: 'GET',
+      path: /^\/api\/thank-you-card(-square)?\.png$/,
+      handle: ({ res, path }) => {
+        const square = path.includes('square');
+        const png = (thankYouPngs[square ? 1 : 0] ??= thankYouCardPng(square));
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(png);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/social',
+      handle: ({ res }) => json(res, 200, { accounts: social.publicAccounts(), posts: social.publicPosts() }),
+    },
+    {
+      method: 'GET',
+      path: '/api/visitors',
+      handle: ({ res }) => json(res, 200, { present: world.present.size, known: world.visitors.size }),
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/art\.svg$/,
+      handle: ({ res, m }) => {
+        const a = studio.get(Number(m[1]));
+        if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
+        // SVG is generated by our own renderer, but serve it locked down anyway.
+        res.writeHead(200, {
+          'content-type': 'image/svg+xml',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+          'x-content-type-options': 'nosniff',
+        });
+        return res.end(a.content);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/art\.png$/,
+      handle: ({ res, ip, m }) => {
+        const a = studio.get(Number(m[1]));
+        if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
+        // Rendering costs CPU, so keep a small cache (artworks never change once made).
+        let png = pngCache.get(a.id);
+        if (!png) {
+          if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
+          png = svgToPng(a.content, 1200);
+          pngCache.set(a.id, png);
+          if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
+        }
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(png);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/cover(-square)?\.png$/,
+      handle: ({ res, ip, m }) => {
+        // The generated cover of a writing or music work (store listings fetch it by URL).
+        const a = studio.get(Number(m[1]));
+        if (!a || (a.kind !== 'writing' && a.kind !== 'music') || a.status === 'draft') return json(res, 404, { error: 'not found' });
+        const key = -(a.id * 2 + (m[2] ? 1 : 0)); // negative keys: covers share the art cache
+        let png = pngCache.get(key);
+        if (!png) {
+          if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
+          png = coverPng(a, world.agent.identity.name || 'the being', !!m[2], m[2] ? 800 : 1200);
+          pngCache.set(key, png);
+          if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
+        }
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(png);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/(text|score)$/,
+      handle: ({ res, m }) => {
+        const a = studio.get(Number(m[1]));
+        if (!a || a.kind !== (m[2] === 'text' ? 'writing' : 'music')) return json(res, 404, { error: 'not found' });
+        return json(
+          res,
+          200,
+          m[2] === 'text' ? { title: a.title, form: a.source, text: a.content, statement: a.statement } : JSON.parse(a.content),
+        );
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/files$/,
+      handle: ({ res, m }) => {
+        const a = studio.get(Number(m[1]));
+        if (!a || a.kind !== 'code') return json(res, 404, { error: 'not found' });
+        return json(res, 200, JSON.parse(a.content));
+      },
+    },
+  ];
+}

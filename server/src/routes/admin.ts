@@ -1,0 +1,213 @@
+// The keeper's routes (/api/admin/...). app.ts runs these only after the ADMIN_TOKEN check and its lockout,
+// so none of them checks auth itself. Money in, approvals, ability decisions and social controls all live here.
+import type { AbilityBook } from '../abilities/abilities.js';
+import type { Memory } from '../brain/memory.js';
+import type { Ledger } from '../economy/ledger.js';
+import type { GumroadPublisher, GumroadSales } from '../gateway/gumroad.js';
+import type { Gateway } from '../gateway/queue.js';
+import type { SocialGateway } from '../gateway/social/index.js';
+import { ClientError, readJsonBody as readBody, sendJson as json } from '../net/http.js';
+import type { Alerts } from '../notify/alerts.js';
+import { cleanInput } from '../safety/text.js';
+import type { Studio } from '../studio/artifacts.js';
+import type { World } from '../world/world.js';
+import type { Route } from './route.js';
+
+export interface AdminDeps {
+  world: World;
+  memory: Memory;
+  ledger: Ledger;
+  studio: Studio;
+  gateway: Gateway;
+  abilities: AbilityBook;
+  social: SocialGateway;
+  alerts: Alerts;
+  gumroad: GumroadPublisher | null;
+  sales: GumroadSales | null;
+  /** The keeper's desk, linked from alerts (undefined without an https PUBLIC_BASE_URL). */
+  deskUrl: string | undefined;
+  beingName(): string;
+  /** Something the being hears: a world event and a memory. */
+  tell(text: string, importance: number): void;
+}
+
+export function adminRoutes({
+  world,
+  memory,
+  ledger,
+  studio,
+  gateway,
+  abilities,
+  social,
+  alerts,
+  gumroad,
+  sales,
+  deskUrl,
+  beingName,
+  tell,
+}: AdminDeps): Route[] {
+  return [
+    { method: 'GET', path: '/api/admin/proposals', handle: ({ res }) => json(res, 200, gateway.list(undefined, 100)) },
+    { method: 'GET', path: '/api/admin/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    {
+      method: 'POST',
+      path: '/api/admin/sales/poll',
+      handle: async ({ res }) => json(res, 200, { handled: sales ? await sales.poll() : 0, configured: !!sales }),
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/abilities\/(\d+)\/(approve|decline|built|retire)$/,
+      handle: async ({ req, res, m }) => {
+        const body = await readBody(req);
+        return json(
+          res,
+          200,
+          abilities.decide(Number(m[1]), m[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)),
+        );
+      },
+    },
+    {
+      // Money into the wallet: the keeper's monthly support (default), or income the store could not report.
+      method: 'POST',
+      path: '/api/admin/credit',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        const amount = Number(body.amount);
+        if (!(amount > 0 && amount <= 500)) return json(res, 400, { error: 'amount must be between 0 and 500' });
+        const kind = body.kind === 'income' ? 'income' : 'support';
+        const note =
+          String(body.note ?? '')
+            .trim()
+            .slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
+        if (kind === 'support') ledger.support(amount, note);
+        else ledger.credit(amount, note);
+        const who = world.agent.identity.name || 'The being';
+        world.emit({
+          type: 'system',
+          actor: 'world',
+          text:
+            kind === 'support'
+              ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).`
+              : `${who} received $${amount.toFixed(2)} (${note}).`,
+        });
+        memory.add(
+          'event',
+          kind === 'support'
+            ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}`
+            : `I received $${amount.toFixed(2)}: ${note}`,
+          7,
+        );
+        return json(res, 200, { balance: ledger.balance() });
+      },
+    },
+    {
+      // The keeper speaks to the being (and can wake it). Like anything it hears, it decides what to do with it.
+      method: 'POST',
+      path: '/api/admin/tell',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        const text = cleanInput(body.text, 600);
+        if (text.length < 2) return json(res, 400, { error: 'say something' });
+        const a = world.agent;
+        const woke = body.wake === true && a.mode === 'sleeping';
+        if (woke) a.sleepUntil = 0; // wakes on the next tick
+        tell(`Your keeper says: "${text}"`, 7);
+        return json(res, 200, { delivered: true, woke, mode: a.mode });
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/admin/wallet',
+      handle: ({ res }) => json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() }),
+    },
+    {
+      // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
+      method: 'POST',
+      path: '/api/admin/support',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        const r = gateway.proposeSupport(
+          {
+            kind: String(body.kind ?? 'tip_jar'),
+            title: String(body.title ?? ''),
+            description: String(body.description ?? ''),
+            priceUsd: Number(body.price_usd ?? 1),
+          },
+          Date.now(),
+          { byKeeper: true },
+        );
+        if (!r.ok || r.id === undefined) return json(res, 400, { error: r.result });
+        return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
+      },
+    },
+    { method: 'GET', path: '/api/admin/social', handle: ({ res }) => json(res, 200, { ...social.status(), posts: social.recent(60) }) },
+    { method: 'GET', path: '/api/admin/alerts', handle: ({ res }) => json(res, 200, { enabled: alerts.enabled }) },
+    {
+      method: 'POST',
+      path: '/api/admin/alerts/test',
+      handle: async ({ res }) => {
+        const sent = await alerts.send(`test-${Date.now()}`, 'Test alert', `Alerts from ${beingName()}'s island work.`, {
+          click: deskUrl,
+        });
+        return json(res, 200, { enabled: alerts.enabled, sent });
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/admin/social/mentions',
+      handle: ({ res }) => json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) }),
+    },
+    {
+      method: 'POST',
+      path: '/api/admin/social/mute',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        return json(res, 200, { muted: social.setMuted(String(body.handle ?? ''), body.muted !== false) });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/admin/social/pause',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        social.setPaused(body.paused === true);
+        return json(res, 200, social.status());
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/social\/posts\/(\d+)\/delete$/,
+      handle: async ({ req, res, m }) => {
+        const body = await readBody(req);
+        return json(res, 200, await social.remove(Number(m[1]), String(body.note ?? '').slice(0, 300)));
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/proposals\/(\d+)\/images$/,
+      handle: async ({ res, m }) => {
+        // Add the art's preview as cover + thumbnail to an existing Gumroad listing (e.g. one made before this existed).
+        const p = gateway.get(Number(m[1]));
+        if (!p || p.channel !== 'shop' || !p.externalId) throw new ClientError('not a shop listing with a store id', 400);
+        if (!gumroad) throw new ClientError('Gumroad is not configured', 400);
+        const works = p.artifactIds.map((i) => studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
+        return json(res, 200, { added: await gumroad.setImages(p.externalId, works, world.agent.identity.name || 'the being') });
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/proposals\/(\d+)\/(approve|reject|listed)$/,
+      handle: async ({ req, res, m }) => {
+        const id = Number(m[1]);
+        const body = await readBody(req);
+        if (m[2] === 'approve') return json(res, 200, await gateway.approve(id, String(body.note ?? '').slice(0, 500)));
+        if (m[2] === 'reject') return json(res, 200, gateway.reject(id, String(body.note ?? '').slice(0, 500)));
+        return json(
+          res,
+          200,
+          gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined),
+        );
+      },
+    },
+  ];
+}
