@@ -14,6 +14,7 @@ import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyT
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
+import { envNumber } from '../settings.js';
 
 export interface Decider {
   decide(req: DecideRequest): Promise<Decision>;
@@ -34,16 +35,19 @@ export interface BrainOptions {
   reflectMinActions: number;
 }
 
-const DEFAULT_OPTS: BrainOptions = {
-  thinkIntervalMs: Number(process.env.THINK_INTERVAL_S ?? 60) * 1000,
-  maxActionsPerMoment: 5,
-  reflectImportanceThreshold: 40,
-  recallK: 8,
-  idleMaxIntervalMs: Number(process.env.IDLE_MAX_INTERVAL_S ?? 270) * 1000,
-  reflectMode: (['quick', 'normal', 'deep'] as const).find((m) => m === process.env.REFLECT_MODE) ?? 'normal',
-  reflectAdaptive: process.env.REFLECT_ADAPTIVE !== 'false',
-  reflectMinActions: Math.max(1, Number(process.env.REFLECT_MIN_ACTIONS) || 12),
-};
+/** Read when a Brain is made (not at import), so the server's settings check runs first. */
+export function brainOptionsFromEnv(env: Record<string, string | undefined> = process.env): BrainOptions {
+  return {
+    thinkIntervalMs: envNumber(env, 'THINK_INTERVAL_S', 60) * 1000,
+    maxActionsPerMoment: 5,
+    reflectImportanceThreshold: 40,
+    recallK: 8,
+    idleMaxIntervalMs: envNumber(env, 'IDLE_MAX_INTERVAL_S', 270) * 1000,
+    reflectMode: (['quick', 'normal', 'deep'] as const).find((m) => m === env.REFLECT_MODE) ?? 'normal',
+    reflectAdaptive: env.REFLECT_ADAPTIVE !== 'false',
+    reflectMinActions: envNumber(env, 'REFLECT_MIN_ACTIONS', 12),
+  };
+}
 
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
 const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift', 'social']);
@@ -119,7 +123,7 @@ export class Brain {
     private abilities: AbilityBook,
     opts: Partial<BrainOptions> = {},
   ) {
-    this.opts = { ...DEFAULT_OPTS, ...opts };
+    this.opts = { ...brainOptionsFromEnv(), ...opts };
     world.on((m) => {
       if (m.kind === 'event' && m.event.actor !== 'agent' && WAKING_EVENTS.has(m.event.type)) this.nudged = true;
     });

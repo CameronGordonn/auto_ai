@@ -4,12 +4,12 @@ import type { ClientMessage, ServerMessage } from '../../../shared/types.js';
 import type { World } from '../world/world.js';
 import { cleanInput } from '../safety/text.js';
 import { clientIp, RateLimiter } from './limits.js';
+import { envNumber } from '../settings.js';
 
 export const OFFERING_KINDS = ['note', 'flower', 'seed', 'berry', 'shell', 'trinket', 'drawing', 'nectar'] as const;
 const CHAT_GAP_MS = 15_000;
 const OFFERING_GAP_MS = 3 * 60_000;
 const MAX_CLIENTS_PER_IP = 4;
-const MAX_CLIENTS = Number(process.env.MAX_WS_CLIENTS ?? 500);
 /** Any message, per connection: a burst allowance, then the socket is closed. */
 const MSG_BURST = 30;
 const MSG_WINDOW_MS = 10_000;
@@ -44,6 +44,7 @@ export function cleanVisitorName(raw: unknown, beingName = ''): string {
 
 export function attachWebSocket(server: Server, world: World, count?: (key: 'visits' | 'chat' | 'offering') => void): { broadcast: (m: ServerMessage) => void; count: () => number } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
+  const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
   const visitors = new Set<Visitor>();
   // Rate limits are per IP so reconnecting doesn't reset them.
   const lastByIp = new Map<string, { chat: number; offering: number }>();
@@ -85,7 +86,7 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
 
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     const ip = clientIp(req);
-    if (visitors.size >= MAX_CLIENTS) {
+    if (visitors.size >= maxClients) {
       ws.close(1013, 'the world is full, try again soon');
       return;
     }

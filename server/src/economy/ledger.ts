@@ -1,6 +1,7 @@
 // The being's wallet. Every thought is charged here; hard limits live in code, not in the prompt.
 import type { DB } from '../db.js';
 import type { Usage } from '../llm/provider.js';
+import { envNumber } from '../settings.js';
 
 /** USD per million tokens. Anthropic first-party prices as of 2026-11. */
 export const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
@@ -22,13 +23,13 @@ export interface LedgerConfig {
   localUsdPerMTok: number; // optional electricity estimate for local models
 }
 
-export function configFromEnv(env = process.env): LedgerConfig {
-  const num = (k: string, d: number) => (env[k] !== undefined ? Number(env[k]) : d);
+/** Throws a SettingsError on a value that isn't a valid number, so a typo can never turn off the caps. */
+export function configFromEnv(env: Record<string, string | undefined> = process.env): LedgerConfig {
   return {
-    startUsd: num('WALLET_START_USD', 50),
-    dailyCapUsd: num('DAILY_CAP_USD', 3),
-    hibernateBelowUsd: num('HIBERNATE_BELOW_USD', 0.25),
-    localUsdPerMTok: num('LOCAL_USD_PER_MTOK', 0),
+    startUsd: envNumber(env, 'WALLET_START_USD', 50),
+    dailyCapUsd: envNumber(env, 'DAILY_CAP_USD', 3),
+    hibernateBelowUsd: envNumber(env, 'HIBERNATE_BELOW_USD', 0.25),
+    localUsdPerMTok: envNumber(env, 'LOCAL_USD_PER_MTOK', 0),
   };
 }
 

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { MODE_COST_HINT } from '../server/src/brain/prompt.js';
 import { configFromEnv, PRICES } from '../server/src/economy/ledger.js';
 import { Router } from '../server/src/llm/router.js';
+import { settingsProblems } from '../server/src/settings.js';
 import { estimateCall } from './lib/dry-run-core.js';
 
 const errors: string[] = [];
@@ -24,12 +25,10 @@ if (!key) {
 }
 
 // ---- money ----
-const num = (k: string) => (env[k] === undefined ? undefined : Number(env[k]));
-const cfg = configFromEnv(env);
-for (const k of ['WALLET_START_USD', 'DAILY_CAP_USD', 'HIBERNATE_BELOW_USD'] as const) {
-  const v = num(k);
-  if (v !== undefined && !(Number.isFinite(v) && v >= 0)) errors.push(`${k}=${env[k]} is not a non-negative number`);
-}
+// The same check the server runs before it starts (server/src/settings.ts).
+const problems = settingsProblems(env);
+errors.push(...problems);
+const cfg = problems.length ? configFromEnv({}) : configFromEnv(env);
 if (env.WALLET_START_USD === undefined) warnings.push(`WALLET_START_USD is not set, so the wallet starts at $${cfg.startUsd}. For a first run use WALLET_START_USD=1.`);
 else if (cfg.startUsd > 5) warnings.push(`WALLET_START_USD=${cfg.startUsd}. For a first run, $1 is plenty to see whether it behaves and what it costs.`);
 else ok.push(`wallet starts at $${cfg.startUsd}`);

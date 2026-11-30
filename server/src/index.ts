@@ -30,14 +30,20 @@ import { svgToPng } from './studio/export.js';
 import { thankYouCardPng } from './studio/thankyou.js';
 import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
-
-const PORT = Number(process.env.PORT ?? 8787);
+import { envNumber, settingsProblems } from './settings.js';
 
 // In production the keeper's desk is on the public internet: require a strong admin token.
 if (process.env.NODE_ENV === 'production' && (process.env.ADMIN_TOKEN ?? '').length < 24) {
   console.error('[server] refusing to start: NODE_ENV=production needs ADMIN_TOKEN of at least 24 characters (try: openssl rand -hex 32)');
   process.exit(1);
 }
+// A mistyped number (DAILY_CAP_USD=3usd) would otherwise become NaN and quietly switch off the limit it sets.
+const problems = settingsProblems(process.env);
+if (problems.length) {
+  console.error(`[server] refusing to start: ${problems.length === 1 ? 'a setting is' : 'some settings are'} invalid (fix or remove them in .env):\n  ${problems.join('\n  ')}`);
+  process.exit(1);
+}
+const PORT = envNumber(process.env, 'PORT', 8787);
 // rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
 const sentence = (t: string) => (/[.!?…"”]$/.test(t) ? t : `${t}.`);
 // /work/<id>: the island with that work's own link preview (kept-private works get the plain page).
@@ -121,7 +127,7 @@ const pollSocial = async () => {
 };
 if (socialClients.length) {
   setTimeout(() => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))), 20_000);
-  setInterval(() => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))), Number(process.env.SOCIAL_POLL_MINUTES ?? 10) * 60_000);
+  setInterval(() => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))), envNumber(process.env, 'SOCIAL_POLL_MINUTES', 10) * 60_000);
 }
 
 // Store income: poll Gumroad's sales API (no public webhook needed). Only the being's own listings count.
@@ -155,7 +161,7 @@ const sales = process.env.GUMROAD_TOKEN
 const pollSales = () => sales?.poll().catch((e) => console.warn('[gumroad] sales poll failed:', String(e).slice(0, 200)));
 if (sales) {
   setTimeout(pollSales, 5_000);
-  setInterval(pollSales, Number(process.env.SALES_POLL_MINUTES ?? 10) * 60_000);
+  setInterval(pollSales, envNumber(process.env, 'SALES_POLL_MINUTES', 10) * 60_000);
 }
 
 console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.normal} deep=${router.specs.deep}`);
@@ -165,7 +171,7 @@ const DAY_MS = 86400_000;
 const walletWatch = () => {
   const s = ledger.status();
   if (s.hibernating) void alerts.send('hibernating', `${beingName()} is hibernating`, `Its wallet is at $${s.balance.toFixed(2)}. Top it up from the keeper's desk.`, { priority: 'urgent', click: deskUrl, cooldownMs: DAY_MS });
-  else if (s.balance < Number(process.env.ALERT_LOW_WALLET_USD ?? 2)) void alerts.send('wallet-low', `${beingName()}'s wallet is low`, `$${s.balance.toFixed(2)} left, spending about $${s.burnPerDay.toFixed(2)} a day.`, { priority: 'high', click: deskUrl, cooldownMs: DAY_MS });
+  else if (s.balance < envNumber(process.env, 'ALERT_LOW_WALLET_USD', 2)) void alerts.send('wallet-low', `${beingName()}'s wallet is low`, `$${s.balance.toFixed(2)} left, spending about $${s.burnPerDay.toFixed(2)} a day.`, { priority: 'high', click: deskUrl, cooldownMs: DAY_MS });
   const last = ledger.lastSupport();
   if (last && Date.now() - last.at >= 30 * DAY_MS) void alerts.send('topup-due', 'Monthly top-up due', `Last top-up was ${Math.floor((Date.now() - last.at) / DAY_MS)} days ago ($${last.amount.toFixed(2)}).`, { click: deskUrl, cooldownMs: DAY_MS });
 };
@@ -181,7 +187,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => sendJson(re
 const readBody = (req: IncomingMessage) => readJsonBody(req);
 
 // Abuse limits (per client IP; see TRUST_PROXY in net/limits.ts).
-const apiLimiter = new RateLimiter(Number(process.env.API_RATE_PER_MIN ?? 240), 60_000);
+const apiLimiter = new RateLimiter(envNumber(process.env, 'API_RATE_PER_MIN', 240), 60_000);
 const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
 const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
 const adminFailures = new RateLimiter(10, 15 * 60_000); // wrong admin tokens per IP before a lockout

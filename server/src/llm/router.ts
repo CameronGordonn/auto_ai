@@ -6,6 +6,7 @@ import { AnthropicProvider, type Effort } from './anthropic.js';
 import { MockProvider } from './mock.js';
 import { OllamaProvider } from './ollama.js';
 import type { DecideRequest, Decision, LLMProvider } from './provider.js';
+import { envNumber } from '../settings.js';
 
 const DEFAULTS: Record<ThinkingMode, string> = {
   quick: 'anthropic:claude-haiku-5-5:low',
@@ -28,7 +29,7 @@ export function parseProvider(spec: string, opts: { cache?: boolean } = {}): LLM
   switch (kind) {
     case 'anthropic':
       return new AnthropicProvider(model, (effort as Effort) || 'low', {
-        ...(process.env.ANTHROPIC_MAX_TOKENS ? { maxTokens: Number(process.env.ANTHROPIC_MAX_TOKENS) } : {}),
+        ...(process.env.ANTHROPIC_MAX_TOKENS?.trim() ? { maxTokens: envNumber(process.env, 'ANTHROPIC_MAX_TOKENS', 0) } : {}),
         cache: opts.cache ?? true,
       });
     case 'ollama':
