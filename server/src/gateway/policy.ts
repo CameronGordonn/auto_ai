@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { CHANNELS_FOR_KIND, type Artifact } from '../studio/artifacts.js';
 import { canonical, hasLinkOrContact, variants } from '../safety/text.js';
+import { envNumber } from '../settings.js';
 
 export type Channel = 'github' | 'shop';
 export const CHANNELS: Channel[] = ['github', 'shop'];
@@ -36,9 +37,9 @@ export function gatewayConfigFromEnv(env = process.env): GatewayConfig {
   return {
     enabledChannels: list('GATEWAY_CHANNELS', ['github', 'shop']),
     autoApprove: list('GATEWAY_AUTO_APPROVE', []),
-    minPriceUsd: Number(env.MIN_PRICE_USD ?? 1),
-    maxPriceUsd: Number(env.MAX_PRICE_USD ?? 50),
-    maxProposalsPerDay: Number(env.MAX_PROPOSALS_PER_DAY ?? 3),
+    minPriceUsd: envNumber(env, 'MIN_PRICE_USD', 1),
+    maxPriceUsd: envNumber(env, 'MAX_PRICE_USD', 50),
+    maxProposalsPerDay: envNumber(env, 'MAX_PROPOSALS_PER_DAY', 3),
     blocklist: [...DEFAULT_BLOCKLIST, ...extra],
   };
 }

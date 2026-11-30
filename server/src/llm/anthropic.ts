@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { DecideRequest, Decision, LLMProvider, ToolCall, Usage } from './provider.js';
+import { envNumber } from '../settings.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -34,8 +35,8 @@ export interface AnthropicOptions {
 
 export function clientOptionsFromEnv(env = process.env): { maxRetries: number; timeout: number } {
   return {
-    maxRetries: env.ANTHROPIC_MAX_RETRIES !== undefined ? Number(env.ANTHROPIC_MAX_RETRIES) : 1,
-    timeout: (env.ANTHROPIC_TIMEOUT_S !== undefined ? Number(env.ANTHROPIC_TIMEOUT_S) : 180) * 1000,
+    maxRetries: envNumber(env, 'ANTHROPIC_MAX_RETRIES', 1),
+    timeout: envNumber(env, 'ANTHROPIC_TIMEOUT_S', 180) * 1000,
   };
 }
 

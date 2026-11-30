@@ -1,0 +1,78 @@
+// Numeric settings from the environment, checked before the server starts.
+// `Number('3usd')` is NaN, and every comparison with NaN is false: a typo in DAILY_CAP_USD would make
+// `spentToday >= cap` never true, silently removing the daily cap. So every number is read through here,
+// and the server refuses to start on a value outside its range.
+
+export interface NumberRule {
+  min: number;
+  max?: number;
+  integer?: boolean;
+}
+
+/** Every numeric setting the server reads, with the range it must be in. A blank value counts as not set. */
+export const NUMBER_SETTINGS: Record<string, NumberRule> = {
+  // the wallet (economy/ledger.ts)
+  WALLET_START_USD: { min: 0 },
+  DAILY_CAP_USD: { min: 0 },
+  HIBERNATE_BELOW_USD: { min: 0 },
+  LOCAL_USD_PER_MTOK: { min: 0 },
+  ALERT_LOW_WALLET_USD: { min: 0 },
+  // the gateway (gateway/policy.ts)
+  MIN_PRICE_USD: { min: 0 },
+  MAX_PRICE_USD: { min: 0 },
+  MAX_PROPOSALS_PER_DAY: { min: 0, integer: true },
+  // the brain's pace (brain/loop.ts); 0 would mean a moment on every 250 ms tick
+  THINK_INTERVAL_S: { min: 1 },
+  IDLE_MAX_INTERVAL_S: { min: 1 },
+  REFLECT_MIN_ACTIONS: { min: 1, integer: true },
+  // the model client (llm/)
+  ANTHROPIC_MAX_RETRIES: { min: 0, max: 10, integer: true },
+  ANTHROPIC_TIMEOUT_S: { min: 1 },
+  ANTHROPIC_MAX_TOKENS: { min: 1, integer: true },
+  // polling and limits (index.ts, net/); a NaN interval makes setInterval fire about every millisecond
+  SALES_POLL_MINUTES: { min: 1 },
+  SOCIAL_POLL_MINUTES: { min: 1 },
+  API_RATE_PER_MIN: { min: 1, integer: true },
+  MAX_WS_CLIENTS: { min: 1, integer: true },
+  PORT: { min: 1, max: 65535, integer: true },
+  HOSTING_USD_MONTH: { min: 0 },
+};
+
+export class SettingsError extends Error {}
+
+type Env = Record<string, string | undefined>;
+
+function problem(key: string, raw: string, rule: NumberRule): string | null {
+  const v = Number(raw);
+  const range = rule.max === undefined ? `at least ${rule.min}` : `between ${rule.min} and ${rule.max}`;
+  if (!Number.isFinite(v) || v < rule.min || (rule.max !== undefined && v > rule.max) || (rule.integer && !Number.isInteger(v))) {
+    return `${key}=${JSON.stringify(raw)} must be ${rule.integer ? 'a whole number ' : 'a number '}${range}`;
+  }
+  return null;
+}
+
+/** The numeric setting `key`, or `fallback` when it is not set. Throws a SettingsError when it is set but invalid. */
+export function envNumber(env: Env, key: keyof typeof NUMBER_SETTINGS & string, fallback: number): number {
+  const raw = env[key]?.trim();
+  if (raw === undefined || raw === '') return fallback;
+  const p = problem(key, raw, NUMBER_SETTINGS[key]);
+  if (p) throw new SettingsError(p);
+  return Number(raw);
+}
+
+/** Everything wrong with the numeric settings, so the server can name them all at once and refuse to start. */
+export function settingsProblems(env: Env): string[] {
+  const out: string[] = [];
+  for (const [key, rule] of Object.entries(NUMBER_SETTINGS)) {
+    const raw = env[key]?.trim();
+    if (raw === undefined || raw === '') continue;
+    const p = problem(key, raw, rule);
+    if (p) out.push(p);
+  }
+  if (!out.length) {
+    const lo = envNumber(env, 'MIN_PRICE_USD', 1);
+    const hi = envNumber(env, 'MAX_PRICE_USD', 50);
+    if (lo > hi) out.push(`MIN_PRICE_USD ($${lo}) must not be above MAX_PRICE_USD ($${hi})`);
+  }
+  return out;
+}
