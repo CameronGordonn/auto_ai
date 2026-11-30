@@ -27,8 +27,14 @@ export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'sou
 export type Compass = (typeof COMPASS)[number];
 /** Compass → angle on the ground plane (north = -z, east = +x). */
 export const COMPASS_ANGLE: Record<Compass, number> = {
-  north: -Math.PI / 2, northeast: -Math.PI / 4, east: 0, southeast: Math.PI / 4,
-  south: Math.PI / 2, southwest: (3 * Math.PI) / 4, west: Math.PI, northwest: (-3 * Math.PI) / 4,
+  north: -Math.PI / 2,
+  northeast: -Math.PI / 4,
+  east: 0,
+  southeast: Math.PI / 4,
+  south: Math.PI / 2,
+  southwest: (3 * Math.PI) / 4,
+  west: Math.PI,
+  northwest: (-3 * Math.PI) / 4,
 };
 
 /** World units per second for each way of moving. */
@@ -62,16 +68,37 @@ export const MAX_PLANTS_PER_LOCATION = 4;
 export const MAX_ITEMS_PER_LOCATION = 12;
 export const MAX_VISITOR_RECORDS = 2000;
 /** Hours for each plant to mature, then hours between yields once mature. */
-export const PLANT_GROWTH: Record<PlantKind, { matureHours: number; yieldEveryHours: number; yields: { kind: string; name: string; description: string } }> = {
-  berry_bush: { matureHours: 8, yieldEveryHours: 6, yields: { kind: 'berry', name: 'fresh berries', description: 'Berries from a bush you planted. Edible.' } },
-  flower: { matureHours: 4, yieldEveryHours: 8, yields: { kind: 'nectar', name: 'drop of nectar', description: 'Sweet nectar from a flower you planted. Edible.' } },
-  seed_grass: { matureHours: 6, yieldEveryHours: 12, yields: { kind: 'seed', name: 'grass seeds', description: 'Seeds from grass you planted. Edible, or plant them.' } },
+export const PLANT_GROWTH: Record<
+  PlantKind,
+  { matureHours: number; yieldEveryHours: number; yields: { kind: string; name: string; description: string } }
+> = {
+  berry_bush: {
+    matureHours: 8,
+    yieldEveryHours: 6,
+    yields: { kind: 'berry', name: 'fresh berries', description: 'Berries from a bush you planted. Edible.' },
+  },
+  flower: {
+    matureHours: 4,
+    yieldEveryHours: 8,
+    yields: { kind: 'nectar', name: 'drop of nectar', description: 'Sweet nectar from a flower you planted. Edible.' },
+  },
+  seed_grass: {
+    matureHours: 6,
+    yieldEveryHours: 12,
+    yields: { kind: 'seed', name: 'grass seeds', description: 'Seeds from grass you planted. Edible, or plant them.' },
+  },
 };
 
 /** Wild food that gathers again in the garden, one at a time: enough berries to nearly live on, not a feast; planting gives a reserve. */
 export const WILD_FOOD: Array<{ kind: string; name: string; description: string; locationId: string; everyHours: number }> = [
   { kind: 'berry', name: 'blue berries', description: 'A cluster of sour blue berries. Edible.', locationId: 'garden', everyHours: 6 },
-  { kind: 'seed', name: 'handful of seeds', description: 'Small speckled seeds. Edible, or plant them.', locationId: 'garden', everyHours: 24 },
+  {
+    kind: 'seed',
+    name: 'handful of seeds',
+    description: 'Small speckled seeds. Edible, or plant them.',
+    locationId: 'garden',
+    everyHours: 24,
+  },
 ];
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -425,7 +452,12 @@ export class World {
         const id = `p-${now.toString(36)}-${p.id.slice(-4)}`;
         this.items.set(id, { id, ...g.yields, locationId: p.locationId, heldByAgent: false, origin: 'plant', createdAt: now });
         itemsChanged = true;
-        this.emit({ type: 'grew', actor: 'world', text: `Your ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has new food: ${g.yields.name}.`, data: { itemId: id, plantId: p.id } });
+        this.emit({
+          type: 'grew',
+          actor: 'world',
+          text: `Your ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has new food: ${g.yields.name}.`,
+          data: { itemId: id, plantId: p.id },
+        });
       }
     }
     if (changed) this.worldChanged();
@@ -471,10 +503,22 @@ export class World {
 
   foodOutlook(now = Date.now()): Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> {
     const out: Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> = [];
-    for (const p of this.plants.values()) out.push({ source: 'plant', name: p.kind.replace('_', ' '), locationId: p.locationId, readyInMs: this.plantFoodInMs(p, now), growth: p.growth });
+    for (const p of this.plants.values())
+      out.push({
+        source: 'plant',
+        name: p.kind.replace('_', ' '),
+        locationId: p.locationId,
+        readyInMs: this.plantFoodInMs(p, now),
+        growth: p.growth,
+      });
     for (const w of WILD_FOOD) {
       const ripe = this.itemsAt(w.locationId).some((i) => i.kind === w.kind && i.origin === 'world');
-      out.push({ source: 'wild', name: w.name, locationId: w.locationId, readyInMs: ripe ? 0 : Math.max(0, this.lastWildAt[w.kind] + w.everyHours * 3600_000 - now) });
+      out.push({
+        source: 'wild',
+        name: w.name,
+        locationId: w.locationId,
+        readyInMs: ripe ? 0 : Math.max(0, this.lastWildAt[w.kind] + w.everyHours * 3600_000 - now),
+      });
     }
     return out.sort((x, y) => x.readyInMs - y.readyInMs);
   }
@@ -490,7 +534,16 @@ export class World {
       if (here.length >= MAX_ITEMS_PER_LOCATION) continue;
       this.lastWildAt[w.kind] = now;
       const id = `w-${now.toString(36)}-${w.kind}`;
-      this.items.set(id, { id, kind: w.kind, name: w.name, description: w.description, locationId: w.locationId, heldByAgent: false, origin: 'world', createdAt: now });
+      this.items.set(id, {
+        id,
+        kind: w.kind,
+        name: w.name,
+        description: w.description,
+        locationId: w.locationId,
+        heldByAgent: false,
+        origin: 'world',
+        createdAt: now,
+      });
       const what = w.kind === 'berry' ? 'Wild berries have ripened' : 'Wild seeds have gathered';
       this.emit({ type: 'grew', actor: 'world', text: `${what} in ${this.loc(w.locationId).name}.`, data: { itemId: id } });
       this.itemsChanged();
@@ -511,11 +564,7 @@ export class World {
       t.legProgress = move >= toEnd ? 1 : t.legProgress + move / len;
       remaining -= move;
       a.heading = Math.atan2(to[0] - from[0], to[2] - from[2]);
-      a.position = [
-        from[0] + (to[0] - from[0]) * t.legProgress,
-        0,
-        from[2] + (to[2] - from[2]) * t.legProgress,
-      ];
+      a.position = [from[0] + (to[0] - from[0]) * t.legProgress, 0, from[2] + (to[2] - from[2]) * t.legProgress];
       if (t.legProgress >= 1 - 1e-9) {
         t.leg++;
         t.legProgress = 0;

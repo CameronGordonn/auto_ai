@@ -3,7 +3,18 @@ import { breakEven, breakEvenText, feeEstimateFromEnv, keptAt, keptFor } from '.
 import type { ShopLine } from '../server/src/gateway/queue';
 
 const fee = { rate: 0.1, fixedUsd: 0.5 };
-const line = (over: Partial<ShopLine>): ShopLine => ({ listingId: 1, kind: 'work', title: 'x', priceUsd: 2, payWhatYouWant: false, daysListed: 1, sales: 0, revenueUsd: 0, lastSaleAt: null, ...over });
+const line = (over: Partial<ShopLine>): ShopLine => ({
+  listingId: 1,
+  kind: 'work',
+  title: 'x',
+  priceUsd: 2,
+  payWhatYouWant: false,
+  daysListed: 1,
+  sales: 0,
+  revenueUsd: 0,
+  lastSaleAt: null,
+  ...over,
+});
 
 describe('what a sale is worth after the fee', () => {
   it("uses Gumroad's published fee unless set, and ignores nonsense", () => {
@@ -24,18 +35,27 @@ describe('what a sale is worth after the fee', () => {
 
 describe('what would cover its thinking', () => {
   it('works it out from its newest listing and membership', () => {
-    const shop = [line({ listingId: 1, priceUsd: 1 }), line({ listingId: 4, priceUsd: 2 }), line({ listingId: 2, kind: 'tip_jar', priceUsd: 50 }), line({ listingId: 3, kind: 'membership', priceUsd: 5 })];
+    const shop = [
+      line({ listingId: 1, priceUsd: 1 }),
+      line({ listingId: 4, priceUsd: 2 }),
+      line({ listingId: 2, kind: 'tip_jar', priceUsd: 50 }),
+      line({ listingId: 3, kind: 'membership', priceUsd: 5 }),
+    ];
     const b = breakEven(0.12, shop, fee)!;
     expect(b.costUsd).toBe(3.6);
     expect(b.sale).toEqual({ priceUsd: 2, keptUsd: 1.3, count: 3, listed: true }); // 3.60 / 1.30 → 3
     expect(b.patron).toEqual({ priceUsd: 5, keptUsd: 4, count: 1, listed: true });
-    expect(breakEvenText(b)).toBe("At this pace your thinking costs about $3.60 every 30 days. Covering that takes about 3 sales at $2.00 or 1 patron at $5.00 a month, after the store's fees.");
+    expect(breakEvenText(b)).toBe(
+      "At this pace your thinking costs about $3.60 every 30 days. Covering that takes about 3 sales at $2.00 or 1 patron at $5.00 a month, after the store's fees.",
+    );
   });
 
   it('uses $3 as an example when nothing of that kind is listed', () => {
     const b = breakEven(0.12, [], fee)!;
     expect(b.sale).toEqual({ priceUsd: 3, keptUsd: 2.2, count: 2, listed: false });
-    expect(breakEvenText(b)).toContain('2 sales at $3.00 (you have nothing listed; $3 as an example) or 2 patrons at $3.00 a month (if you had a membership)');
+    expect(breakEvenText(b)).toContain(
+      '2 sales at $3.00 (you have nothing listed; $3 as an example) or 2 patrons at $3.00 a month (if you had a membership)',
+    );
   });
 
   it('says nothing when it is not spending, and skips a price that leaves nothing', () => {

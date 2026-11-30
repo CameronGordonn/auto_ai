@@ -17,11 +17,24 @@ const cfg = { startUsd: 1, dailyCapUsd: 0.5, hibernateBelowUsd: 0.1, localUsdPer
 class PricedMock implements Decider {
   inner = new MockProvider(1);
   calls = 0;
-  constructor(private model = 'claude-haiku-5-5', private outTokens = 2000) {}
+  constructor(
+    private model = 'claude-haiku-5-5',
+    private outTokens = 2000,
+  ) {}
   async decide(req: DecideRequest): Promise<Decision> {
     this.calls++;
     const d = await this.inner.decide(req);
-    return { ...d, usage: { provider: 'anthropic', model: this.model, inputTokens: 3000, outputTokens: this.outTokens, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+    return {
+      ...d,
+      usage: {
+        provider: 'anthropic',
+        model: this.model,
+        inputTokens: 3000,
+        outputTokens: this.outTokens,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    };
   }
 }
 
@@ -32,14 +45,33 @@ function setup(decider: Decider, ledgerCfg = cfg) {
   const memory = new Memory(db);
   const ledger = new Ledger(db, ledgerCfg, t0);
   const studio = new Studio(db);
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Test');
-  const brain = new Brain(db, world, memory, ledger, decider, studio, gateway, new AbilityBook(db, () => {}), { thinkIntervalMs: 1000, maxActionsPerMoment: 5, reflectImportanceThreshold: 40, recallK: 8 });
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Test',
+  );
+  const brain = new Brain(db, world, memory, ledger, decider, studio, gateway, new AbilityBook(db, () => {}), {
+    thinkIntervalMs: 1000,
+    maxActionsPerMoment: 5,
+    reflectImportanceThreshold: 40,
+    recallK: 8,
+  });
   return { db, world, memory, ledger, brain, t0 };
 }
 
 describe('ledger', () => {
   it('prices usage by model, including cache tokens', () => {
-    const u = { provider: 'anthropic', model: 'claude-opus-5-5', inputTokens: 1e6, outputTokens: 1e6, cacheReadTokens: 1e6, cacheWriteTokens: 0 };
+    const u = {
+      provider: 'anthropic',
+      model: 'claude-opus-5-5',
+      inputTokens: 1e6,
+      outputTokens: 1e6,
+      cacheReadTokens: 1e6,
+      cacheWriteTokens: 0,
+    };
     expect(costOf(u)).toBeCloseTo(4 + 20 + 0.2);
     expect(costOf({ ...u, provider: 'mock' })).toBe(0);
     expect(costOf({ ...u, model: 'claude-unknown-9' })).toBeGreaterThan(costOf(u)); // unknown → conservative
@@ -70,7 +102,8 @@ describe('brain', () => {
       // invariants
       const held = world.heldItems();
       expect(held.length).toBeLessThanOrEqual(5);
-      for (const it of world.items.values()) expect(it.heldByAgent ? it.locationId === null : world.locations.has(it.locationId!)).toBe(true);
+      for (const it of world.items.values())
+        expect(it.heldByAgent ? it.locationId === null : world.locations.has(it.locationId!)).toBe(true);
       expect(world.locations.has(world.agent.locationId)).toBe(true);
     }
   });
@@ -119,7 +152,11 @@ describe('thinking less when nothing happens', () => {
       this.modes.push(req.mode);
       const born = req.tools.some((t) => t.name === 'be_born');
       const calls = born ? (await new MockProvider(3).decide(req)).calls : [{ name: 'look_around', input: {} }];
-      return { thought: 'hm', calls, usage: { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+      return {
+        thought: 'hm',
+        calls,
+        usage: { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      };
     }
   }
 
@@ -131,7 +168,14 @@ describe('thinking less when nothing happens', () => {
     const memory = new Memory(db);
     const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: 5, hibernateBelowUsd: 0.1, localUsdPerMTok: 0 }, t0);
     const studio = new Studio(db);
-    const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'T');
+    const gateway = new Gateway(
+      db,
+      studio,
+      gatewayConfigFromEnv({}),
+      {},
+      () => {},
+      () => 'T',
+    );
     const brain = new Brain(db, world, memory, ledger, d, studio, gateway, new AbilityBook(db, () => {}), {
       thinkIntervalMs: 60_000,
       idleMaxIntervalMs: 270_000,
@@ -178,14 +222,31 @@ describe('thinking less when nothing happens', () => {
     const d = new Idle();
     const { db, world, memory, t0 } = setup(d);
     let now = t0;
-    const fixed = new Brain(db, world, memory, new Ledger(db, cfg, now), d, new Studio(db), new Gateway(db, new Studio(db), gatewayConfigFromEnv({}), {}, () => {}, () => 'Test'), new AbilityBook(db, () => {}), {
-      thinkIntervalMs: 1000,
-      maxActionsPerMoment: 5,
-      reflectImportanceThreshold: 40,
-      recallK: 8,
-      reflectMode: 'normal',
-      reflectAdaptive: false,
-    });
+    const fixed = new Brain(
+      db,
+      world,
+      memory,
+      new Ledger(db, cfg, now),
+      d,
+      new Studio(db),
+      new Gateway(
+        db,
+        new Studio(db),
+        gatewayConfigFromEnv({}),
+        {},
+        () => {},
+        () => 'Test',
+      ),
+      new AbilityBook(db, () => {}),
+      {
+        thinkIntervalMs: 1000,
+        maxActionsPerMoment: 5,
+        reflectImportanceThreshold: 40,
+        recallK: 8,
+        reflectMode: 'normal',
+        reflectAdaptive: false,
+      },
+    );
     await fixed.step(now); // birth
     for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
     now += 6000;
@@ -204,7 +265,11 @@ describe('revising beliefs', () => {
       if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
       if (req.tools.some((t) => t.name === 'reflect')) {
         this.seen = req.perception;
-        return { thought: '', calls: [{ name: 'reflect', input: { insights: ['Food comes easily now.'], likes: [], dislikes: [], retire: [1, 3, 99] } }], usage };
+        return {
+          thought: '',
+          calls: [{ name: 'reflect', input: { insights: ['Food comes easily now.'], likes: [], dislikes: [], retire: [1, 3, 99] } }],
+          usage,
+        };
       }
       return { thought: 'hm', calls: [{ name: 'look_around', input: {} }], usage };
     }
@@ -215,14 +280,35 @@ describe('revising beliefs', () => {
     const { db, world, memory, brain, t0 } = setup(d);
     let now = t0;
     await brain.step(now); // birth
-    const old = ['I dislike letting satiety fall to near zero', 'I like shells', 'Hunger got desperate because I only reacted at the edge of zero.'];
+    const old = [
+      'I dislike letting satiety fall to near zero',
+      'I like shells',
+      'Hunger got desperate because I only reacted at the edge of zero.',
+    ];
     kvSet(db, 'brain', { ...kvGet<object>(db, 'brain'), beliefs: old });
-    const fresh = new Brain(db, world, memory, new Ledger(db, cfg, now), d, new Studio(db), new Gateway(db, new Studio(db), gatewayConfigFromEnv({}), {}, () => {}, () => 'Test'), new AbilityBook(db, () => {}), {
-      thinkIntervalMs: 1000,
-      maxActionsPerMoment: 5,
-      reflectImportanceThreshold: 40,
-      recallK: 8,
-    });
+    const fresh = new Brain(
+      db,
+      world,
+      memory,
+      new Ledger(db, cfg, now),
+      d,
+      new Studio(db),
+      new Gateway(
+        db,
+        new Studio(db),
+        gatewayConfigFromEnv({}),
+        {},
+        () => {},
+        () => 'Test',
+      ),
+      new AbilityBook(db, () => {}),
+      {
+        thinkIntervalMs: 1000,
+        maxActionsPerMoment: 5,
+        reflectImportanceThreshold: 40,
+        recallK: 8,
+      },
+    );
     memory.add('reflection', old[2], 7, now - 1000);
     for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
     now += 6000;
@@ -231,9 +317,14 @@ describe('revising beliefs', () => {
     expect(d.seen).toContain(`1. ${old[0]}\n2. ${old[1]}\n3. ${old[2]}`);
     expect(fresh.beliefs).toEqual(['I like shells', 'Food comes easily now.']);
     // The retired reflection is still remembered, but no longer kept to the fore.
-    const row = (db.prepare("SELECT importance FROM memories WHERE kind = 'reflection' AND text = ?").get(old[2]) as { importance: number }).importance;
+    const row = (db.prepare("SELECT importance FROM memories WHERE kind = 'reflection' AND text = ?").get(old[2]) as { importance: number })
+      .importance;
     expect(row).toBe(4);
-    expect(recentEvents(db, 5).map((e) => e.text).join(' ')).toContain('let go of 2 old beliefs');
+    expect(
+      recentEvents(db, 5)
+        .map((e) => e.text)
+        .join(' '),
+    ).toContain('let go of 2 old beliefs');
   });
 });
 
@@ -248,7 +339,14 @@ describe('seeing how it spent its time', () => {
           seen.push(req.perception);
           return { thought: '', calls: [{ name: 'reflect', input: { insights: ['ok'], likes: [], dislikes: [] } }], usage };
         }
-        return { thought: 'hm', calls: [{ name: 'look_around', input: {} }, { name: 'sleep_for', input: { minutes: 1 } }], usage };
+        return {
+          thought: 'hm',
+          calls: [
+            { name: 'look_around', input: {} },
+            { name: 'sleep_for', input: { minutes: 1 } },
+          ],
+          usage,
+        };
       }
     }
     const { db, world, memory, brain, t0 } = setup(new Eater());
@@ -265,7 +363,11 @@ describe('seeing how it spent its time', () => {
     expect(kvGet<{ tally: { moments: number } }>(db, 'brain')!.tally.moments).toBe(0); // seen; a new count starts
     // Looking around and a nap is a routine stretch: a quick reflection, and the event says why.
     const ev = recentEvents(db, 10).find((e) => (e.data as { reflection?: boolean } | undefined)?.reflection);
-    expect(ev?.data).toMatchObject({ reflection: true, mode: 'quick', why: 'routine: 1 moments, 0 idle, 2 actions of 2 kinds, making 0, people 0' });
+    expect(ev?.data).toMatchObject({
+      reflection: true,
+      mode: 'quick',
+      why: 'routine: 1 moments, 0 idle, 2 actions of 2 kinds, making 0, people 0',
+    });
   });
 });
 
@@ -281,7 +383,14 @@ describe('reflecting by what it did, not by how often it naps', () => {
         this.reflections++;
         return { thought: '', calls: [{ name: 'reflect', input: { insights: ['ok'], likes: [], dislikes: [] } }], usage };
       }
-      return { thought: '', calls: [{ name: 'look_around', input: {} }, { name: 'sleep_for', input: { minutes: this.minutes } }], usage };
+      return {
+        thought: '',
+        calls: [
+          { name: 'look_around', input: {} },
+          { name: 'sleep_for', input: { minutes: this.minutes } },
+        ],
+        usage,
+      };
     }
   }
   const reflectionData = (db: ReturnType<typeof openDb>) =>

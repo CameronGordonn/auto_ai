@@ -18,10 +18,42 @@ export interface GatewayConfig {
 
 // Starter blocklist: famous trademarks/franchises and impersonation words. Extend via BLOCKLIST_FILE.
 const DEFAULT_BLOCKLIST = [
-  'disney', 'pixar', 'marvel', 'star wars', 'pokemon', 'pokémon', 'pikachu', 'nintendo', 'super mario', 'zelda', 'hello kitty',
-  'sanrio', 'mickey mouse', 'batman', 'superman', 'spider-man', 'harry potter', 'hogwarts', 'ghibli', 'totoro', 'lego', 'barbie',
-  'coca-cola', 'google', 'microsoft', 'openai', 'anthropic', 'claude', 'chatgpt', 'official', 'licensed', 'nft', 'crypto',
-  'airdrop', 'investment', 'guaranteed',
+  'disney',
+  'pixar',
+  'marvel',
+  'star wars',
+  'pokemon',
+  'pokémon',
+  'pikachu',
+  'nintendo',
+  'super mario',
+  'zelda',
+  'hello kitty',
+  'sanrio',
+  'mickey mouse',
+  'batman',
+  'superman',
+  'spider-man',
+  'harry potter',
+  'hogwarts',
+  'ghibli',
+  'totoro',
+  'lego',
+  'barbie',
+  'coca-cola',
+  'google',
+  'microsoft',
+  'openai',
+  'anthropic',
+  'claude',
+  'chatgpt',
+  'official',
+  'licensed',
+  'nft',
+  'crypto',
+  'airdrop',
+  'investment',
+  'guaranteed',
 ];
 
 export function gatewayConfigFromEnv(env = process.env): GatewayConfig {
@@ -83,15 +115,20 @@ export function checkProposal(p: ProposalInput, artifact: Artifact | undefined, 
   if (!cfg.enabledChannels.includes(channel)) errs.push(`the ${channel} channel is not open yet`);
   if (!artifact) return [...errs, 'no such work'];
   if (artifact.status === 'proposed' || artifact.status === 'released') errs.push(`that work is already ${artifact.status}`);
-  if (!CHANNELS_FOR_KIND[artifact.kind].includes(channel)) errs.push(`${artifact.kind} can only go to ${CHANNELS_FOR_KIND[artifact.kind].join(' or ')}`);
+  if (!CHANNELS_FOR_KIND[artifact.kind].includes(channel))
+    errs.push(`${artifact.kind} can only go to ${CHANNELS_FOR_KIND[artifact.kind].join(' or ')}`);
   if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
 
   if (channel === 'shop') errs.push(...priceErrors(p.priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd));
   else if (p.priceUsd !== 0) errs.push('github releases are free (price 0)'); // also rejects NaN
 
-  if (artifact.kind === 'writing' && hasLinkOrContact(artifact.content)) errs.push('no links, web addresses or contact details in releases');
+  if (artifact.kind === 'writing' && hasLinkOrContact(artifact.content))
+    errs.push('no links, web addresses or contact details in releases');
   // Art is a drawing program (no words besides title/statement); other kinds are checked in full.
-  const content = artifact.kind === 'art' ? artifact.title + ' ' + artifact.statement : artifact.title + ' ' + artifact.statement + ' ' + artifact.content;
+  const content =
+    artifact.kind === 'art'
+      ? artifact.title + ' ' + artifact.statement
+      : artifact.title + ' ' + artifact.statement + ' ' + artifact.content;
   errs.push(...textErrors(String(p.title ?? '').trim(), String(p.description ?? '').trim(), content, cfg));
   return [...new Set(errs)];
 }
@@ -126,7 +163,8 @@ export function checkBundle(p: BundleInput, artifacts: Array<Artifact | undefine
   const errs: string[] = [];
   if (!cfg.enabledChannels.includes('shop')) errs.push('the shop channel is not open yet');
   if (proposalsToday >= cfg.maxProposalsPerDay) errs.push(`at most ${cfg.maxProposalsPerDay} proposals per day`);
-  if (!Array.isArray(p.artifactIds) || p.artifactIds.length < 2 || p.artifactIds.length > MAX_BUNDLE_SIZE) errs.push(`a bundle holds 2 to ${MAX_BUNDLE_SIZE} works`);
+  if (!Array.isArray(p.artifactIds) || p.artifactIds.length < 2 || p.artifactIds.length > MAX_BUNDLE_SIZE)
+    errs.push(`a bundle holds 2 to ${MAX_BUNDLE_SIZE} works`);
   if (new Set(p.artifactIds).size !== p.artifactIds.length) errs.push('a work appears twice');
   for (const [i, a] of artifacts.entries()) {
     if (!a) errs.push(`no work #${p.artifactIds[i]}`);

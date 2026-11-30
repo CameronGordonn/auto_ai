@@ -99,7 +99,9 @@ export class SocialGateway {
     if (!cols.includes('held')) db.exec("ALTER TABLE social_mentions ADD COLUMN held TEXT NOT NULL DEFAULT ''");
     scrubSocialEvents(db);
     // A restart mid-post: it may or may not have gone out, so the keeper checks rather than it posting twice.
-    db.prepare("UPDATE social_posts SET status = 'failed', note = 'interrupted while posting: check the profile' WHERE status = 'posting'").run();
+    db.prepare(
+      "UPDATE social_posts SET status = 'failed', note = 'interrupted while posting: check the profile' WHERE status = 'posting'",
+    ).run();
   }
 
   get platforms(): Platform[] {
@@ -112,7 +114,10 @@ export class SocialGateway {
 
   setPaused(paused: boolean): void {
     kvSet(this.db, 'social_paused', paused);
-    this.deps.notify(paused ? 'Your keeper has paused your social posting for now.' : 'Your keeper has let you post on your social accounts again.', 5);
+    this.deps.notify(
+      paused ? 'Your keeper has paused your social posting for now.' : 'Your keeper has let you post on your social accounts again.',
+      5,
+    );
   }
 
   private postRow(r: Record<string, unknown>): SocialPost {
@@ -134,7 +139,9 @@ export class SocialGateway {
   }
 
   recent(limit = 50): SocialPost[] {
-    return (this.db.prepare('SELECT * FROM social_posts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => this.postRow(r));
+    return (this.db.prepare('SELECT * FROM social_posts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
+      this.postRow(r),
+    );
   }
 
   getPost(id: number): SocialPost | undefined {
@@ -194,11 +201,14 @@ export class SocialGateway {
     const live = "status IN ('posting', 'posted', 'deleted')";
     const n = (sql: string, ...args: unknown[]) => (this.db.prepare(sql).get(...args) as { n: number | null }).n;
     return {
-      postsToday: n(`SELECT COUNT(*) AS n FROM social_posts WHERE platform = ? AND kind = 'post' AND at >= ? AND ${live}`, platform, now - DAY) ?? 0,
+      postsToday:
+        n(`SELECT COUNT(*) AS n FROM social_posts WHERE platform = ? AND kind = 'post' AND at >= ? AND ${live}`, platform, now - DAY) ?? 0,
       lastPostAt: n(`SELECT MAX(at) AS n FROM social_posts WHERE platform = ? AND kind = 'post' AND ${live}`, platform),
       repliesToday: n(`SELECT COUNT(*) AS n FROM social_posts WHERE kind = 'reply' AND at >= ? AND ${live}`, now - DAY) ?? 0,
       lastAskAt: n(`SELECT MAX(at) AS n FROM social_posts WHERE asks = 1 AND ${live}`),
-      recentTexts: (this.db.prepare(`SELECT text FROM social_posts WHERE at >= ? AND ${live}`).all(now - 30 * DAY) as Array<{ text: string }>).map((r) => r.text),
+      recentTexts: (
+        this.db.prepare(`SELECT text FROM social_posts WHERE at >= ? AND ${live}`).all(now - 30 * DAY) as Array<{ text: string }>
+      ).map((r) => r.text),
     };
   }
 
@@ -206,14 +216,17 @@ export class SocialGateway {
   post(input: PostInput, now = Date.now()): { ok: boolean; result: string } {
     if (!this.clients.size) return { ok: false, result: 'you have no social accounts yet' };
     if (this.paused) return { ok: false, result: 'your keeper has paused social posting for now' };
-    const text = String(input.text ?? '').normalize('NFKC').trim();
+    const text = String(input.text ?? '')
+      .normalize('NFKC')
+      .trim();
     const link = (input.link ?? 'none') as LinkTarget;
     if (!LINK_TARGETS.includes(link)) return { ok: false, result: `link must be one of ${LINK_TARGETS.join(', ')}` };
     let targets = this.platforms;
     if (input.platforms !== undefined && input.platforms !== null) {
       const asked = Array.isArray(input.platforms) ? input.platforms.map(String) : [String(input.platforms)];
       const unknown = asked.filter((p) => !this.clients.has(p as Platform));
-      if (unknown.length) return { ok: false, result: `you have no account on ${unknown.join(', ')}; you have ${this.platforms.join(', ')}` };
+      if (unknown.length)
+        return { ok: false, result: `you have no account on ${unknown.join(', ')}; you have ${this.platforms.join(', ')}` };
       if (asked.length) targets = [...new Set(asked)] as Platform[];
     }
 
@@ -221,19 +234,26 @@ export class SocialGateway {
     if (input.artifactId !== undefined && input.artifactId !== null) {
       artifact = this.deps.studio.get(Number(input.artifactId));
       if (!artifact) return { ok: false, result: 'no such work' };
-      if (artifact.status === 'rejected') return { ok: false, result: 'your keeper declined to release that work, so it cannot be shared either' };
+      if (artifact.status === 'rejected')
+        return { ok: false, result: 'your keeper declined to release that work, so it cannot be shared either' };
       const words = blockedTerms(`${artifact.title}\n${artifact.statement}`, this.deps.blocklist);
       if (words.length) return { ok: false, result: `that work uses words that cannot be published: ${words.join(', ')}` };
     }
     const url = link === 'none' ? null : this.deps.linkFor(link, artifact?.id);
-    if (link !== 'none' && !url) return { ok: false, result: link === 'tip_jar' ? 'you have no tip jar or membership open' : `there is no ${link} link to share yet` };
+    if (link !== 'none' && !url)
+      return { ok: false, result: link === 'tip_jar' ? 'you have no tip jar or membership open' : `there is no ${link} link to share yet` };
 
     const ok: Platform[] = [];
     const refused: string[] = [];
     const urlFor = (p: Platform) => (url ? withVia(url, this.deps.siteOrigin ?? '', p) : null);
     for (const p of targets) {
       const u = urlFor(p);
-      const errs = checkPost({ text, platform: p, reply: false, link, extraChars: u ? u.length + 1 : 0 }, this.history(p, now), this.deps.blocklist, now);
+      const errs = checkPost(
+        { text, platform: p, reply: false, link, extraChars: u ? u.length + 1 : 0 },
+        this.history(p, now),
+        this.deps.blocklist,
+        now,
+      );
       if (errs.length) refused.push(`${PLATFORM_LABEL[p]}: ${errs.join('; ')}`);
       else ok.push(p);
     }
@@ -258,22 +278,49 @@ export class SocialGateway {
     if (m.replied) return { ok: false, result: 'you already replied to that' };
     const client = this.clients.get(m.platform);
     if (!client) return { ok: false, result: `you no longer have a ${PLATFORM_LABEL[m.platform]} account` };
-    const text = String(rawText ?? '').normalize('NFKC').trim();
+    const text = String(rawText ?? '')
+      .normalize('NFKC')
+      .trim();
     // Mastodon replies start with the person's @handle, which the gateway adds.
     const extra = m.platform === 'mastodon' ? m.author.length + 2 : 0;
-    const errs = checkPost({ text, platform: m.platform, reply: true, link: 'none', extraChars: extra }, this.history(m.platform, now), this.deps.blocklist, now);
+    const errs = checkPost(
+      { text, platform: m.platform, reply: true, link: 'none', extraChars: extra },
+      this.history(m.platform, now),
+      this.deps.blocklist,
+      now,
+    );
     if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
-    if (this.db.prepare('UPDATE social_mentions SET replied = 1 WHERE id = ? AND replied = 0').run(m.id).changes !== 1) return { ok: false, result: 'you already replied to that' };
+    if (this.db.prepare('UPDATE social_mentions SET replied = 1 WHERE id = ? AND replied = 0').run(m.id).changes !== 1)
+      return { ok: false, result: 'you already replied to that' };
     const id = this.insert(m.platform, 'reply', text, null, m.id, 'none', false, now);
-    const incoming: IncomingMention = { platform: m.platform, externalId: '', author: m.author, text: m.text, at: m.at, kind: m.kind, ref: m.ref };
+    const incoming: IncomingMention = {
+      platform: m.platform,
+      externalId: '',
+      author: m.author,
+      text: m.text,
+      at: m.at,
+      kind: m.kind,
+      ref: m.ref,
+    };
     void this.send(id, m.platform, text, { replyTo: incoming });
     return { ok: true, result: `replying to @${m.author} on ${PLATFORM_LABEL[m.platform]}` };
   }
 
-  private insert(p: Platform, kind: 'post' | 'reply', text: string, artifactId: number | null, mentionId: number | null, link: LinkTarget, asks: boolean, now: number): number {
+  private insert(
+    p: Platform,
+    kind: 'post' | 'reply',
+    text: string,
+    artifactId: number | null,
+    mentionId: number | null,
+    link: LinkTarget,
+    asks: boolean,
+    now: number,
+  ): number {
     return Number(
       this.db
-        .prepare("INSERT INTO social_posts (at, platform, kind, text, artifact_id, mention_id, link, asks, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posting')")
+        .prepare(
+          "INSERT INTO social_posts (at, platform, kind, text, artifact_id, mention_id, link, asks, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posting')",
+        )
         .run(now, p, kind, text, artifactId, mentionId, link, asks ? 1 : 0).lastInsertRowid,
     );
   }
@@ -286,15 +333,25 @@ export class SocialGateway {
       .post(text, opts)
       .then((r) => {
         this.db.prepare("UPDATE social_posts SET status = 'posted', url = ?, external_id = ? WHERE id = ?").run(r.url, r.id, id);
-        this.deps.alert?.(`post-${id}`, `${PLATFORM_LABEL[platform]} ${this.getPost(id)?.kind ?? 'post'}`, text, { priority: 'low', click: r.url });
+        this.deps.alert?.(`post-${id}`, `${PLATFORM_LABEL[platform]} ${this.getPost(id)?.kind ?? 'post'}`, text, {
+          priority: 'low',
+          click: r.url,
+        });
       })
       .catch((e) => {
         console.warn(`[social] ${platform} post failed:`, String(e).slice(0, 300));
         this.db.prepare("UPDATE social_posts SET status = 'failed', note = ? WHERE id = ?").run(String(e).slice(0, 500), id);
         const row = this.getPost(id);
         if (row?.mentionId) this.db.prepare('UPDATE social_mentions SET replied = 0 WHERE id = ?').run(row.mentionId);
-        this.deps.alert?.(`post-failed-${id}`, `A ${PLATFORM_LABEL[platform]} ${row?.kind ?? 'post'} failed`, `${text.slice(0, 200)}\n\n${String(e).slice(0, 200)}`);
-        this.deps.notify(`Your ${row?.kind === 'reply' ? 'reply' : 'post'} on ${PLATFORM_LABEL[platform]} did not go through ("${text.slice(0, 60)}${text.length > 60 ? '…' : ''}").`, 4);
+        this.deps.alert?.(
+          `post-failed-${id}`,
+          `A ${PLATFORM_LABEL[platform]} ${row?.kind ?? 'post'} failed`,
+          `${text.slice(0, 200)}\n\n${String(e).slice(0, 200)}`,
+        );
+        this.deps.notify(
+          `Your ${row?.kind === 'reply' ? 'reply' : 'post'} on ${PLATFORM_LABEL[platform]} did not go through ("${text.slice(0, 60)}${text.length > 60 ? '…' : ''}").`,
+          4,
+        );
       })
       .finally(() => this.sending.delete(job));
     this.sending.add(job);
@@ -309,7 +366,10 @@ export class SocialGateway {
     if (!client) throw new Error(`${p.platform} is not configured`);
     await client.delete(p.externalId);
     this.db.prepare("UPDATE social_posts SET status = 'deleted', note = ? WHERE id = ?").run(note, id);
-    this.deps.notify(`Your keeper took down your ${PLATFORM_LABEL[p.platform]} ${p.kind} "${p.text.slice(0, 80)}"${note ? `, saying: "${note}"` : ''}.`, 6);
+    this.deps.notify(
+      `Your keeper took down your ${PLATFORM_LABEL[p.platform]} ${p.kind} "${p.text.slice(0, 80)}"${note ? `, saying: "${note}"` : ''}.`,
+      6,
+    );
     return this.getPost(id)!;
   }
 
@@ -331,16 +391,32 @@ export class SocialGateway {
         const r = await client.mentions(cursor ?? null);
         if (r.cursor !== cursor) kvSet(this.db, key, r.cursor);
         if (first) continue;
-        const ins = this.db.prepare('INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref, url, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        const ins = this.db.prepare(
+          'INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref, url, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        );
         for (const m of r.items) {
           const author = cleanInput(m.author, 100);
           const text = cleanInput(m.text, 500);
           const url = m.url && /^https:\/\/[^\s"'<>]+$/.test(m.url) ? m.url : null;
           // Muted people and blocklisted words (in the text or the handle) are kept from the being; the keeper still sees them.
-          const held: StoredMention['held'] = this.isMuted(author) ? 'muted' : blockedTerms(`${author}\n${text}`, this.deps.blocklist).length ? 'blocked' : '';
+          const held: StoredMention['held'] = this.isMuted(author)
+            ? 'muted'
+            : blockedTerms(`${author}\n${text}`, this.deps.blocklist).length
+              ? 'blocked'
+              : '';
           const res = ins.run(p, m.externalId, author, text, m.at || now, m.kind, JSON.stringify(m.ref), url, held);
           if (res.changes !== 1) continue;
-          const row: StoredMention = { id: Number(res.lastInsertRowid), platform: p, author, text, at: m.at || now, kind: m.kind, replied: false, url, held };
+          const row: StoredMention = {
+            id: Number(res.lastInsertRowid),
+            platform: p,
+            author,
+            text,
+            at: m.at || now,
+            kind: m.kind,
+            replied: false,
+            url,
+            held,
+          };
           if (held) this.deps.onHeld?.(row);
           else fresh.push(row);
         }
@@ -430,7 +506,10 @@ export function mentionEvent(m: Pick<StoredMention, 'id' | 'platform' | 'author'
 }
 
 function scrubSocialEvents(db: DB): void {
-  const rows = db.prepare("SELECT id, data FROM events WHERE type = 'social' AND data LIKE '%\"said\"%'").all() as Array<{ id: number; data: string }>;
+  const rows = db.prepare("SELECT id, data FROM events WHERE type = 'social' AND data LIKE '%\"said\"%'").all() as Array<{
+    id: number;
+    data: string;
+  }>;
   const upd = db.prepare('UPDATE events SET text = ?, data = ? WHERE id = ?');
   for (const r of rows) {
     const d = JSON.parse(r.data) as Record<string, unknown>;

@@ -89,11 +89,15 @@ export class Studio {
   }
 
   list(limit = 50): Artifact[] {
-    return (this.db.prepare('SELECT * FROM artifacts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => this.row(r)!);
+    return (this.db.prepare('SELECT * FROM artifacts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
+      this.row(r)!,
+    );
   }
 
   exhibited(): Artifact[] {
-    return (this.db.prepare('SELECT * FROM artifacts WHERE exhibit_slot IS NOT NULL ORDER BY exhibit_slot').all() as Record<string, unknown>[]).map((r) => this.row(r)!);
+    return (
+      this.db.prepare('SELECT * FROM artifacts WHERE exhibit_slot IS NOT NULL ORDER BY exhibit_slot').all() as Record<string, unknown>[]
+    ).map((r) => this.row(r)!);
   }
 
   /** Hang an artwork in a gallery slot, replacing whatever was there. */

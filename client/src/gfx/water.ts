@@ -176,7 +176,14 @@ export function seaMaterial(): SeaMaterial {
     skyTop: { value: new THREE.Color() },
     skyHorizon: { value: new THREE.Color() },
   };
-  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, fog: true, depthWrite: true });
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    transparent: true,
+    fog: true,
+    depthWrite: true,
+  });
   return {
     material,
     setDepth(ground, seaLevel) {

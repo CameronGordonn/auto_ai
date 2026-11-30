@@ -33,8 +33,21 @@ export interface Ability {
 
 /** Actions a ritual may contain: things inside the world that are already validated and cheap. */
 export const RITUAL_TOOLS = [
-  'look_around', 'say', 'write_journal', 'remember', 'set_goal', 'pick_up', 'drop', 'eat',
-  'build', 'plant', 'leave_note', 'give_gift', 'perform', 'recall_visitor', 'check_shop',
+  'look_around',
+  'say',
+  'write_journal',
+  'remember',
+  'set_goal',
+  'pick_up',
+  'drop',
+  'eat',
+  'build',
+  'plant',
+  'leave_note',
+  'give_gift',
+  'perform',
+  'recall_visitor',
+  'check_shop',
 ] as const;
 export const MAX_RITUAL_STEPS = 6;
 export const MAX_ABILITY_PROPOSALS_PER_DAY = 2;
@@ -91,11 +104,14 @@ export class AbilityBook {
   }
 
   list(limit = 100): Ability[] {
-    return (this.db.prepare('SELECT * FROM abilities ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => this.row(r));
+    return (this.db.prepare('SELECT * FROM abilities ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
+      this.row(r),
+    );
   }
 
   activeRitual(name: string): Ability | undefined {
-    const r = this.db.prepare("SELECT * FROM abilities WHERE name = ? AND kind = 'ritual' AND status = 'active'").get(name) as Record<string, unknown> | undefined;
+    const r = this.db.prepare("SELECT * FROM abilities WHERE name = ? AND kind = 'ritual' AND status = 'active'").get(name) as
+      Record<string, unknown> | undefined;
     return r ? this.row(r) : undefined;
   }
 
@@ -109,10 +125,16 @@ export class AbilityBook {
   }
 
   propose(input: AbilityInput, now = Date.now()): { ok: boolean; result: string } {
-    const name = String(input.name ?? '').trim().toLowerCase();
+    const name = String(input.name ?? '')
+      .trim()
+      .toLowerCase();
     const kind = String(input.kind ?? '') as AbilityKind;
-    const description = String(input.description ?? '').trim().slice(0, 600);
-    const why = String(input.why ?? '').trim().slice(0, 600);
+    const description = String(input.description ?? '')
+      .trim()
+      .slice(0, 600);
+    const why = String(input.why ?? '')
+      .trim()
+      .slice(0, 600);
     const errs: string[] = [];
     if (!NAME.test(name)) errs.push('name must be 3-32 chars of lowercase letters, digits and _ (starting with a letter)');
     if (kind !== 'ritual' && kind !== 'request') errs.push('kind must be "ritual" or "request"');
@@ -124,7 +146,7 @@ export class AbilityBook {
     if (recent >= MAX_ABILITY_PROPOSALS_PER_DAY) errs.push(`at most ${MAX_ABILITY_PROPOSALS_PER_DAY} ability proposals a day`);
 
     let params: string[] = [];
-    let steps: RitualStep[] = [];
+    const steps: RitualStep[] = [];
     if (kind === 'ritual') {
       params = Array.isArray(input.params) ? input.params.map((p) => String(p)) : [];
       if (params.length > 3 || params.some((p) => !PARAM.test(p))) errs.push('params: up to 3 short lowercase names');
@@ -164,7 +186,9 @@ export class AbilityBook {
 
     const status: AbilityStatus = kind === 'ritual' && this.autoApproveRituals ? 'active' : 'pending';
     const info = this.db
-      .prepare('INSERT INTO abilities (at, name, kind, description, why, params, steps, status, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO abilities (at, name, kind, description, why, params, steps, status, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
       .run(now, name, kind, description, why, JSON.stringify(params), JSON.stringify(steps), status, status === 'active' ? now : null);
     const id = Number(info.lastInsertRowid);
     if (status === 'active') return { ok: true, result: `ritual "${name}" (#${id}) is now part of you. Use it with perform_ritual.` };
@@ -183,7 +207,9 @@ export class AbilityBook {
     for (const p of ability.params) if (args[p] === undefined) return `missing argument "${p}"`;
     return ability.steps.map((s) => ({
       tool: s.tool,
-      input: Object.fromEntries(Object.entries(s.input).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('$') ? args[v.slice(1)] : v])),
+      input: Object.fromEntries(
+        Object.entries(s.input).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('$') ? args[v.slice(1)] : v]),
+      ),
     }));
   }
 

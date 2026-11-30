@@ -1,0 +1,12 @@
+dist/
+build/
+data/
+node_modules/
+package-lock.json
+*.md
+client/public/
+server/assets/
+*.html
+*.css
+deploy/
+*.yml

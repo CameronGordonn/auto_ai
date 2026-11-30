@@ -34,6 +34,7 @@ async function embedFonts(doc: PDFDocument): Promise<Fonts> {
     return v;
   };
   const clean = (s: string) =>
+    // eslint-disable-next-line no-control-regex -- control characters are what it removes
     [...s.replace(/\t/g, '    ').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '')]
       .map((ch) => (ch === '\n' || ok(ch.codePointAt(0)!) ? ch : ch === '—' || ch === '–' ? '-' : ''))
       .join('');

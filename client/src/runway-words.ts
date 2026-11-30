@@ -33,7 +33,9 @@ export function spanWords(days: number): string {
  */
 export function walletHtml(w: WalletView, r: PublicRunway | undefined, name: string): string {
   const who = `<span class="being-name">${esc(name)}</span>`;
-  const support = r?.supportUrl ? ` <a href="${esc(r.supportUrl)}" target="_blank" rel="noopener" data-click="donate">Support ${who} →</a>` : '';
+  const support = r?.supportUrl
+    ? ` <a href="${esc(r.supportUrl)}" target="_blank" rel="noopener" data-click="donate">Support ${who} →</a>`
+    : '';
   const held =
     `<p title="Real money. Every thought costs a little.">Its wallet holds ${usd(w.balance)}${w.hibernating ? ', not enough to think, so it is hibernating' : ''}. ` +
     `It spent ${usd(w.spentToday)} today and earned ${usd(w.incomeLast7d)} this week.</p>`;

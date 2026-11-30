@@ -32,9 +32,21 @@ export function slotPos(l: Location, slot: number): [number, number] {
 }
 
 type Local = Omit<PhotoPart, 'at' | 'yaw'> & { at: Vec3; yaw?: number };
-const P = (shape: PhotoPart['shape'], at: Vec3, size: Vec3, color: string, more: Partial<PhotoPart> = {}): Local => ({ shape, at, size, color, ...more });
+const P = (shape: PhotoPart['shape'], at: Vec3, size: Vec3, color: string, more: Partial<PhotoPart> = {}): Local => ({
+  shape,
+  at,
+  size,
+  color,
+  ...more,
+});
 
-const GROUND_COLOR: Record<string, string | undefined> = { sand: '#d8c8a0', stone: '#9a958a', moss: '#5f8a4a', meadow: '#8fb06a', pond: '#cdbb92' };
+const GROUND_COLOR: Record<string, string | undefined> = {
+  sand: '#d8c8a0',
+  stone: '#9a958a',
+  moss: '#5f8a4a',
+  meadow: '#8fb06a',
+  pond: '#cdbb92',
+};
 
 /** A place's own building, roughly as the island draws it. */
 function placeParts(l: Location): Local[] {
@@ -45,7 +57,11 @@ function placeParts(l: Location): Local[] {
   switch (l.kind) {
     case 'burrow':
       out.push(P('cylinder', [0, 3.2, 0], [4.4, 6.5, 4.4], '#5e4433'), P('sphere', [0, 0.6, 2.2], [2.5, 1.3, 0.4], '#140f0b'));
-      out.push(P('sphere', [3, 7.4, 1], [6.8, 6.4, 6.8], '#4f7a45'), P('sphere', [-2.6, 7.8, -1.6], [6.4, 6, 6.4], '#4f7a45'), P('sphere', [0, 8.6, 0], [10, 9, 10], '#4f7a45'));
+      out.push(
+        P('sphere', [3, 7.4, 1], [6.8, 6.4, 6.8], '#4f7a45'),
+        P('sphere', [-2.6, 7.8, -1.6], [6.4, 6, 6.4], '#4f7a45'),
+        P('sphere', [0, 8.6, 0], [10, 9, 10], '#4f7a45'),
+      );
       out.push(P('sphere', [0.9, 2.1, 2.4], [0.36, 0.36, 0.36], '#ffcf7a', { glow: true }));
       break;
     case 'water':
@@ -56,10 +72,15 @@ function placeParts(l: Location): Local[] {
       }
       break;
     case 'steps':
-      for (let i = 0; i < 7; i++) out.push(P('box', [0, 0.28 + i * 0.55, -i * 1.05], [4.2 - i * 0.1, 0.55, 1.2], i % 2 ? '#8f8f80' : '#87917a'));
+      for (let i = 0; i < 7; i++)
+        out.push(P('box', [0, 0.28 + i * 0.55, -i * 1.05], [4.2 - i * 0.1, 0.55, 1.2], i % 2 ? '#8f8f80' : '#87917a'));
       break;
     case 'observatory':
-      out.push(P('cylinder', [0, 1.6, 0], [7.1, 3.2, 7.1], '#bdb6a6'), P('dome', [0, 4.9, 0], [6.8, 3.4, 6.8], '#c9c2b2'), P('cylinder', [1, 5.6, 0], [0.8, 4, 0.8], '#8a6a3a'));
+      out.push(
+        P('cylinder', [0, 1.6, 0], [7.1, 3.2, 7.1], '#bdb6a6'),
+        P('dome', [0, 4.9, 0], [6.8, 3.4, 6.8], '#c9c2b2'),
+        P('cylinder', [1, 5.6, 0], [0.8, 4, 0.8], '#8a6a3a'),
+      );
       out.push(P('box', [0, 1, 3.6], [1.2, 2, 0.2], '#4a3626'));
       break;
     case 'garden':
@@ -67,17 +88,25 @@ function placeParts(l: Location): Local[] {
         const a = (i / 7) * Math.PI * 2;
         const [x, z] = [Math.cos(a) * 3.5, Math.sin(a) * 3.5];
         const h = 1.2 + (i % 3) * 0.5;
-        out.push(P('sphere', [x, h * 0.55, z], [0.7, 0.7, 0.7], ['#e86aa0', '#f2c14e', '#a77be0'][i % 3]), P('capsule', [x, h / 2 + 0.2, z], [1.2, h + 0.4, 1.2], '#d8f3ea', { glass: true }));
+        out.push(
+          P('sphere', [x, h * 0.55, z], [0.7, 0.7, 0.7], ['#e86aa0', '#f2c14e', '#a77be0'][i % 3]),
+          P('capsule', [x, h / 2 + 0.2, z], [1.2, h + 0.4, 1.2], '#d8f3ea', { glass: true }),
+        );
       }
       break;
     case 'market': {
       const cloths = ['#c4553d', '#3d8ac4', '#c4a83d', '#5aa05a'];
       for (let i = 0; i < 4; i++) {
         const x = (i - 1.5) * 3;
-        out.push(P('box', [x, 0.5, 0], [2.2, 1, 1.2], '#8a6a4a'), P('cylinder', [x - 1, 1.2, -0.5], [0.1, 2.4, 0.1], '#5a4030'), P('cylinder', [x + 1, 1.2, -0.5], [0.1, 2.4, 0.1], '#5a4030'));
+        out.push(
+          P('box', [x, 0.5, 0], [2.2, 1, 1.2], '#8a6a4a'),
+          P('cylinder', [x - 1, 1.2, -0.5], [0.1, 2.4, 0.1], '#5a4030'),
+          P('cylinder', [x + 1, 1.2, -0.5], [0.1, 2.4, 0.1], '#5a4030'),
+        );
         out.push(P('box', [x, 2.4, 0], [2.6, 0.2, 1.9], cloths[i]));
       }
-      for (let i = 0; i < 9; i++) out.push(P('sphere', [(i - 4) * 1.4, 3.3 - Math.sin((i / 8) * Math.PI) * 0.5, 1.2], [0.34, 0.34, 0.34], '#ffcf7a', { glow: true }));
+      for (let i = 0; i < 9; i++)
+        out.push(P('sphere', [(i - 4) * 1.4, 3.3 - Math.sin((i / 8) * Math.PI) * 0.5, 1.2], [0.34, 0.34, 0.34], '#ffcf7a', { glow: true }));
       break;
     }
     case 'library': {
@@ -85,14 +114,19 @@ function placeParts(l: Location): Local[] {
       for (let i = 0; i < 3; i++) {
         const x = (i - 1) * 3.2;
         out.push(P('box', [x, 1.6, 0], [3, 3.2, 0.8], '#6e4f36'));
-        for (let row = 0; row < 3; row++) out.push(P('box', [x, 0.7 + row * 0.95, 0.42], [2.6, 0.6, 0.05], spines[(i + row) % spines.length]));
+        for (let row = 0; row < 3; row++)
+          out.push(P('box', [x, 0.7 + row * 0.95, 0.42], [2.6, 0.6, 0.05], spines[(i + row) % spines.length]));
       }
       break;
     }
     case 'tower':
       out.push(P('cylinder', [0, 7, 0], [1.9, 14, 1.9], '#cfc8b8'));
       for (let i = 0; i < 4; i++) out.push(P('cylinder', [0, 2 + i * 3, 0.01], [2.1, 0.6, 2.1], '#b2463c'));
-      out.push(P('cylinder', [0, 14.2, 0], [2.6, 0.4, 2.6], '#4a4a4a'), P('sphere', [0, 14.9, 0], [1, 1, 1], '#ff6b5a', { glow: true }), P('cone', [0, 15.9, 0], [2.2, 1, 2.2], '#3a3a3a'));
+      out.push(
+        P('cylinder', [0, 14.2, 0], [2.6, 0.4, 2.6], '#4a4a4a'),
+        P('sphere', [0, 14.9, 0], [1, 1, 1], '#ff6b5a', { glow: true }),
+        P('cone', [0, 15.9, 0], [2.2, 1, 2.2], '#3a3a3a'),
+      );
       break;
     case 'gallery':
       out.push(
@@ -102,7 +136,11 @@ function placeParts(l: Location): Local[] {
         P('box', [4.5, 2, 0], [0.4, 4, 6], '#ece6da'),
       );
       out.push(P('box', [0, 4.1, -3], [9.6, 0.25, 0.7], '#5a4030'));
-      for (let i = 0; i < 3; i++) out.push(P('box', [(i - 1) * 2.9, 2.2, -2.75], [2.5, 2.5, 0.1], '#3a2f25'), P('box', [(i - 1) * 2.9, 2.2, -2.7], [2.2, 2.2, 0.05], '#f8f6f0'));
+      for (let i = 0; i < 3; i++)
+        out.push(
+          P('box', [(i - 1) * 2.9, 2.2, -2.75], [2.5, 2.5, 0.1], '#3a2f25'),
+          P('box', [(i - 1) * 2.9, 2.2, -2.7], [2.2, 2.2, 0.05], '#f8f6f0'),
+        );
       break;
     case 'clearing':
       out.push(P('patch', [0, 0.1, 0], [6.8, 0, 6.8], WATER));
@@ -113,7 +151,13 @@ function placeParts(l: Location): Local[] {
 }
 
 function designParts(d: Design): Local[] {
-  return d.parts.map((p) => P(p.shape, p.at, p.size, p.color, { yaw: (-p.rot[1] * Math.PI) / 180, glow: p.material === 'glow', glass: p.material === 'glass' || p.material === 'water' }));
+  return d.parts.map((p) =>
+    P(p.shape, p.at, p.size, p.color, {
+      yaw: (-p.rot[1] * Math.PI) / 180,
+      glow: p.material === 'glow',
+      glass: p.material === 'glass' || p.material === 'water',
+    }),
+  );
 }
 
 function structureParts(st: Structure): Local[] {
@@ -122,7 +166,11 @@ function structureParts(st: Structure): Local[] {
   const wood = '#7a5a3e';
   switch (st.kind) {
     case 'bench':
-      return [P('box', [-0.9, 0.3, 0], [0.15, 0.6, 0.5], wood), P('box', [0.9, 0.3, 0], [0.15, 0.6, 0.5], wood), P('box', [0, 0.6, 0], [2.2, 0.15, 0.6], c)];
+      return [
+        P('box', [-0.9, 0.3, 0], [0.15, 0.6, 0.5], wood),
+        P('box', [0.9, 0.3, 0], [0.15, 0.6, 0.5], wood),
+        P('box', [0, 0.6, 0], [2.2, 0.15, 0.6], c),
+      ];
     case 'lantern':
       return [P('cylinder', [0, 1.2, 0], [0.18, 2.4, 0.18], wood), P('sphere', [0, 2.6, 0], [0.7, 0.7, 0.7], c, { glow: true })];
     case 'sculpture':
@@ -132,9 +180,14 @@ function structureParts(st: Structure): Local[] {
     case 'signpost':
       return [P('cylinder', [0, 0.95, 0], [0.18, 1.9, 0.18], wood), P('box', [0, 1.7, 0], [1.4, 0.5, 0.08], c)];
     case 'garden_bed':
-      return [P('box', [0, 0.15, 0], [2, 0.3, 1.2], wood), ...[0, 1, 2, 3, 4].map((i) => P('cone', [-0.7 + i * 0.35, 0.55, 0], [0.24, 0.4, 0.24], c))];
+      return [
+        P('box', [0, 0.15, 0], [2, 0.3, 1.2], wood),
+        ...[0, 1, 2, 3, 4].map((i) => P('cone', [-0.7 + i * 0.35, 0.55, 0], [0.24, 0.4, 0.24], c)),
+      ];
     case 'totem':
-      return [0, 1, 2].map((i) => P('cylinder', [0, 0.4 + i * 0.8, 0], [0.8 - i * 0.1, 0.8, 0.8 - i * 0.1], i % 2 ? c : wood)).concat(P('sphere', [0, 2.7, 0], [0.6, 0.6, 0.6], c));
+      return [0, 1, 2]
+        .map((i) => P('cylinder', [0, 0.4 + i * 0.8, 0], [0.8 - i * 0.1, 0.8, 0.8 - i * 0.1], i % 2 ? c : wood))
+        .concat(P('sphere', [0, 2.7, 0], [0.6, 0.6, 0.6], c));
     case 'arch':
       return [P('arch', [0, 0.72, 0], [2.9, 1.45, 0.3], c)];
     case 'wind_chime':
@@ -151,7 +204,9 @@ function plantParts(p: Plant): Local[] {
   switch (p.kind) {
     case 'berry_bush': {
       const out = [P('sphere', [0, 0.6 * g, 0], [1.4 * g, 1.2 * g, 1.4 * g], '#3f7a3a')];
-      if (p.growth >= 1) for (let i = 0; i < 5; i++) out.push(P('sphere', [Math.cos(i * 1.3) * 0.5, 0.5 + (i % 2) * 0.35, Math.sin(i * 1.3) * 0.5], [0.16, 0.16, 0.16], '#c0304a'));
+      if (p.growth >= 1)
+        for (let i = 0; i < 5; i++)
+          out.push(P('sphere', [Math.cos(i * 1.3) * 0.5, 0.5 + (i % 2) * 0.35, Math.sin(i * 1.3) * 0.5], [0.16, 0.16, 0.16], '#c0304a'));
       return out;
     }
     case 'flower':
@@ -198,9 +253,16 @@ function treeParts(t: TreeSpot): Local[] {
         P('sphere', [0, 4.9, 0], [2.6, 2.4, 2.6], treeTint(t, '#557a3f')),
       ];
     case 1:
-      return [trunk(2, 0.4), ...[0, 1, 2, 3].map((i) => P('cone', [0, 2 + i * 1.25, 0], [3.8 - i * 0.76, 2.2, 3.8 - i * 0.76], treeTint(t, '#3d6136')))];
+      return [
+        trunk(2, 0.4),
+        ...[0, 1, 2, 3].map((i) => P('cone', [0, 2 + i * 1.25, 0], [3.8 - i * 0.76, 2.2, 3.8 - i * 0.76], treeTint(t, '#3d6136'))),
+      ];
     case 2:
-      return [trunk(1, 0.3), P('sphere', [0.4, 1.5, 0], [2.2, 1.9, 2.2], treeTint(t, '#6a8a3e')), P('sphere', [-0.5, 1.8, 0.2], [2, 1.8, 2], treeTint(t, '#6a8a3e'))];
+      return [
+        trunk(1, 0.3),
+        P('sphere', [0.4, 1.5, 0], [2.2, 1.9, 2.2], treeTint(t, '#6a8a3e')),
+        P('sphere', [-0.5, 1.8, 0.2], [2, 1.8, 2], treeTint(t, '#6a8a3e')),
+      ];
   }
 }
 
@@ -209,7 +271,12 @@ function placeAt(parts: Local[], x: number, y: number, z: number, rotY: number, 
   const [c, s] = [Math.cos(rotY), Math.sin(rotY)];
   return parts.map((p) => {
     const [px, py, pz] = [p.at[0] * scale[0], p.at[1] * scale[1], p.at[2] * scale[2]];
-    return { ...p, at: [x + px * c + pz * s, y + py, z - px * s + pz * c], size: [p.size[0] * scale[0], p.size[1] * scale[1], p.size[2] * scale[2]], yaw: (p.yaw ?? 0) - rotY };
+    return {
+      ...p,
+      at: [x + px * c + pz * s, y + py, z - px * s + pz * c],
+      size: [p.size[0] * scale[0], p.size[1] * scale[1], p.size[2] * scale[2]],
+      yaw: (p.yaw ?? 0) - rotY,
+    };
   });
 }
 
@@ -255,7 +322,11 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number)
     const l = world.locations.get(st.locationId);
     if (!l) continue;
     const [x, z] = slotPos(l, st.slot);
-    add(placeAt(structureParts(st), x, l.position[1], z, Math.atan2(l.position[0] - x, l.position[2] - z)), st.kind === 'custom' ? st.name : `${st.name} (${st.kind.replace('_', ' ')})`, st.id);
+    add(
+      placeAt(structureParts(st), x, l.position[1], z, Math.atan2(l.position[0] - x, l.position[2] - z)),
+      st.kind === 'custom' ? st.name : `${st.name} (${st.kind.replace('_', ' ')})`,
+      st.id,
+    );
   }
   for (const p of world.plants.values()) {
     const l = world.locations.get(p.locationId);
@@ -268,7 +339,19 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number)
     if (!l || it.heldByAgent) continue;
     const ang = hash(it.id) * Math.PI * 2;
     const r = 2 + hash(it.id + 'r') * 2;
-    add([{ shape: 'sphere', at: [l.position[0] + Math.cos(ang) * r, l.position[1] + 0.18, l.position[2] + Math.sin(ang) * r], size: [0.35, 0.3, 0.35], yaw: 0, color: '#e0d4b8' }], SMALL[0], it.id);
+    add(
+      [
+        {
+          shape: 'sphere',
+          at: [l.position[0] + Math.cos(ang) * r, l.position[1] + 0.18, l.position[2] + Math.sin(ang) * r],
+          size: [0.35, 0.3, 0.35],
+          yaw: 0,
+          color: '#e0d4b8',
+        },
+      ],
+      SMALL[0],
+      it.id,
+    );
   }
 
   const dir = [Math.cos(facing), Math.sin(facing)];

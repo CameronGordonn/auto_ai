@@ -28,7 +28,9 @@ export function arrivals(totals: Record<string, number>): Partial<Record<ViaSour
 
 /** "Bluesky 3, links visitors shared 1", or '' when nobody came by a tagged link. */
 export function arrivalsText(a: Partial<Record<ViaSource, number>>): string {
-  return VIA_SOURCES.filter((v) => a[v]).map((v) => `${VIA_LABEL[v]} ${a[v]}`).join(', ');
+  return VIA_SOURCES.filter((v) => a[v])
+    .map((v) => `${VIA_LABEL[v]} ${a[v]}`)
+    .join(', ');
 }
 
 /** Add ?via=<source> to a link to the island itself (other links are returned unchanged). */
@@ -41,18 +43,26 @@ export function withVia(url: string, origin: string, via: ViaSource): string {
 
 export class Metrics {
   constructor(private db: DB) {
-    db.exec('CREATE TABLE IF NOT EXISTS metrics (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, key))');
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS metrics (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, key))',
+    );
   }
 
   bump(key: string, now = Date.now(), by = 1): void {
-    this.db.prepare('INSERT INTO metrics (day, key, n) VALUES (?, ?, ?) ON CONFLICT(day, key) DO UPDATE SET n = n + excluded.n').run(dayOf(now), key, by);
+    this.db
+      .prepare('INSERT INTO metrics (day, key, n) VALUES (?, ?, ?) ON CONFLICT(day, key) DO UPDATE SET n = n + excluded.n')
+      .run(dayOf(now), key, by);
   }
 
   /** day → key → count, for the given days (YYYY-MM-DD). */
   byDay(days: string[]): Record<string, Record<string, number>> {
     const out: Record<string, Record<string, number>> = Object.fromEntries(days.map((d) => [d, {}]));
     if (!days.length) return out;
-    const rows = this.db.prepare(`SELECT day, key, n FROM metrics WHERE day IN (${days.map(() => '?').join(',')})`).all(...days) as Array<{ day: string; key: string; n: number }>;
+    const rows = this.db.prepare(`SELECT day, key, n FROM metrics WHERE day IN (${days.map(() => '?').join(',')})`).all(...days) as Array<{
+      day: string;
+      key: string;
+      n: number;
+    }>;
     for (const r of rows) out[r.day][r.key] = r.n;
     return out;
   }

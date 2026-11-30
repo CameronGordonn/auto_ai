@@ -16,8 +16,42 @@ import { World } from '../server/src/world/world';
 
 describe('click counting', () => {
   it('accepts only known keys', () => {
-    for (const k of ['donate', 'studio_open', 'say_hello', 'buy:3', 'work_open:12', 'via:bluesky', 'via:mastodon', 'via:rss', 'via:share', 'via:hn', 'via:reddit', 'via:instagram', 'via:launch']) expect(isClickKey(k)).toBe(true);
-    for (const k of ['buy:', 'buy:x', 'visits', 'donate ', 'buy:1234567', '<script>', null, 7, 'via:', 'via:twitter', 'via:share ', 'via:bluesky|x', 'via:HN', 'via:hn ', 'via:launchpad', 'say_hello ', 'say_hello:1']) expect(isClickKey(k)).toBe(false);
+    for (const k of [
+      'donate',
+      'studio_open',
+      'say_hello',
+      'buy:3',
+      'work_open:12',
+      'via:bluesky',
+      'via:mastodon',
+      'via:rss',
+      'via:share',
+      'via:hn',
+      'via:reddit',
+      'via:instagram',
+      'via:launch',
+    ])
+      expect(isClickKey(k)).toBe(true);
+    for (const k of [
+      'buy:',
+      'buy:x',
+      'visits',
+      'donate ',
+      'buy:1234567',
+      '<script>',
+      null,
+      7,
+      'via:',
+      'via:twitter',
+      'via:share ',
+      'via:bluesky|x',
+      'via:HN',
+      'via:hn ',
+      'via:launchpad',
+      'say_hello ',
+      'say_hello:1',
+    ])
+      expect(isClickKey(k)).toBe(false);
   });
 
   it('tags only links to the island itself with ?via=', () => {
@@ -63,24 +97,61 @@ describe('the week in numbers', () => {
     const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 6 * 86400_000);
     const studio = new Studio(db);
     const metrics = new Metrics(db);
-    db.prepare("INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.5, '{}'), (?, 'income', 2.1, 'sale'), (?, 'support', 10, '')").run(now - 3600_000, now - 7200_000, now - 9000_000);
+    db.prepare(
+      "INSERT INTO ledger (at, kind, amount, detail) VALUES (?, 'compute', -0.5, '{}'), (?, 'income', 2.1, 'sale'), (?, 'support', 10, '')",
+    ).run(now - 3600_000, now - 7200_000, now - 9000_000);
     const song = studio.create({ kind: 'music', title: 'Lantern Song', statement: 'x', content: '{}', source: '' }, now - 86400_000);
     metrics.bump(`work_open:${song.id}`, now - 1000, 4);
     metrics.bump('work_open:999', now - 1000); // a work that no longer exists
-    db.prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)').run(now - 5000, 'chat', 'visitor', 'my secret is 1234', JSON.stringify({ visitor: 'Sam Private' }));
-    for (const k of ['visits', 'visits', 'chat', 'buy:1', 'buy:1', 'donate', 'via:bluesky', 'via:share', 'via:hn', 'say_hello', 'say_hello', 'say_hello']) metrics.bump(k, now - 1000);
+    db.prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)').run(
+      now - 5000,
+      'chat',
+      'visitor',
+      'my secret is 1234',
+      JSON.stringify({ visitor: 'Sam Private' }),
+    );
+    for (const k of [
+      'visits',
+      'visits',
+      'chat',
+      'buy:1',
+      'buy:1',
+      'donate',
+      'via:bluesky',
+      'via:share',
+      'via:hn',
+      'say_hello',
+      'say_hello',
+      'say_hello',
+    ])
+      metrics.bump(k, now - 1000);
     const r = buildReview(
       {
         db,
         beingName: 'Murmel',
         wallet: ledger.status(now),
         runway: ledger.runway(now),
-        shop: [{ listingId: 1, kind: 'work', title: 'A Tiny Echo', priceUsd: 2, payWhatYouWant: true, daysListed: 5, sales: 1, revenueUsd: 2.1, lastSaleAt: now - 7200_000 }],
+        shop: [
+          {
+            listingId: 1,
+            kind: 'work',
+            title: 'A Tiny Echo',
+            priceUsd: 2,
+            payWhatYouWant: true,
+            daysListed: 5,
+            sales: 1,
+            revenueUsd: 2.1,
+            lastSaleAt: now - 7200_000,
+          },
+        ],
         metrics,
         requests: [{ id: 1, name: 'sing', description: 'Sing to the tide', why: 'I want a voice', status: 'accepted', note: '', at: now }],
         beliefs: ['Small things matter.'],
         goal: 'make a song',
-        journal: [{ at: now - 1000, text: 'A good week.' }, { at: now - 30 * 86400_000, text: 'long ago' }],
+        journal: [
+          { at: now - 1000, text: 'A good week.' },
+          { at: now - 30 * 86400_000, text: 'long ago' },
+        ],
         version: 'abc123',
       },
       7,
@@ -106,11 +177,15 @@ describe('the week in numbers', () => {
     expect(text).toContain('Came through: Bluesky 1, links visitors shared 1, Hacker News 1.');
     expect(text).toContain('clicked to buy 2 times (most: "A Tiny Echo", 2)');
     expect(text).toContain('spent $0.50 thinking, earned $2.10, your keeper added $10.00');
-    expect(text).toContain('What you earned covered what you spent. On your busiest day\'s spending with no earnings, it would last about 32 days.');
+    expect(text).toContain(
+      "What you earned covered what you spent. On your busiest day's spending with no earnings, it would last about 32 days.",
+    );
     expect(text).toContain('Visitors opened your music 4 times (1 work).');
     // What would cover its thinking: the listing's one real sale left $2.10.
     expect(r.money.breakEven?.sale).toMatchObject({ priceUsd: 2, keptUsd: 2.1, listed: true });
-    expect(text).toMatch(/At this pace your thinking costs about \$\d+\.\d\d every 30 days\. Covering that takes about \d+ sales? at \$2\.00 or \d+ patrons? at \$3\.00 a month \(if you had a membership\), after the store's fees\./);
+    expect(text).toMatch(
+      /At this pace your thinking costs about \$\d+\.\d\d every 30 days\. Covering that takes about \d+ sales? at \$2\.00 or \d+ patrons? at \$3\.00 a month \(if you had a membership\), after the store's fees\./,
+    );
     expect(text).not.toContain('Compared with the week before');
   });
 
@@ -120,7 +195,19 @@ describe('the week in numbers', () => {
     const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 6 * 86400_000);
     new Studio(db);
     const metrics = new Metrics(db);
-    const deps = { db, beingName: 'Murmel', wallet: ledger.status(now), runway: ledger.runway(now), shop: [], metrics, requests: [], beliefs: [], goal: '', journal: [], version: 'v' };
+    const deps = {
+      db,
+      beingName: 'Murmel',
+      wallet: ledger.status(now),
+      runway: ledger.runway(now),
+      shop: [],
+      metrics,
+      requests: [],
+      beliefs: [],
+      goal: '',
+      journal: [],
+      version: 'v',
+    };
 
     // Before it has any accounts the table doesn't exist yet, and the line still says so.
     const none = buildReview(deps, 7, now);
@@ -147,7 +234,9 @@ describe('the week in numbers', () => {
     expect(r.posts).toEqual({ total: 4, byPlatform: { bluesky: 3, mastodon: 1 }, byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 } });
     expect(JSON.stringify(r)).not.toMatch(/Sam Private|secret/);
     const text = weekInNumbers(r);
-    expect(text).toContain('Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.');
+    expect(text).toContain(
+      'Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.',
+    );
     expect(text).toContain('Shop and tip-jar links go straight to the store, so visits through them cannot be counted.');
   });
 
@@ -172,7 +261,19 @@ describe('the week in numbers', () => {
     metrics.bump(`work_open:${b.id}`, now - 1000, 5);
     metrics.bump('work_open:1', now - 1000); // the old artwork
     const r = buildReview(
-      { db, beingName: 'Murmel', wallet: ledger.status(now), runway: ledger.runway(now), shop: [], metrics, requests: [], beliefs: [], goal: '', journal: [], version: 'x' },
+      {
+        db,
+        beingName: 'Murmel',
+        wallet: ledger.status(now),
+        runway: ledger.runway(now),
+        shop: [],
+        metrics,
+        requests: [],
+        beliefs: [],
+        goal: '',
+        journal: [],
+        version: 'x',
+      },
       7,
       now,
     );
@@ -182,11 +283,21 @@ describe('the week in numbers', () => {
     });
     expect(r.opensByKind).toEqual({ writing: { opens: 7, works: 2 }, art: { opens: 1, works: 1 } });
     // $7.50 left, $7.25 above the floor; $2 spent over 7 days, all on one day.
-    expect(r.money).toMatchObject({ balanceUsd: 7.5, runwayDays: 25, runwaySoonestDays: 3, hibernatesAround: '2027-02-11', netBurnPerDayUsd: 0.29 });
+    expect(r.money).toMatchObject({
+      balanceUsd: 7.5,
+      runwayDays: 25,
+      runwaySoonestDays: 3,
+      hibernatesAround: '2027-02-11',
+      netBurnPerDayUsd: 0.29,
+    });
     const text = weekInNumbers(r);
-    expect(text).toContain('it lasts about 25 days before you hibernate, until around 2027-02-11; at your busiest day\'s pace with no earnings, about 3.');
+    expect(text).toContain(
+      "it lasts about 25 days before you hibernate, until around 2027-02-11; at your busiest day's pace with no earnings, about 3.",
+    );
     expect(text).toContain('Visitors opened your writing 7 times (2 works), your art 1 time (1 work).');
-    expect(text).toContain('Compared with the week before: visits 3 (was 1), works made 2 (was 1), works opened 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).');
+    expect(text).toContain(
+      'Compared with the week before: visits 3 (was 1), works made 2 (was 1), works opened 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).',
+    );
   });
 });
 
@@ -257,7 +368,23 @@ describe('weekly look-back', () => {
     const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: 5, hibernateBelowUsd: 0.1, localUsdPerMTok: 0 }, t0);
     const studio = new Studio(db);
     const d = new Rec();
-    const brain = new Brain(db, world, memory, ledger, d, studio, new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'T'), new AbilityBook(db, () => {}));
+    const brain = new Brain(
+      db,
+      world,
+      memory,
+      ledger,
+      d,
+      studio,
+      new Gateway(
+        db,
+        studio,
+        gatewayConfigFromEnv({}),
+        {},
+        () => {},
+        () => 'T',
+      ),
+      new AbilityBook(db, () => {}),
+    );
     brain.weekInNumbers = () => 'Made: 1 piece of music.\nShop: people clicked to buy 4 times.';
 
     expect(await brain.maybeLookBack(t0)).toBe(false); // its first week starts now

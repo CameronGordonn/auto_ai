@@ -6,7 +6,14 @@ const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
 
 export class CameraNav {
   following = true;
-  private flight: { fromT: THREE.Vector3; fromP: THREE.Vector3; to: () => THREE.Vector3; offset: THREE.Vector3; t0: number; dur: number } | null = null;
+  private flight: {
+    fromT: THREE.Vector3;
+    fromP: THREE.Vector3;
+    to: () => THREE.Vector3;
+    offset: THREE.Vector3;
+    t0: number;
+    dur: number;
+  } | null = null;
   private listeners: Array<(following: boolean) => void> = [];
 
   constructor(
@@ -38,7 +45,14 @@ export class CameraNav {
     if (dir.lengthSq() < 1e-6) dir.set(1, 0, 1);
     dir.normalize();
     const offset = dir.multiplyScalar(Math.cos(elevation) * distance).setY(Math.sin(elevation) * distance);
-    this.flight = { fromT: this.controls.target.clone(), fromP: this.camera.position.clone(), to, offset, t0: performance.now(), dur: 1100 };
+    this.flight = {
+      fromT: this.controls.target.clone(),
+      fromP: this.camera.position.clone(),
+      to,
+      offset,
+      t0: performance.now(),
+      dur: 1100,
+    };
     this.setFollowing(follow);
   }
 
@@ -121,7 +135,10 @@ export class CameraNav {
     }
     const p = this.beingPos();
     if (this.following && p) {
-      const delta = p.clone().sub(this.controls.target).multiplyScalar(1 - Math.exp(-dt * 2.5));
+      const delta = p
+        .clone()
+        .sub(this.controls.target)
+        .multiplyScalar(1 - Math.exp(-dt * 2.5));
       this.controls.target.add(delta);
       this.camera.position.add(delta);
     }

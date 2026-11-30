@@ -12,7 +12,12 @@ let dir: string | null = null;
 function fontDir(): string {
   if (dir) return dir;
   const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [process.env.FONT_DIR, resolve(here, '../../assets/fonts'), resolve(here, '../server/assets/fonts'), resolve(process.cwd(), 'server/assets/fonts')];
+  const candidates = [
+    process.env.FONT_DIR,
+    resolve(here, '../../assets/fonts'),
+    resolve(here, '../server/assets/fonts'),
+    resolve(process.cwd(), 'server/assets/fonts'),
+  ];
   for (const c of candidates) if (c && existsSync(join(c, FILES.regular))) return (dir = c);
   throw new Error('bundled fonts not found (server/assets/fonts)');
 }

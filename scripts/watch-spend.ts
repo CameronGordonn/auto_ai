@@ -20,7 +20,11 @@ if (!existsSync(dbPath)) {
 function render(db: Database.Database): string {
   const rows = db.prepare('SELECT at, kind, amount, detail FROM ledger ORDER BY id').all() as LedgerRow[];
   const s = summarize(rows);
-  const events = db.prepare('SELECT at, type, text FROM events ORDER BY id DESC LIMIT 5').all() as Array<{ at: number; type: string; text: string }>;
+  const events = db.prepare('SELECT at, type, text FROM events ORDER BY id DESC LIMIT 5').all() as Array<{
+    at: number;
+    type: string;
+    text: string;
+  }>;
   const agentRow = db.prepare("SELECT value FROM kv WHERE key = 'agent'").get() as { value: string } | undefined;
   const agent = agentRow ? JSON.parse(agentRow.value) : null;
   const usd = (x: number, d = 4) => `$${x.toFixed(d)}`;

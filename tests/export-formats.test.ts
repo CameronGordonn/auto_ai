@@ -10,8 +10,21 @@ import { exportFiles } from '../server/src/studio/export';
 import { collectionPdf } from '../server/src/studio/pdf';
 import { renderScore, scoreToWav } from '../server/src/studio/synth';
 
-const work = (o: Partial<Artifact>): Artifact => ({ id: 7, at: 0, kind: 'writing', title: 'Low Tide', statement: 'I wrote this at dusk.', content: '', source: 'poem', status: 'released', exhibitSlot: null, ...o });
-const poem = work({ content: 'The water hums a note I almost know —\n“patient”, café, naïve.\n\n' + 'A long line of prose that wraps. '.repeat(120) + ' 🌊' });
+const work = (o: Partial<Artifact>): Artifact => ({
+  id: 7,
+  at: 0,
+  kind: 'writing',
+  title: 'Low Tide',
+  statement: 'I wrote this at dusk.',
+  content: '',
+  source: 'poem',
+  status: 'released',
+  exhibitSlot: null,
+  ...o,
+});
+const poem = work({
+  content: 'The water hums a note I almost know —\n“patient”, café, naïve.\n\n' + 'A long line of prose that wraps. '.repeat(120) + ' 🌊',
+});
 const score = { instrument: 'pluck', tempo: 120, notes: ['C4', 'E4', 'G4', 'C5'].map((pitch, i) => ({ pitch, beat: i, length: 1 })) };
 const song = work({ id: 8, kind: 'music', title: 'Lantern Song', source: '', content: JSON.stringify(score) });
 const pngSize = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
@@ -60,7 +73,7 @@ describe('what buyers get', () => {
     expect(night).not.toContain('#3f7fc4');
   });
 
-  it('covers are a page in the island\'s typeface, honest that an AI made them', () => {
+  it("covers are a page in the island's typeface, honest that an AI made them", () => {
     const svg = coverSvg(work({ title: 'Low <Tide> & "Echo"' }), 'Ilo');
     expect(svg).toContain('font-family="Crimson Text"');
     expect(svg).not.toContain('font-weight="bold"');
@@ -72,14 +85,27 @@ describe('what buyers get', () => {
   });
 
   it('a collection becomes one zine: title page, art pages, writing pages', async () => {
-    const art = work({ id: 3, kind: 'art', title: 'Sun', source: '{}', content: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="#fc8"/></svg>' });
+    const art = work({
+      id: 3,
+      kind: 'art',
+      title: 'Sun',
+      source: '{}',
+      content: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="#fc8"/></svg>',
+    });
     const doc = await PDFDocument.load(await collectionPdf('Tides', [art, work({ content: 'Short poem.' })], 'Ilo', 'All AI-made.'));
     expect(doc.getPageCount()).toBe(4); // title, art, poem, disclosure
   });
 
   it('music can be proposed for the shop and is listed with its cover', async () => {
     const cfg = gatewayConfigFromEnv({});
-    expect(checkProposal({ artifactId: 8, channel: 'shop', title: 'Lantern Song', description: 'A small tune for the lantern.', priceUsd: 3 }, { ...song, status: 'draft' }, cfg, 0)).toEqual([]);
+    expect(
+      checkProposal(
+        { artifactId: 8, channel: 'shop', title: 'Lantern Song', description: 'A small tune for the lantern.', priceUsd: 3 },
+        { ...song, status: 'draft' },
+        cfg,
+        0,
+      ),
+    ).toEqual([]);
     const calls: Array<{ url: string; body: string }> = [];
     const client = new GumroadClient('tok', (async (url: string, init?: RequestInit) => {
       calls.push({ url, body: String(init?.body ?? '') });
@@ -87,17 +113,32 @@ describe('what buyers get', () => {
     }) as unknown as typeof fetch);
     const uploaded: string[] = [];
     client.uploadFile = async (name: string) => (uploaded.push(name), `https://files/${name}`);
-    await new GumroadPublisher(client, { coverBaseUrl: 'https://murmel.example' }).publish({ kind: 'work', artifact: song, title: 'Lantern Song', description: 'A small tune.', priceUsd: 3, beingName: 'Ilo' });
+    await new GumroadPublisher(client, { coverBaseUrl: 'https://murmel.example' }).publish({
+      kind: 'work',
+      artifact: song,
+      title: 'Lantern Song',
+      description: 'A small tune.',
+      priceUsd: 3,
+      beingName: 'Ilo',
+    });
     expect(uploaded).toContain('lantern-song.wav');
     const create = new URLSearchParams(calls.find((c) => c.url.endsWith('/products'))!.body);
     expect(create.get('custom_summary')).toMatch(/WAV/);
-    expect(calls.some((c) => c.url.endsWith('/thumbnail') && new URLSearchParams(c.body).get('url') === 'https://murmel.example/api/artifacts/8/cover-square.png')).toBe(true);
-    await expect(new GumroadPublisher(client).publish({ kind: 'bundle', artifacts: [song, poem], title: 'Mix', description: 'x', priceUsd: 5 })).rejects.toThrow(/collection/);
+    expect(
+      calls.some(
+        (c) =>
+          c.url.endsWith('/thumbnail') &&
+          new URLSearchParams(c.body).get('url') === 'https://murmel.example/api/artifacts/8/cover-square.png',
+      ),
+    ).toBe(true);
+    await expect(
+      new GumroadPublisher(client).publish({ kind: 'bundle', artifacts: [song, poem], title: 'Mix', description: 'x', priceUsd: 5 }),
+    ).rejects.toThrow(/collection/);
   });
 });
 
 describe('runway estimate', () => {
-  it('averages over the wallet\'s real age when it is younger than 3 days', () => {
+  it("averages over the wallet's real age when it is younger than 3 days", () => {
     const db = openDb(':memory:');
     const now = Date.now();
     const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now);

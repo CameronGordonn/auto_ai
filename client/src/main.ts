@@ -174,8 +174,13 @@ $('welcome').addEventListener('keydown', (e) => {
   const f = [...$('welcome').querySelectorAll<HTMLElement>('button, summary, a[href]')].filter((el) => el.offsetParent !== null);
   if (!f.length) return;
   const [first, last] = [f[0], f[f.length - 1]];
-  if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus());
-  else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus());
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 });
 
 // Phones: the panel is a bottom sheet that can be pulled taller.
@@ -219,7 +224,10 @@ if (touchScreen) {
 // "You": a small wisp where you're standing when you walk around on your own.
 const wispMat = new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.85 });
 const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), wispMat);
-const wispHalo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.18, depthWrite: false }));
+const wispHalo = new THREE.Mesh(
+  new THREE.SphereGeometry(0.42, 16, 12),
+  new THREE.MeshBasicMaterial({ color: '#bff6ff', transparent: true, opacity: 0.18, depthWrite: false }),
+);
 wisp.add(wispHalo);
 wisp.visible = false;
 
@@ -251,10 +259,24 @@ const creatureShadow = contactShadow();
 const groundAt = (x: number, z: number) => Math.max(world!.heightAt(x, z), -0.2);
 
 const marker = new THREE.Group();
-const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+const ringMat = new THREE.MeshBasicMaterial({
+  color: '#ffd27a',
+  transparent: true,
+  opacity: 0.6,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
 const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 48).rotateX(-Math.PI / 2), ringMat);
 // A soft column of light that fades away upward, rather than a hard beam into the sky.
-const beamMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, alphaMap: fadeUp(), side: THREE.DoubleSide });
+const beamMat = new THREE.MeshBasicMaterial({
+  color: '#ffd27a',
+  transparent: true,
+  opacity: 0,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  alphaMap: fadeUp(),
+  side: THREE.DoubleSide,
+});
 const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 16, 20, 1, true).translate(0, 8, 0), beamMat);
 marker.add(ring, beam);
 
@@ -290,7 +312,9 @@ function ensureCreature(a: AgentState) {
   const box = new THREE.Box3().setFromObject(creature.group);
   tagHeight = Math.max(1.2, box.max.y + 0.35);
   // Its shadow spans its body, not its antennae and tails: the core's own width.
-  creatureShadow.setHalfWidth(new THREE.Box3().setFromObject(creature.body.children.find((o) => (o as THREE.Mesh).isMesh)!).getSize(new THREE.Vector3()).x / 2);
+  creatureShadow.setHalfWidth(
+    new THREE.Box3().setFromObject(creature.body.children.find((o) => (o as THREE.Mesh).isMesh)!).getSize(new THREE.Vector3()).x / 2,
+  );
   if (!creatureShadow.mesh.parent) world.scene.add(creatureShadow.mesh);
   creature.group.add(tag);
   tag.position.set(0, tagHeight, 0);
@@ -330,12 +354,16 @@ function renderAgent(a: AgentState) {
   tagEl.querySelector('b')!.textContent = a.identity.name || '';
   tagEl.querySelector('span')!.textContent =
     a.mode === 'sleeping' || a.mode === 'hibernating'
-      ? a.mode === 'sleeping' ? 'asleep' : 'hibernating'
+      ? a.mode === 'sleeping'
+        ? 'asleep'
+        : 'hibernating'
       : a.travel
         ? `on the way to ${placeName(a.travel.path.at(-1))}`
         : `at ${placeName(a.locationId)}`;
   // Its tag already names the place it's at, so that place's own label steps aside.
-  document.querySelectorAll<HTMLElement>('.place-label').forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
+  document
+    .querySelectorAll<HTMLElement>('.place-label')
+    .forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
   tagEl.hidden = a.mode === 'unborn';
   document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
   ($('chat-text') as HTMLInputElement).placeholder = `Say something to ${name}…`;
@@ -351,7 +379,13 @@ $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 const feed = $('feed');
 function addEvent(e: WorldEvent) {
   if (e.data?.social) setTimeout(() => void loadFollowLinks(), 8000); // its new post, once the platforms answer
-  if (e.type === 'action' && !e.data?.social && !e.text.startsWith('New goal') && !e.text.includes('wants a new ability') && !e.text.includes('leaves a note')) {
+  if (
+    e.type === 'action' &&
+    !e.data?.social &&
+    !e.text.startsWith('New goal') &&
+    !e.text.includes('wants a new ability') &&
+    !e.text.includes('leaves a note')
+  ) {
     if (e.data?.artifactId) refreshStudio();
     return; // keep the stream about the mind
   }
@@ -359,10 +393,12 @@ function addEvent(e: WorldEvent) {
   div.className = `ev ${e.type}${e.data?.social ? ' own-post' : ''}`;
   const me = storedName().toLowerCase();
   if (me && String(e.data?.visitor ?? '').toLowerCase() === me && e.actor !== 'visitor') div.classList.add('for-me');
-  const who = e.type === 'chat' ? `${esc(String(e.data?.visitor ?? 'visitor'))}: ` : e.type === 'said' ? `${esc(agent?.identity.name ?? '')}: ` : '';
+  const who =
+    e.type === 'chat' ? `${esc(String(e.data?.visitor ?? 'visitor'))}: ` : e.type === 'said' ? `${esc(agent?.identity.name ?? '')}: ` : '';
   div.innerHTML = `<time>${fmtTime(e.at)}</time>${who}${esc(e.text)}`;
   // Someone's post elsewhere: link to it rather than repeat their words here.
-  if (e.type === 'social' && typeof e.data?.url === 'string' && safeUrl(e.data.url)) div.insertAdjacentHTML('beforeend', ` <a href="${esc(e.data.url)}" target="_blank" rel="noopener nofollow ugc">see it</a>`);
+  if (e.type === 'social' && typeof e.data?.url === 'string' && safeUrl(e.data.url))
+    div.insertAdjacentHTML('beforeend', ` <a href="${esc(e.data.url)}" target="_blank" rel="noopener nofollow ugc">see it</a>`);
   if (e.type === 'performed' && e.data?.kind === 'writing') {
     const pre = document.createElement('blockquote');
     pre.textContent = String(e.data.text ?? '');
@@ -413,7 +449,9 @@ async function digestCard(): Promise<string> {
     const r = await fetch(`/api/digest${digestDay ? `?day=${encodeURIComponent(digestDay)}` : ''}`);
     if (!r.ok) return '';
     const d: DigestView = await r.json();
-    const label = d.today ? 'Today on the island' : new Date(`${d.day}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    const label = d.today
+      ? 'Today on the island'
+      : new Date(`${d.day}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
     return `<div class="digest"><div class="digest-head"><button type="button" data-day="${esc(d.prev)}" title="Day before">‹</button><b>${esc(label)}</b>${d.next ? `<button type="button" data-day="${esc(d.next)}" title="Next day">›</button>` : '<span></span>'}</div>${d.sentences.map((s) => `<p>${esc(s)}</p>`).join('')}${d.quote ? `<blockquote>${esc(d.quote)}</blockquote>` : ''}</div>`;
   } catch {
     return '';
@@ -421,12 +459,18 @@ async function digestCard(): Promise<string> {
 }
 
 async function loadJournal() {
-  const [entries, card] = await Promise.all([(await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>, digestCard()]);
+  const [entries, card] = await Promise.all([
+    (await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>,
+    digestCard(),
+  ]);
   $('journal').innerHTML =
     card +
     '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>' +
     (entries.length
-      ? entries.reverse().map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`).join('')
+      ? entries
+          .reverse()
+          .map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`)
+          .join('')
       : '<p class="ev">Nothing written yet. It writes in its journal when it stops to look back on its day.</p>');
 }
 $('journal').addEventListener('click', (e) => {
@@ -462,7 +506,13 @@ interface Listing {
 let listings: Listing[] = [];
 const safeUrl = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
 const priceText = (l: Listing) =>
-  l.kind === 'tip_jar' ? 'any amount' : l.kind === 'membership' ? `$${l.priceUsd ?? '?'} a month` : l.payWhatYouWant ? `$${l.priceUsd ?? 0} or more` : `$${l.priceUsd ?? '?'}`;
+  l.kind === 'tip_jar'
+    ? 'any amount'
+    : l.kind === 'membership'
+      ? `$${l.priceUsd ?? '?'} a month`
+      : l.payWhatYouWant
+        ? `$${l.priceUsd ?? 0} or more`
+        : `$${l.priceUsd ?? '?'}`;
 
 /** What's for sale, for the Support popover and the Studio's Buy links. */
 interface SocialPost {
@@ -474,8 +524,8 @@ interface SocialPost {
 
 /** Its own social accounts and posts: follow links (Support popover, welcome card) and the Posts tab. */
 async function loadFollowLinks() {
-  let accounts: Array<{ platform: string; handle: string; url: string }> = [];
-  let posts: SocialPost[] = [];
+  let accounts: Array<{ platform: string; handle: string; url: string }>;
+  let posts: SocialPost[];
   try {
     const d = await (await fetch('/api/social')).json();
     accounts = d.accounts ?? [];
@@ -485,10 +535,16 @@ async function loadFollowLinks() {
   }
   const links = accounts.filter((a) => safeUrl(a.url));
   const anchors = (cls = '') =>
-    links.map((a) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`).join(cls ? ' ' : ', ');
+    links
+      .map(
+        (a) =>
+          `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`,
+      )
+      .join(cls ? ' ' : ', ');
   const name = agent?.identity.name || 'it';
   $('follow-links').hidden = false;
-  $('follow-links').innerHTML = `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>.`;
+  $('follow-links').innerHTML =
+    `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>.`;
   $('welcome-follow').hidden = !links.length;
   $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
   const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
@@ -508,7 +564,9 @@ async function loadFollowLinks() {
           .join('')
       : `<p class="ev">${links.length ? 'Nothing posted yet.' : 'It has no social accounts yet.'}</p>`);
   // A work that isn't art has no picture: drop the empty image.
-  $('posts').querySelectorAll<HTMLImageElement>('img.post-art').forEach((img) => img.addEventListener('error', () => img.remove(), { once: true }));
+  $('posts')
+    .querySelectorAll<HTMLImageElement>('img.post-art')
+    .forEach((img) => img.addEventListener('error', () => img.remove(), { once: true }));
 }
 
 async function loadListings() {
@@ -539,7 +597,9 @@ async function loadListings() {
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
 const buyLink = (id: number) => {
   const l = listingFor(id);
-  return l ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy it for ${esc(priceText(l))}</a>` : '';
+  return l
+    ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy it for ${esc(priceText(l))}</a>`
+    : '';
 };
 
 async function loadStudio() {
@@ -550,7 +610,8 @@ async function loadStudio() {
     return;
   }
   const slots: Array<string | null> = [null, null, null];
-  for (const w of works) if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
+  for (const w of works)
+    if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
   world?.setExhibits(slots);
   const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
   const rest = featured ? works.filter((w) => w !== featured) : works;
@@ -569,9 +630,17 @@ async function loadStudio() {
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
 }
 
-const WORK_WORDS: Record<string, string> = { poem: 'A poem', story: 'A story', letter: 'A letter', essay: 'An essay', lyrics: 'Lyrics', journal_zine: 'A zine' };
+const WORK_WORDS: Record<string, string> = {
+  poem: 'A poem',
+  story: 'A story',
+  letter: 'A letter',
+  essay: 'An essay',
+  lyrics: 'Lyrics',
+  journal_zine: 'A zine',
+};
 /** "A poem", "A drawing", "Music": what a work is, to start a sentence. */
-const workWord = (w: WorkSummary) => (w.kind === 'art' ? 'A drawing' : w.kind === 'music' ? 'Music' : w.kind === 'code' ? 'Code' : (WORK_WORDS[w.source ?? ''] ?? 'Writing'));
+const workWord = (w: WorkSummary) =>
+  w.kind === 'art' ? 'A drawing' : w.kind === 'music' ? 'Music' : w.kind === 'code' ? 'Code' : (WORK_WORDS[w.source ?? ''] ?? 'Writing');
 
 /** A shared work, shown whole at the top of the Studio for whoever followed its link. */
 function plate(w: WorkSummary): string {
@@ -624,7 +693,14 @@ const highlighted: number | null = sharedWork;
 const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
-  const s = listingFor(w.id) ? 'for sale' : ({ draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<string, string>)[w.status] ?? w.status;
+  const s = listingFor(w.id)
+    ? 'for sale'
+    : ((
+        { draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<
+          string,
+          string
+        >
+      )[w.status] ?? w.status);
   return esc(s) + (w.exhibitSlot !== null ? ', on the gallery wall' : '');
 }
 
@@ -685,13 +761,16 @@ async function shareWork(id: number, title: string) {
 async function loadAbilities() {
   try {
     const [{ charter }, list] = await Promise.all([(await fetch('/api/charter')).json(), (await fetch('/api/abilities')).json()]);
-    const rows = (list as Array<{ name: string; kind: string; description: string; why: string; status: string; note: string; uses: number }>)
+    const rows = (
+      list as Array<{ name: string; kind: string; description: string; why: string; status: string; note: string; uses: number }>
+    )
       .map(
         (a) =>
           `<div class="ability ev"><b>${esc(a.name)}</b> <span class="status">${esc(a.kind)}, ${esc(a.status)}${a.kind === 'ritual' ? `, used ${a.uses} time${a.uses === 1 ? '' : 's'}` : ''}</span><br>${esc(a.description)}<br><em>Why: ${esc(a.why)}</em>${a.note ? `<br>Keeper: ${esc(a.note)}` : ''}</div>`,
       )
       .join('');
-    $('abilities').innerHTML = `<p class="hint">Abilities it chose for itself. Rituals combine things it can already do; requests ask for something new to be built.</p>${rows || '<p class="ev">It has not asked for anything yet.</p>'}<details><summary>Its charter</summary><pre class="charter">${esc(charter)}</pre></details>`;
+    $('abilities').innerHTML =
+      `<p class="hint">Abilities it chose for itself. Rituals combine things it can already do; requests ask for something new to be built.</p>${rows || '<p class="ev">It has not asked for anything yet.</p>'}<details><summary>Its charter</summary><pre class="charter">${esc(charter)}</pre></details>`;
   } catch {
     /* server restarting */
   }
@@ -715,18 +794,25 @@ function refreshStudio() {
 
 async function loadBeliefs() {
   const { beliefs } = await (await fetch('/api/mind')).json();
-  $('beliefs').innerHTML = beliefs.length ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>` : '<p class="ev">It has not reflected yet. Beliefs appear once it has looked back on a few days.</p>';
+  $('beliefs').innerHTML = beliefs.length
+    ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>`
+    : '<p class="ev">It has not reflected yet. Beliefs appear once it has looked back on a few days.</p>';
 }
 
 let activeTab = 'feed';
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   b.addEventListener('click', () => {
     activeTab = b.dataset.tab!;
-    document.querySelectorAll('#tabs button').forEach((x) => (x.classList.toggle('active', x === b), x.setAttribute('aria-selected', String(x === b))));
+    document
+      .querySelectorAll('#tabs button')
+      .forEach((x) => (x.classList.toggle('active', x === b), x.setAttribute('aria-selected', String(x === b))));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
     if (activeTab === 'journal') void loadJournal();
     if (activeTab === 'beliefs') void loadBeliefs();
-    if (activeTab === 'studio') (void loadStudio(), report('studio_open'));
+    if (activeTab === 'studio') {
+      void loadStudio();
+      report('studio_open');
+    }
     if (activeTab === 'abilities') void loadAbilities();
     if (activeTab === 'posts') void loadFollowLinks();
   }),
@@ -789,9 +875,9 @@ function connect() {
       }
       minimap.setLocations(m.locations);
       for (const l of m.locations) snapshotLocations.set(l.id, l);
-      for (const o of ($('offer-where') as HTMLSelectElement).options) o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
-    }
-    else if (m.type === 'event') {
+      for (const o of ($('offer-where') as HTMLSelectElement).options)
+        o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
+    } else if (m.type === 'event') {
       if (m.event.id === -1) toast(m.event.text);
       else addEvent(m.event);
     }
@@ -843,8 +929,12 @@ $('chat').addEventListener('submit', (e) => {
   if (!text) return;
   send({ type: 'chat', text });
   input.value = '';
-  if (agent?.mode === 'awake') toast(`${agent.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
-  else if (agent) toast(`${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; your words will be waiting when it wakes.`);
+  if (agent?.mode === 'awake')
+    toast(`${agent.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
+  else if (agent)
+    toast(
+      `${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; your words will be waiting when it wakes.`,
+    );
 });
 
 $('offer-form').addEventListener('submit', (e) => {
@@ -859,7 +949,9 @@ $('offer-form').addEventListener('submit', (e) => {
   ($('offer-name') as HTMLInputElement).value = '';
   ($('offer-desc') as HTMLInputElement).value = '';
   const where = $('offer-where') as HTMLSelectElement;
-  toast(`You left it at ${where.options[where.selectedIndex]?.text ?? 'the island'}. ${agent?.identity.name || 'It'} will find it when it passes by.`);
+  toast(
+    `You left it at ${where.options[where.selectedIndex]?.text ?? 'the island'}. ${agent?.identity.name || 'It'} will find it when it passes by.`,
+  );
 });
 
 const nameInput = $('visitor-name') as HTMLInputElement;
@@ -895,7 +987,10 @@ const projected = new THREE.Vector3();
 /** When the being is out of view, show a button at the screen edge pointing toward it. */
 function updateOffscreen() {
   if (!creature || !agent || agent.mode === 'unborn') return void (offscreen.hidden = true);
-  projected.copy(creature.group.position).setY(creature.group.position.y + 0.5).project(camera);
+  projected
+    .copy(creature.group.position)
+    .setY(creature.group.position.y + 0.5)
+    .project(camera);
   const behind = projected.z > 1;
   // The visible part of the world is the screen minus the side panel (or the bottom panel on phones).
   const panelOpen = !document.body.classList.contains('panel-closed');
@@ -950,7 +1045,11 @@ renderer.setAnimationLoop((ts) => {
     shownHeading += dh * (1 - Math.exp(-dt * 5));
     const asleep = agent.mode !== 'awake';
     const groundY = Math.max(world.heightAt(shownPos.x, shownPos.z), -0.2);
-    creature.group.position.set(shownPos.x, groundY + creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1), shownPos.z);
+    creature.group.position.set(
+      shownPos.x,
+      groundY + creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1),
+      shownPos.z,
+    );
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel, asleep);
     creature.setNight(world.night());

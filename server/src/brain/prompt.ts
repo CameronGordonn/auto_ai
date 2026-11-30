@@ -159,8 +159,21 @@ export function perception(p: PerceptionInput): string {
     `Items here:\n${items.length ? items.map(fmtItem).join('\n') : '- nothing'}`,
     `You are holding:\n${held.length ? held.map(fmtItem).join('\n') : '- nothing'}`,
     `Paths lead to: ${here.neighbors.map((n) => `${world.loc(n).name} [${n}]`).join(', ')}`,
-    `Built here:\n${world.structuresAt(here.id).map((st) => `- [${st.id}] ${st.kind.replace('_', ' ')} "${st.name}": ${st.description}`).join('\n') || '- nothing'}`,
-    `Growing here:\n${world.plantsAt(here.id).map((pl) => `- ${pl.kind.replace('_', ' ')} (${pl.growth >= 1 ? 'grown' : `${pct(pl.growth)} grown`}; ${pl.growth >= 1 ? 'next' : 'first'} food ${readyIn(world.plantFoodInMs(pl, now))})`).join('\n') || '- nothing'}`,
+    `Built here:\n${
+      world
+        .structuresAt(here.id)
+        .map((st) => `- [${st.id}] ${st.kind.replace('_', ' ')} "${st.name}": ${st.description}`)
+        .join('\n') || '- nothing'
+    }`,
+    `Growing here:\n${
+      world
+        .plantsAt(here.id)
+        .map(
+          (pl) =>
+            `- ${pl.kind.replace('_', ' ')} (${pl.growth >= 1 ? 'grown' : `${pct(pl.growth)} grown`}; ${pl.growth >= 1 ? 'next' : 'first'} food ${readyIn(world.plantFoodInMs(pl, now))})`,
+        )
+        .join('\n') || '- nothing'
+    }`,
     `Visitors here now: ${[...world.present.keys()].length ? [...world.present.keys()].map((k) => world.visitor(k)?.name ?? k).join(', ') : 'nobody'}.`,
     `Food on the island (when each source next gives food):\n${foodLines(world, now)}`,
     `Your body: energy ${pct(a.needs.energy)}, satiety ${pct(a.needs.satiety)}, mood ${moodWord(a.needs.mood)}.`,
@@ -187,7 +200,10 @@ export function perception(p: PerceptionInput): string {
     lines.push(
       'Your recent work:\n' +
         p.work
-          .map((w) => `- #${w.id} ${isPhotograph(w) ? 'photograph' : (WORK_NOUN[w.kind] ?? w.kind)}${w.kind === 'writing' ? ` (${w.source})` : ''} "${w.title}" (${w.status}${w.exhibitSlot !== null ? `, hanging in gallery slot ${w.exhibitSlot}` : ''})`)
+          .map(
+            (w) =>
+              `- #${w.id} ${isPhotograph(w) ? 'photograph' : (WORK_NOUN[w.kind] ?? w.kind)}${w.kind === 'writing' ? ` (${w.source})` : ''} "${w.title}" (${w.status}${w.exhibitSlot !== null ? `, hanging in gallery slot ${w.exhibitSlot}` : ''})`,
+          )
           .join('\n'),
     );
   }
@@ -197,7 +213,10 @@ export function perception(p: PerceptionInput): string {
       lines.push(
         'Abilities you chose:\n' +
           [
-            ...rituals.map((r) => `- ritual ${r.name}${r.params.length ? `(${r.params.join(', ')})` : ''}: ${r.description}${r.status === 'pending' ? ' [waiting for approval]' : ''}`),
+            ...rituals.map(
+              (r) =>
+                `- ritual ${r.name}${r.params.length ? `(${r.params.join(', ')})` : ''}: ${r.description}${r.status === 'pending' ? ' [waiting for approval]' : ''}`,
+            ),
             ...requests.map((r) => `- request ${r.name}: ${r.description} [${r.status}${r.note ? `: "${r.note}"` : ''}]`),
           ].join('\n'),
       );
@@ -217,18 +236,19 @@ export function perception(p: PerceptionInput): string {
   }
   if (p.proposals) lines.push(p.proposals);
   if (p.social) lines.push(p.social);
-  if (p.beliefs.length) lines.push(`What you have come to believe about yourself and your world:\n${p.beliefs.map((b) => `- ${b}`).join('\n')}`);
+  if (p.beliefs.length)
+    lines.push(`What you have come to believe about yourself and your world:\n${p.beliefs.map((b) => `- ${b}`).join('\n')}`);
   if (p.memories.length) {
-    lines.push(
-      'Things you remember:\n' +
-        p.memories.map((m) => `- (${relTime(now - m.at)}) ${m.text}`).join('\n'),
-    );
+    lines.push('Things you remember:\n' + p.memories.map((m) => `- (${relTime(now - m.at)}) ${m.text}`).join('\n'));
   }
   const hour = World.dayPhase(now) * 24;
   const night = hour >= 22 || hour < 6;
   const alone = world.present.size === 0;
   if (night && alone) lines.push('It is night and nobody is visiting. Sleep costs almost nothing; staying awake costs money.');
-  else if ((p.quietMinutes ?? 0) >= 10) lines.push(`Nothing has come from outside for about ${p.quietMinutes} minutes. While nothing happens you think less often, which saves money.`);
+  else if ((p.quietMinutes ?? 0) >= 10)
+    lines.push(
+      `Nothing has come from outside for about ${p.quietMinutes} minutes. While nothing happens you think less often, which saves money.`,
+    );
   lines.push('What do you do now?');
   return lines.join('\n\n');
 }

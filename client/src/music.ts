@@ -60,13 +60,25 @@ export function playScore(score: Score): number {
     const percussive = score.instrument === 'bell' || score.instrument === 'pluck';
     env.gain.setValueAtTime(0, start);
     env.gain.linearRampToValueAtTime(vel, start + 0.01);
-    if (percussive) env.gain.exponentialRampToValueAtTime(0.001, start + (score.instrument === 'bell' ? Math.max(dur, 1.2) : Math.min(dur, 0.6)));
+    if (percussive)
+      env.gain.exponentialRampToValueAtTime(0.001, start + (score.instrument === 'bell' ? Math.max(dur, 1.2) : Math.min(dur, 0.6)));
     else {
       env.gain.setTargetAtTime(vel * 0.6, start + 0.02, 0.1);
       env.gain.setTargetAtTime(0, start + dur, 0.06);
     }
     const voices: Array<[OscillatorType, number, number]> =
-      score.instrument === 'bell' ? [['sine', 1, 1], ['sine', 2.76, 0.4], ['sine', 5.4, 0.15]] : score.instrument === 'pluck' ? [['triangle', 1, 1], ['sine', 2, 0.3]] : [[score.instrument, 1, 1]];
+      score.instrument === 'bell'
+        ? [
+            ['sine', 1, 1],
+            ['sine', 2.76, 0.4],
+            ['sine', 5.4, 0.15],
+          ]
+        : score.instrument === 'pluck'
+          ? [
+              ['triangle', 1, 1],
+              ['sine', 2, 0.3],
+            ]
+          : [[score.instrument, 1, 1]];
     for (const [type, mult, gain] of voices) {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();

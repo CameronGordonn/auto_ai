@@ -21,7 +21,16 @@ const paints = new Map<string, THREE.MeshStandardMaterial>();
 function paint(color: string, opts: { flat?: boolean; rough?: number; metal?: number } = {}): THREE.MeshStandardMaterial {
   const key = `${color}|${opts.flat ?? false}|${opts.rough ?? 0.8}|${opts.metal ?? 0}`;
   let m = paints.get(key);
-  if (!m) paints.set(key, (m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.8, metalness: opts.metal ?? 0, flatShading: opts.flat ?? false })));
+  if (!m)
+    paints.set(
+      key,
+      (m = new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.rough ?? 0.8,
+        metalness: opts.metal ?? 0,
+        flatShading: opts.flat ?? false,
+      })),
+    );
   return m;
 }
 
@@ -29,7 +38,8 @@ const awnings = new Map<string, THREE.Material>();
 /** Striped canvas for a market awning. */
 function awning(color: string): THREE.Material {
   let m = awnings.get(color);
-  if (!m) awnings.set(color, (m = new THREE.MeshStandardMaterial({ map: stripes(color, '#f4ecdc'), roughness: 0.9, side: THREE.DoubleSide })));
+  if (!m)
+    awnings.set(color, (m = new THREE.MeshStandardMaterial({ map: stripes(color, '#f4ecdc'), roughness: 0.9, side: THREE.DoubleSide })));
   return m;
 }
 
@@ -122,7 +132,8 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
   };
   const barrel = (x: number, z: number) => {
     add(new THREE.CylinderGeometry(0.34, 0.3, 0.8, 14), wood('#7a5636'), x, 0.4, z);
-    for (const y of [0.15, 0.65]) add(new THREE.TorusGeometry(0.33, 0.025, 6, 18).rotateX(Math.PI / 2), paint('#4a4440', { metal: 0.6, rough: 0.4 }), x, y, z);
+    for (const y of [0.15, 0.65])
+      add(new THREE.TorusGeometry(0.33, 0.025, 6, 18).rotateX(Math.PI / 2), paint('#4a4440', { metal: 0.6, rough: 0.4 }), x, y, z);
   };
 
   // Places with an open front (the reading nook, the gallery) turn it toward the middle of the island, where
@@ -145,15 +156,29 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       for (let i = 0; i < 7; i++) {
         const a = (i / 7) * Math.PI * 2 + 0.3;
         if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.5) continue; // leave the door clear
-        add(new THREE.CylinderGeometry(0.2, 0.5, 3.6, 8), bark, Math.cos(a) * 2.6, 0.25, Math.sin(a) * 2.6).rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2);
+        add(new THREE.CylinderGeometry(0.2, 0.5, 3.6, 8), bark, Math.cos(a) * 2.6, 0.25, Math.sin(a) * 2.6).rotation.set(
+          Math.sin(a) * 1.2,
+          0,
+          -Math.cos(a) * 1.2,
+        );
       }
       const greens = ['#4f7a45', '#5b8a4a', '#43693c'];
-      const crown: Array<[number, number, number, number]> = [[0, 8.8, 0, 4.4], [2.9, 7.6, 1.2, 3.1], [-2.7, 7.9, -1.4, 3.2], [1.2, 7.5, -2.8, 2.8], [-1.6, 7.4, 2.6, 2.7], [0.4, 10.6, 0.6, 2.8], [3.2, 9.4, -1.6, 2.2], [-3.3, 9.3, 1.3, 2.3]];
+      const crown: Array<[number, number, number, number]> = [
+        [0, 8.8, 0, 4.4],
+        [2.9, 7.6, 1.2, 3.1],
+        [-2.7, 7.9, -1.4, 3.2],
+        [1.2, 7.5, -2.8, 2.8],
+        [-1.6, 7.4, 2.6, 2.7],
+        [0.4, 10.6, 0.6, 2.8],
+        [3.2, 9.4, -1.6, 2.2],
+        [-3.3, 9.3, 1.3, 2.3],
+      ];
       crown.forEach(([x, y, z, s], i) => add(new THREE.IcosahedronGeometry(s, 3), leaf(greens[i % 3]), x, y, z));
       // The door: round, planked, in a frame, with a brass knob and a stone step.
       add(new THREE.CircleGeometry(1.1, 28, 0, Math.PI), paint('#140f0b'), 0, 0.9, 2.6);
       add(new THREE.CircleGeometry(0.92, 28, 0, Math.PI), wood('#8a5a32'), 0, 0.92, 2.66);
-      for (let k = -2; k <= 2; k++) add(new THREE.BoxGeometry(0.03, 0.8 - Math.abs(k) * 0.14, 0.02), paint('#5a3a22'), k * 0.36, 1.32 - Math.abs(k) * 0.07, 2.68);
+      for (let k = -2; k <= 2; k++)
+        add(new THREE.BoxGeometry(0.03, 0.8 - Math.abs(k) * 0.14, 0.02), paint('#5a3a22'), k * 0.36, 1.32 - Math.abs(k) * 0.07, 2.68);
       add(new THREE.TorusGeometry(1.02, 0.11, 8, 28, Math.PI), wood('#4a3424'), 0, 0.9, 2.64);
       add(new THREE.SphereGeometry(0.08, 10, 8), paint('#d4a84a', { metal: 0.8, rough: 0.3 }), 0.5, 1.3, 2.72);
       add(new THREE.CylinderGeometry(0.9, 1.0, 0.18, 14), stone('#9d978a'), 0, 0.09, 3.3);
@@ -180,12 +205,24 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       for (let i = 0; i < 9; i++) {
         const a = r('lily' + i) * Math.PI * 2;
         const d = 1.8 + r('lilyd' + i) * 3;
-        const pad = add(new THREE.CircleGeometry(0.32 + r('lilys' + i) * 0.25, 14, 0.35, Math.PI * 2 - 0.7).rotateX(-Math.PI / 2), paint('#4f8a3c'), Math.cos(a) * d, 0.14, Math.sin(a) * d);
+        const pad = add(
+          new THREE.CircleGeometry(0.32 + r('lilys' + i) * 0.25, 14, 0.35, Math.PI * 2 - 0.7).rotateX(-Math.PI / 2),
+          paint('#4f8a3c'),
+          Math.cos(a) * d,
+          0.14,
+          Math.sin(a) * d,
+        );
         pad.rotation.y = r('lilyr' + i) * 6;
         pad.userData.noShadow = true;
         if (i % 3 === 0) {
           for (let k = 0; k < 6; k++) {
-            const p = add(new THREE.ConeGeometry(0.07, 0.22, 4).translate(0, 0.11, 0), paint(i % 2 ? '#f3b6c8' : '#fbf3e4'), Math.cos(a) * d, 0.15, Math.sin(a) * d);
+            const p = add(
+              new THREE.ConeGeometry(0.07, 0.22, 4).translate(0, 0.11, 0),
+              paint(i % 2 ? '#f3b6c8' : '#fbf3e4'),
+              Math.cos(a) * d,
+              0.15,
+              Math.sin(a) * d,
+            );
             p.rotation.set(0.7, (k / 6) * Math.PI * 2, 0, 'YXZ');
           }
         }
@@ -207,8 +244,16 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       const jetty = new THREE.Group();
       jetty.rotation.y = r('jetty') * Math.PI * 2;
       g.add(jetty);
-      for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(1.3, 0.08, 0.36), wood('#8a7058'), 0, 0.32, 6.6 - k * 0.42, jetty).rotation.z = (r('pl' + k) - 0.5) * 0.04;
-      for (const [x, z] of [[-0.6, 6.4], [0.6, 6.4], [-0.6, 4.6], [0.6, 4.6]]) add(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 6), wood('#6a5442'), x, 0.1, z, jetty);
+      for (let k = 0; k < 6; k++)
+        add(new THREE.BoxGeometry(1.3, 0.08, 0.36), wood('#8a7058'), 0, 0.32, 6.6 - k * 0.42, jetty).rotation.z =
+          (r('pl' + k) - 0.5) * 0.04;
+      for (const [x, z] of [
+        [-0.6, 6.4],
+        [0.6, 6.4],
+        [-0.6, 4.6],
+        [0.6, 4.6],
+      ])
+        add(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 6), wood('#6a5442'), x, 0.1, z, jetty);
       break;
     }
     case 'steps': {
@@ -219,7 +264,8 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       }
       for (const side of [-1, 1]) {
         for (let i = 0; i < 7; i++) add(new THREE.BoxGeometry(0.5, 0.9, 1.1), stone('#7e7b70'), side * 2.4, 0.45 + i * 0.55, -i * 1.05);
-        for (let i = 0; i < 7; i += 2) add(new THREE.IcosahedronGeometry(0.4, 1), leaf('#557d3e'), side * 2.4, 0.95 + i * 0.55, -i * 1.05 + 0.2).scale.y = 0.5;
+        for (let i = 0; i < 7; i += 2)
+          add(new THREE.IcosahedronGeometry(0.4, 1), leaf('#557d3e'), side * 2.4, 0.95 + i * 0.55, -i * 1.05 + 0.2).scale.y = 0.5;
         fern(side * 3.3, 0.6, 1);
         fern(side * 3.2, -4, 0.8);
       }
@@ -234,15 +280,24 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       add(new THREE.TorusGeometry(3.45, 0.14, 8, 48).rotateX(Math.PI / 2), stone('#9d978a'), 0, 3.45);
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + 0.6;
-        const w = add(new THREE.BoxGeometry(0.55, 0.9, 0.1), lamp(night, '#f3d79a', '#ffb347'), Math.cos(a) * 3.52, 2.2, Math.sin(a) * 3.52);
+        const w = add(
+          new THREE.BoxGeometry(0.55, 0.9, 0.1),
+          lamp(night, '#f3d79a', '#ffb347'),
+          Math.cos(a) * 3.52,
+          2.2,
+          Math.sin(a) * 3.52,
+        );
         w.rotation.y = -a + Math.PI / 2;
-        add(new THREE.BoxGeometry(0.75, 0.12, 0.25), stone('#9d978a'), Math.cos(a) * 3.56, 1.7, Math.sin(a) * 3.56).rotation.y = -a + Math.PI / 2;
+        add(new THREE.BoxGeometry(0.75, 0.12, 0.25), stone('#9d978a'), Math.cos(a) * 3.56, 1.7, Math.sin(a) * 3.56).rotation.y =
+          -a + Math.PI / 2;
       }
       const copper = paint('#6f9f8e', { rough: 0.45, metal: 0.55 });
       const dome = add(new THREE.SphereGeometry(3.4, 40, 16, 0, Math.PI * 1.78, 0, Math.PI / 2), copper, 0, 3.45);
       dome.material = new THREE.MeshStandardMaterial({ color: '#6f9f8e', roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide });
       dome.rotation.y = 0.4;
-      for (let i = 0; i < 6; i++) add(new THREE.TorusGeometry(3.43, 0.06, 6, 32, Math.PI), paint('#4f7a6c', { metal: 0.6, rough: 0.4 }), 0, 3.45, 0).rotation.y = (i / 6) * Math.PI + 0.25;
+      for (let i = 0; i < 6; i++)
+        add(new THREE.TorusGeometry(3.43, 0.06, 6, 32, Math.PI), paint('#4f7a6c', { metal: 0.6, rough: 0.4 }), 0, 3.45, 0).rotation.y =
+          (i / 6) * Math.PI + 0.25;
       add(new THREE.SphereGeometry(0.25, 12, 8), paint('#d4a84a', { metal: 0.8, rough: 0.3 }), 0, 6.9, 0);
       const brass = paint('#b08a4a', { metal: 0.85, rough: 0.35 });
       add(new THREE.CylinderGeometry(0.35, 0.5, 5, 18), brass, 1, 5.6, 0).rotation.z = -0.7;
@@ -266,10 +321,23 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
         add(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 20), stone('#9d978a'), x, 0.09, z);
         add(new THREE.CylinderGeometry(0.6, 0.6, h, 24, 1, true), glass, x, h / 2 + 0.18, z).userData.noShadow = true;
         add(new THREE.SphereGeometry(0.62, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, x, h + 0.18, z).userData.noShadow = true;
-        add(new THREE.TorusGeometry(0.62, 0.035, 6, 24).rotateX(Math.PI / 2), paint('#b08a4a', { metal: 0.8, rough: 0.35 }), x, h + 0.18, z);
+        add(
+          new THREE.TorusGeometry(0.62, 0.035, 6, 24).rotateX(Math.PI / 2),
+          paint('#b08a4a', { metal: 0.8, rough: 0.35 }),
+          x,
+          h + 0.18,
+          z,
+        );
         add(new THREE.SphereGeometry(0.1, 10, 8), paint('#b08a4a', { metal: 0.8, rough: 0.35 }), x, h + 0.86, z);
         add(new THREE.CylinderGeometry(0.03, 0.03, h * 0.5, 5), leaf('#5f9a4c'), x, h * 0.25 + 0.18, z);
-        for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.16, 8, 6), leaf('#5f9a4c'), x + Math.cos(k * 1.7) * 0.2, 0.3 + k * 0.12, z + Math.sin(k * 1.7) * 0.2).scale.set(1, 0.4, 1.6);
+        for (let k = 0; k < 4; k++)
+          add(
+            new THREE.SphereGeometry(0.16, 8, 6),
+            leaf('#5f9a4c'),
+            x + Math.cos(k * 1.7) * 0.2,
+            0.3 + k * 0.12,
+            z + Math.sin(k * 1.7) * 0.2,
+          ).scale.set(1, 0.4, 1.6);
         add(new THREE.IcosahedronGeometry(0.3, 1), paint(bloom[i % 4]), x, h * 0.55 + 0.18, z);
       }
       add(new THREE.CylinderGeometry(1.8, 1.9, 0.5, 28), stone('#a39d8e'), 0, 0.25);
@@ -277,14 +345,26 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       for (let k = 0; k < 9; k++) {
         const a = r('bed' + k) * Math.PI * 2;
         const d = r('bedd' + k) * 1.3;
-        add(new THREE.IcosahedronGeometry(0.28 + r('beds' + k) * 0.2, 1), leaf(k % 2 ? '#5f9a4c' : '#4f8a42'), Math.cos(a) * d, 0.7, Math.sin(a) * d);
+        add(
+          new THREE.IcosahedronGeometry(0.28 + r('beds' + k) * 0.2, 1),
+          leaf(k % 2 ? '#5f9a4c' : '#4f8a42'),
+          Math.cos(a) * d,
+          0.7,
+          Math.sin(a) * d,
+        );
         if (k % 2) add(new THREE.IcosahedronGeometry(0.12, 0), paint(bloom[k % 4]), Math.cos(a) * d, 1.0, Math.sin(a) * d);
       }
       const bench = new THREE.Group();
       bench.position.set(0, 0, -5.4);
       g.add(bench);
       add(new THREE.BoxGeometry(2.2, 0.1, 0.7), wood('#8a6a4a'), 0, 0.85, 0, bench);
-      for (const [x, z] of [[-1, -0.3], [1, -0.3], [-1, 0.3], [1, 0.3]]) add(new THREE.BoxGeometry(0.1, 0.85, 0.1), wood('#6a5038'), x, 0.42, z, bench);
+      for (const [x, z] of [
+        [-1, -0.3],
+        [1, -0.3],
+        [-1, 0.3],
+        [1, 0.3],
+      ])
+        add(new THREE.BoxGeometry(0.1, 0.85, 0.1), wood('#6a5038'), x, 0.42, z, bench);
       for (let k = 0; k < 4; k++) {
         add(new THREE.CylinderGeometry(0.14, 0.1, 0.22, 10), paint('#b8653f'), -0.75 + k * 0.5, 1.01, 0, bench);
         add(new THREE.IcosahedronGeometry(0.15, 1), leaf('#5f9a4c'), -0.75 + k * 0.5, 1.2, 0, bench);
@@ -304,15 +384,20 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
         g.add(stall);
         add(new THREE.BoxGeometry(2.3, 0.95, 1.1), wood('#8a6a4a'), 0, 0.48, 0, stall);
         add(new THREE.BoxGeometry(2.4, 0.08, 1.2), wood('#6a5038'), 0, 0.98, 0, stall);
-        for (const s of [-1.1, 1.1]) for (const z of [-0.55, 0.55]) add(new THREE.CylinderGeometry(0.05, 0.05, z < 0 ? 2.6 : 2.2, 8), wood('#5a4030'), s, z < 0 ? 1.3 : 1.1, z, stall);
+        for (const s of [-1.1, 1.1])
+          for (const z of [-0.55, 0.55])
+            add(new THREE.CylinderGeometry(0.05, 0.05, z < 0 ? 2.6 : 2.2, 8), wood('#5a4030'), s, z < 0 ? 1.3 : 1.1, z, stall);
         const roof = add(new THREE.PlaneGeometry(2.7, 1.6), awning(cloths[i]), 0, 2.4, 0.1, stall);
         roof.rotation.x = -Math.PI / 2 + 0.28;
         // A scalloped edge along the front.
-        for (let k = 0; k < 7; k++) add(new THREE.CircleGeometry(0.2, 10, Math.PI, Math.PI), awning(cloths[i]), -1.2 + k * 0.4, 2.2, 0.88, stall);
+        for (let k = 0; k < 7; k++)
+          add(new THREE.CircleGeometry(0.2, 10, Math.PI, Math.PI), awning(cloths[i]), -1.2 + k * 0.4, 2.2, 0.88, stall);
         for (let k = 0; k < 5; k++) {
           const c = goods[(i + k) % goods.length];
           if (k % 2) add(new THREE.CylinderGeometry(0.1, 0.1, 0.24, 10), paint(c, { rough: 0.3 }), -0.8 + k * 0.4, 1.14, 0.1, stall);
-          else for (let q = 0; q < 3; q++) add(new THREE.SphereGeometry(0.1, 8, 6), paint(c), -0.8 + k * 0.4 + (q - 1) * 0.11, 1.12 + (q === 1 ? 0.1 : 0), 0.15, stall);
+          else
+            for (let q = 0; q < 3; q++)
+              add(new THREE.SphereGeometry(0.1, 8, 6), paint(c), -0.8 + k * 0.4 + (q - 1) * 0.11, 1.12 + (q === 1 ? 0.1 : 0), 0.15, stall);
         }
         add(new THREE.BoxGeometry(0.5, 0.25, 0.4), wood('#9a7a52'), 0.6, 1.14, -0.2, stall);
       }
@@ -323,9 +408,18 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       barrel(6.7, 0.1);
       crate(6.0, -0.6, 0, 0.55, 0.4);
       // The string of lamps.
-      const poles: Array<[number, number]> = [[-5.6, 1.6], [5.6, 1.6]];
+      const poles: Array<[number, number]> = [
+        [-5.6, 1.6],
+        [5.6, 1.6],
+      ];
       for (const [x, z] of poles) add(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 8), wood('#5a4030'), x, 1.9, z);
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-5.6, 3.7, 1.6), new THREE.Vector3(-2.8, 3.25, 1.75), new THREE.Vector3(0, 3.1, 1.8), new THREE.Vector3(2.8, 3.25, 1.75), new THREE.Vector3(5.6, 3.7, 1.6)]);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-5.6, 3.7, 1.6),
+        new THREE.Vector3(-2.8, 3.25, 1.75),
+        new THREE.Vector3(0, 3.1, 1.8),
+        new THREE.Vector3(2.8, 3.25, 1.75),
+        new THREE.Vector3(5.6, 3.7, 1.6),
+      ]);
       add(new THREE.TubeGeometry(curve, 40, 0.015, 4), paint('#2a2522'));
       const bulbs = [lamp(night), lamp(night, '#ffd9a0', '#ff9a52')];
       for (let i = 1; i < 12; i++) {
@@ -357,7 +451,14 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
           while (x < 0.8) {
             const w = 0.09 + r(`bw${i}${row}${k}`) * 0.08;
             const h = 0.4 + r(`bh${i}${row}${k}`) * 0.2;
-            const b = add(new THREE.BoxGeometry(w, h, 0.45), paint(spines[Math.floor(r(`bc${i}${row}${k}`) * spines.length)]), x + w / 2, 0.23 + row * 0.7 + h / 2, 0.02, shelf);
+            const b = add(
+              new THREE.BoxGeometry(w, h, 0.45),
+              paint(spines[Math.floor(r(`bc${i}${row}${k}`) * spines.length)]),
+              x + w / 2,
+              0.23 + row * 0.7 + h / 2,
+              0.02,
+              shelf,
+            );
             if (r(`bl${i}${row}${k}`) > 0.9) b.rotation.z = 0.25;
             x += w + 0.015;
             k++;
@@ -365,13 +466,32 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
         }
       }
       // The pergola: four posts, two beams, slats across, vines on the posts.
-      for (const [x, z] of [[-4.7, -4.1], [4.7, -4.1], [-4.7, 2.1], [4.7, 2.1]]) {
+      for (const [x, z] of [
+        [-4.7, -4.1],
+        [4.7, -4.1],
+        [-4.7, 2.1],
+        [4.7, 2.1],
+      ]) {
         add(new THREE.CylinderGeometry(0.14, 0.17, 3.9, 8), drift, x, 1.95, z);
-        for (let k = 0; k < 4; k++) add(new THREE.IcosahedronGeometry(0.3, 1), leaf(k % 2 ? '#4e7d3a' : '#5f9a4c'), x + (r(`v${x}${z}${k}`) - 0.5) * 0.3, 0.8 + k * 0.85, z + 0.1);
+        for (let k = 0; k < 4; k++)
+          add(
+            new THREE.IcosahedronGeometry(0.3, 1),
+            leaf(k % 2 ? '#4e7d3a' : '#5f9a4c'),
+            x + (r(`v${x}${z}${k}`) - 0.5) * 0.3,
+            0.8 + k * 0.85,
+            z + 0.1,
+          );
       }
       for (const z of [-4.1, 2.1]) add(new THREE.BoxGeometry(10, 0.22, 0.22), drift, 0, 3.95, z);
       for (let k = 0; k < 10; k++) add(new THREE.BoxGeometry(0.14, 0.14, 7), drift, -4.5 + k * 1.0, 4.13, -1);
-      for (let k = 0; k < 7; k++) add(new THREE.IcosahedronGeometry(0.45, 1), leaf(k % 2 ? '#557d3e' : '#4e7d3a'), -4 + r('tv' + k) * 8, 4.3, -3.6 + r('tz' + k) * 5).scale.y = 0.45;
+      for (let k = 0; k < 7; k++)
+        add(
+          new THREE.IcosahedronGeometry(0.45, 1),
+          leaf(k % 2 ? '#557d3e' : '#4e7d3a'),
+          -4 + r('tv' + k) * 8,
+          4.3,
+          -3.6 + r('tz' + k) * 5,
+        ).scale.y = 0.45;
       // The armchair, the table and its lamp, and books on the ground.
       const chair = new THREE.Group();
       chair.position.set(-1.2, 0, 0.2);
@@ -385,7 +505,9 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
       add(new THREE.CylinderGeometry(0.06, 0.08, 0.7, 8), wood('#6a5038'), 0.4, 0.36, 0.6);
       add(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 6), paint('#3b3430', { metal: 0.5 }), 0.5, 0.95, 0.6);
       add(new THREE.CylinderGeometry(0.1, 0.2, 0.2, 12, 1, true), lamp(night), 0.5, 1.2, 0.6);
-      for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(0.45, 0.09, 0.32), paint(spines[k % spines.length]), 1.4, 0.05 + k * 0.09, -0.4).rotation.y = r('st' + k) * 0.6;
+      for (let k = 0; k < 4; k++)
+        add(new THREE.BoxGeometry(0.45, 0.09, 0.32), paint(spines[k % spines.length]), 1.4, 0.05 + k * 0.09, -0.4).rotation.y =
+          r('st' + k) * 0.6;
       break;
     }
     case 'tower': {
@@ -449,12 +571,19 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
         slope.rotation.x = s * 0.5;
       }
       const gable = new THREE.Shape([new THREE.Vector2(-3.5, 0), new THREE.Vector2(3.5, 0), new THREE.Vector2(0, 1.75)]);
-      for (const x of [-4.9, 4.9]) add(new THREE.ExtrudeGeometry(gable, { depth: 0.2, bevelEnabled: false }).rotateY(Math.PI / 2), wall, x - 0.1, 4.85, 0);
+      for (const x of [-4.9, 4.9])
+        add(new THREE.ExtrudeGeometry(gable, { depth: 0.2, bevelEnabled: false }).rotateY(Math.PI / 2), wall, x - 0.1, 4.85, 0);
       add(new THREE.BoxGeometry(10.8, 0.2, 0.25), paint('#4a5664'), 0, 6.75, 0);
       for (let i = 0; i < 3; i++) {
         add(new THREE.BoxGeometry(2.5, 2.5, 0.08), wood('#3a2f25'), (i - 1) * 2.9, 2.6, -2.78);
         // Art faces +Z; PlaneGeometry UVs keep the image upright.
-        const frame = add(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshStandardMaterial({ color: '#f8f6f0' }), (i - 1) * 2.9, 2.6, -2.72);
+        const frame = add(
+          new THREE.PlaneGeometry(2.2, 2.2),
+          new THREE.MeshStandardMaterial({ color: '#f8f6f0' }),
+          (i - 1) * 2.9,
+          2.6,
+          -2.72,
+        );
         frame.userData.keep = true;
         night.frames.push(frame);
         add(new THREE.BoxGeometry(0.3, 0.1, 0.25), lamp(night, '#fff3d6', '#ffe0a0'), (i - 1) * 2.9, 4.05, -2.6);

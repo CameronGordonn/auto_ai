@@ -14,14 +14,25 @@ export interface TreeGeometry {
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A tapered tube along a gently curving line, from radius r0 to r1. */
-function limb(from: THREE.Vector3, dir: THREE.Vector3, len: number, r0: number, r1: number, sides: number, bend: THREE.Vector3, rand: () => number): { geo: THREE.BufferGeometry; points: THREE.Vector3[] } {
+function limb(
+  from: THREE.Vector3,
+  dir: THREE.Vector3,
+  len: number,
+  r0: number,
+  r1: number,
+  sides: number,
+  bend: THREE.Vector3,
+  rand: () => number,
+): { geo: THREE.BufferGeometry; points: THREE.Vector3[] } {
   const sections = Math.max(2, Math.round(len / 0.8));
   const pts: THREE.Vector3[] = [];
   const d = dir.clone().normalize();
   const p = from.clone();
   for (let i = 0; i <= sections; i++) {
     pts.push(p.clone());
-    d.addScaledVector(bend, 1 / sections).addScaledVector(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5), 0.12).normalize();
+    d.addScaledVector(bend, 1 / sections)
+      .addScaledVector(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5), 0.12)
+      .normalize();
     p.addScaledVector(d, len / sections);
   }
   const curve = new THREE.CatmullRomCurve3(pts);
@@ -58,14 +69,24 @@ function limb(from: THREE.Vector3, dir: THREE.Vector3, len: number, r0: number, 
  * A square card of leaves at a point, facing a random way. Its normals point out from the middle of the crown
  * (and up a little), so a crown of cards lights like one soft rounded mass rather than a heap of flat squares.
  */
-function card(at: THREE.Vector3, size: number, crown: THREE.Vector3, rand: () => number, stretch = 1, along?: THREE.Vector3): THREE.BufferGeometry {
+function card(
+  at: THREE.Vector3,
+  size: number,
+  crown: THREE.Vector3,
+  rand: () => number,
+  stretch = 1,
+  along?: THREE.Vector3,
+): THREE.BufferGeometry {
   // along: for a needle spray, the direction of its branch.
   const g = new THREE.PlaneGeometry(size, size * stretch);
   if (along) {
     // A needle spray: lies along its branch, tilted a little.
     g.rotateX(-Math.PI / 2 + (rand() - 0.5) * 0.6);
     g.lookAt(along);
-  } else g.rotateX(rand() * Math.PI).rotateY(rand() * Math.PI * 2).rotateZ(rand() * Math.PI);
+  } else
+    g.rotateX(rand() * Math.PI)
+      .rotateY(rand() * Math.PI * 2)
+      .rotateZ(rand() * Math.PI);
   g.translate(at.x, at.y, at.z);
   const pos = g.attributes.position;
   const nor = g.attributes.normal;
@@ -88,8 +109,26 @@ interface Branching {
   leavesPerTwig: number;
 }
 
-const BROADLEAF: Branching = { height: 4.2, trunkR: 0.3, levels: 3, children: [6, 4, 3], spread: 0.75, lenFactor: 0.62, leafSize: 1.25, leavesPerTwig: 3 };
-const BUSH: Branching = { height: 0.9, trunkR: 0.1, levels: 2, children: [4, 3], spread: 0.95, lenFactor: 0.75, leafSize: 1.05, leavesPerTwig: 4 };
+const BROADLEAF: Branching = {
+  height: 4.2,
+  trunkR: 0.3,
+  levels: 3,
+  children: [6, 4, 3],
+  spread: 0.75,
+  lenFactor: 0.62,
+  leafSize: 1.25,
+  leavesPerTwig: 3,
+};
+const BUSH: Branching = {
+  height: 0.9,
+  trunkR: 0.1,
+  levels: 2,
+  children: [4, 3],
+  spread: 0.95,
+  lenFactor: 0.75,
+  leafSize: 1.05,
+  leavesPerTwig: 4,
+};
 
 function grow(spec: Branching, seed: number, stems = 1): TreeGeometry {
   const rand = rng(seed);
@@ -102,11 +141,12 @@ function grow(spec: Branching, seed: number, stems = 1): TreeGeometry {
     const { geo, points } = limb(from, dir, len, r, r * (level === spec.levels ? 0.15 : 0.55), sides, bend, rand);
     wood.push(geo);
     if (level >= spec.levels) {
-      for (const p of points.slice(1)) for (let k = 0; k < spec.leavesPerTwig; k++) {
-        const at = p.clone().add(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(spec.leafSize * 0.6));
-        const size = spec.leafSize * (0.8 + rand() * 0.5);
-        if (at.y > size * 0.5) leaves.push(card(at, size, crown, rand)); // none buried in the ground
-      }
+      for (const p of points.slice(1))
+        for (let k = 0; k < spec.leavesPerTwig; k++) {
+          const at = p.clone().add(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(spec.leafSize * 0.6));
+          const size = spec.leafSize * (0.8 + rand() * 0.5);
+          if (at.y > size * 0.5) leaves.push(card(at, size, crown, rand)); // none buried in the ground
+        }
       return;
     }
     const n = spec.children[level];
@@ -123,7 +163,10 @@ function grow(spec: Branching, seed: number, stems = 1): TreeGeometry {
   };
   for (let s = 0; s < stems; s++) {
     const a = (s / stems) * Math.PI * 2 + rand();
-    const lean = stems > 1 ? new THREE.Vector3(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35) : new THREE.Vector3((rand() - 0.5) * 0.15, 1, (rand() - 0.5) * 0.15);
+    const lean =
+      stems > 1
+        ? new THREE.Vector3(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35)
+        : new THREE.Vector3((rand() - 0.5) * 0.15, 1, (rand() - 0.5) * 0.15);
     branch(new THREE.Vector3(0, -0.2, 0), lean, spec.height, spec.trunkR, 0);
   }
   return { wood: mergeGeometries(wood), leaves: mergeGeometries(leaves) };
@@ -148,11 +191,22 @@ function pine(seed: number): TreeGeometry {
       const { geo, points } = limb(new THREE.Vector3(0, y, 0), out, len, 0.06 + k * 0.05, 0.015, 4, new THREE.Vector3(0, -0.15, 0), rand);
       wood.push(geo);
       for (let p = 1; p < points.length; p++)
-        for (let q = 0; q < 2; q++) leaves.push(card(points[p].clone().add(new THREE.Vector3(0, (rand() - 0.3) * 0.25, 0)), 0.75 + k * 0.6, crown, rand, 1.3, out));
+        for (let q = 0; q < 2; q++)
+          leaves.push(card(points[p].clone().add(new THREE.Vector3(0, (rand() - 0.3) * 0.25, 0)), 0.75 + k * 0.6, crown, rand, 1.3, out));
       leaves.push(card(points.at(-1)!.clone(), 0.7 + k * 0.4, crown, rand, 1.3, out));
     }
   }
-  for (let q = 0; q < 3; q++) leaves.push(card(new THREE.Vector3(0, height - 0.3 + q * 0.2, 0), 0.6, crown, rand, 1.4, new THREE.Vector3(Math.cos(q * 2) * 0.3, 1, Math.sin(q * 2) * 0.3)));
+  for (let q = 0; q < 3; q++)
+    leaves.push(
+      card(
+        new THREE.Vector3(0, height - 0.3 + q * 0.2, 0),
+        0.6,
+        crown,
+        rand,
+        1.4,
+        new THREE.Vector3(Math.cos(q * 2) * 0.3, 1, Math.sin(q * 2) * 0.3),
+      ),
+    );
   return { wood: mergeGeometries(wood), leaves: mergeGeometries(leaves) };
 }
 

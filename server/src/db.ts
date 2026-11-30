@@ -48,9 +48,14 @@ export function insertEvent(db: DB, e: Omit<WorldEvent, 'id'>): WorldEvent {
 }
 
 export function recentEvents(db: DB, limit: number, sinceId = 0): WorldEvent[] {
-  const rows = db
-    .prepare('SELECT * FROM events WHERE id > ? ORDER BY id DESC LIMIT ?')
-    .all(sinceId, limit) as Array<{ id: number; at: number; type: string; actor: string; text: string; data: string | null }>;
+  const rows = db.prepare('SELECT * FROM events WHERE id > ? ORDER BY id DESC LIMIT ?').all(sinceId, limit) as Array<{
+    id: number;
+    at: number;
+    type: string;
+    actor: string;
+    text: string;
+    data: string | null;
+  }>;
   return rows.reverse().map((r) => ({
     id: r.id,
     at: r.at,

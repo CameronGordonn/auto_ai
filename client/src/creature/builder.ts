@@ -286,7 +286,12 @@ interface Part {
   bulb?: THREE.Object3D; // follows the limb's tip
 }
 
-function appendage(kind: Appendage['kind'], len: number, mat: THREE.Material, flat: THREE.Material): { obj: THREE.Object3D; limb?: Limb; bulb?: THREE.Object3D } {
+function appendage(
+  kind: Appendage['kind'],
+  len: number,
+  mat: THREE.Material,
+  flat: THREE.Material,
+): { obj: THREE.Object3D; limb?: Limb; bulb?: THREE.Object3D } {
   // Every appendage is built pointing along +Y from its attachment point.
   switch (kind) {
     case 'wing': {
@@ -354,7 +359,10 @@ function surface(meshes: THREE.Mesh[], from: THREE.Vector3, dir: THREE.Vector3):
   // A ray aimed exactly along a seam between two faces can slip through it, so a miss is retried a hair to one side.
   let hit: THREE.Intersection | undefined;
   for (const nudge of [0, 1e-3, -1e-3]) {
-    const aim = d.clone().add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3)).normalize();
+    const aim = d
+      .clone()
+      .add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3))
+      .normalize();
     ray.set(from.clone().addScaledVector(aim, 6), aim.negate());
     hit = ray.intersectObjects(meshes, false)[0];
     if (hit?.face) break;
@@ -433,7 +441,15 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
   const length = Math.abs(z);
 
   // A lantern's light inside each segment of a glass body, seen softly through the frosted glass.
-  const innerMat = glass && spec.glowPattern !== 'none' ? new THREE.MeshStandardMaterial({ color: spec.palette.glow, emissive: new THREE.Color(spec.palette.glow), emissiveIntensity: 1.6, roughness: 1 }) : null;
+  const innerMat =
+    glass && spec.glowPattern !== 'none'
+      ? new THREE.MeshStandardMaterial({
+          color: spec.palette.glow,
+          emissive: new THREE.Color(spec.palette.glow),
+          emissiveIntensity: 1.6,
+          roughness: 1,
+        })
+      : null;
   if (innerMat) {
     const innerGeo = new THREE.IcosahedronGeometry(0.16, 3);
     for (const sgm of segments) {
@@ -445,7 +461,17 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
   }
   const rims = spec.glowPattern === 'none' ? [] : [addRim(primary, spec.palette.glow, 0.25), addRim(secondary, spec.palette.glow, 0.25)];
   // A faint halo of its glow around it, stronger after dark.
-  const haloMat = spec.glowPattern === 'none' ? null : new THREE.SpriteMaterial({ map: haloTexture(), color: spec.palette.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.1 });
+  const haloMat =
+    spec.glowPattern === 'none'
+      ? null
+      : new THREE.SpriteMaterial({
+          map: haloTexture(),
+          color: spec.palette.glow,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0.1,
+        });
   if (haloMat) {
     const halo = new THREE.Sprite(haloMat);
     halo.position.set(0, 0, z / 2 + 0.2);
@@ -506,7 +532,10 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
           const dir = new THREE.Vector3(Math.cos(a) * xz, y, Math.sin(a) * xz);
           return s.position.clone().addScaledVector(dir, reach(s, dir) * inset);
         });
-        const vein = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, (glass ? 0.018 : 0.013) * s.scale.x, 6), glow);
+        const vein = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, (glass ? 0.018 : 0.013) * s.scale.x, 6),
+          glow,
+        );
         body.add(vein);
         glowParts.push(vein);
       }
@@ -529,7 +558,8 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
     const row = spec.eyes.count > 4 ? (i % 2) * 0.18 : 0;
     const dir = new THREE.Vector3(Math.sin(spread), 0.25 + row, Math.cos(spread)).normalize();
     // Aim at the head's middle; if that's a hole (a ring), aim at the upper rim instead.
-    const hit = surface([head], head.position, dir) ?? surface([head], head.position.clone().add(new THREE.Vector3(0, 0.38 * head.scale.x, 0)), dir);
+    const hit =
+      surface([head], head.position, dir) ?? surface([head], head.position.clone().add(new THREE.Vector3(0, 0.38 * head.scale.x, 0)), dir);
     const at = hit ? hit.point : dir.clone().multiplyScalar(0.48 * head.scale.x);
     const outward = hit ? hit.normal.clone().lerp(dir, 0.35).normalize() : dir;
     const eye = new THREE.Group();
@@ -716,7 +746,10 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
           // A wave travelling down the limb, quicker and wider when it moves.
           const f = moving ? 4.5 : 1.6;
           const amp = moving ? 1.6 : 0.9;
-          p.limb.bend((s) => [amp * Math.sin(t * f + p.phase - s * 4) * (0.3 + s), amp * 0.5 * Math.sin(t * f * 0.7 + p.phase * 1.3 - s * 3) * s]);
+          p.limb.bend((s) => [
+            amp * Math.sin(t * f + p.phase - s * 4) * (0.3 + s),
+            amp * 0.5 * Math.sin(t * f * 0.7 + p.phase * 1.3 - s * 3) * s,
+          ]);
         } else if (p.kind === 'antenna') {
           p.limb.bend((s) => [0.25 * Math.sin(t * 1.7 + p.phase - s * 2), 0.9 + 0.1 * Math.sin(t + p.phase)]); // arched forward
         } else if (p.kind === 'leg') {

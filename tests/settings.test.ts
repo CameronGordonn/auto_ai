@@ -23,7 +23,14 @@ describe('numeric settings', () => {
   it('without the check, a NaN cap would never be reached (the bug this guards against)', () => {
     const db = openDb(':memory:');
     const ledger = new Ledger(db, { startUsd: 10, dailyCapUsd: Number('3usd'), hibernateBelowUsd: Number('x'), localUsdPerMTok: 0 });
-    ledger.charge({ provider: 'anthropic', model: 'claude-opus-5-5', inputTokens: 0, outputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    ledger.charge({
+      provider: 'anthropic',
+      model: 'claude-opus-5-5',
+      inputTokens: 0,
+      outputTokens: 1_000_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
     expect(ledger.status().spentToday).toBeGreaterThan(3);
     expect(ledger.canThink().ok).toBe(true); // would keep spending past any cap
   });
@@ -31,14 +38,23 @@ describe('numeric settings', () => {
   it('refuses gateway limits that are not numbers, and a price floor above the ceiling', () => {
     expect(() => gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: 'three' })).toThrow(SettingsError);
     expect(() => gatewayConfigFromEnv({ MAX_PROPOSALS_PER_DAY: '2.5' })).toThrow(/whole number/);
-    expect(settingsProblems({ MIN_PRICE_USD: '20', MAX_PRICE_USD: '5' })).toEqual(['MIN_PRICE_USD ($20) must not be above MAX_PRICE_USD ($5)']);
-    expect(gatewayConfigFromEnv({ MIN_PRICE_USD: '2', MAX_PRICE_USD: '30' })).toMatchObject({ minPriceUsd: 2, maxPriceUsd: 30, maxProposalsPerDay: 3 });
+    expect(settingsProblems({ MIN_PRICE_USD: '20', MAX_PRICE_USD: '5' })).toEqual([
+      'MIN_PRICE_USD ($20) must not be above MAX_PRICE_USD ($5)',
+    ]);
+    expect(gatewayConfigFromEnv({ MIN_PRICE_USD: '2', MAX_PRICE_USD: '30' })).toMatchObject({
+      minPriceUsd: 2,
+      maxPriceUsd: 30,
+      maxProposalsPerDay: 3,
+    });
   });
 
   it('refuses a think interval or poll interval of zero, which would run on every tick', () => {
     expect(() => brainOptionsFromEnv({ THINK_INTERVAL_S: '0' })).toThrow(SettingsError);
     expect(settingsProblems({ SALES_POLL_MINUTES: 'ten' })).toHaveLength(1);
-    expect(brainOptionsFromEnv({ THINK_INTERVAL_S: '30', REFLECT_MIN_ACTIONS: '8' })).toMatchObject({ thinkIntervalMs: 30_000, reflectMinActions: 8 });
+    expect(brainOptionsFromEnv({ THINK_INTERVAL_S: '30', REFLECT_MIN_ACTIONS: '8' })).toMatchObject({
+      thinkIntervalMs: 30_000,
+      reflectMinActions: 8,
+    });
     expect(clientOptionsFromEnv({})).toEqual({ maxRetries: 1, timeout: 180_000 });
   });
 

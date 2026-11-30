@@ -28,9 +28,17 @@ function setup() {
   world.agent.identity = { name: 'Ilo', selfDescription: '', form: SEED_FORM, bornAt: now - DAY, formHistory: [] };
   const memory = new Memory(db);
   const studio = new Studio(db);
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Ilo');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Ilo',
+  );
   const abilities = new AbilityBook(db, () => {});
-  const act = (name: string, input: Record<string, unknown>, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown>, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   return { db, now, world, act };
 }
 
@@ -66,31 +74,59 @@ describe('world-building', () => {
   it('founds a new place on open ground, joined by a path, and it survives a restart', () => {
     const { db, world, act, now } = setup();
     world.agent.needs.energy = 1;
-    const r = act('found_place', { name: 'Lantern Rise', description: 'A small hill where lights gather.', direction: 'west', ground: 'meadow', landmark: tower });
+    const r = act('found_place', {
+      name: 'Lantern Rise',
+      description: 'A small hill where lights gather.',
+      direction: 'west',
+      ground: 'meadow',
+      landmark: tower,
+    });
     expect(r.ok).toBe(true);
     const place = [...world.locations.values()].find((l) => l.name === 'Lantern Rise')!;
     expect(place).toMatchObject({ kind: 'clearing', ground: 'meadow', foundedAt: now });
     expect(place.neighbors).toEqual(['burrow']);
     expect(world.loc('burrow').neighbors).toContain(place.id);
-    for (const l of world.locations.values()) if (l.id !== place.id) expect(Math.hypot(l.position[0] - place.position[0], l.position[2] - place.position[2])).toBeGreaterThanOrEqual(11);
+    for (const l of world.locations.values())
+      if (l.id !== place.id)
+        expect(Math.hypot(l.position[0] - place.position[0], l.position[2] - place.position[2])).toBeGreaterThanOrEqual(11);
     expect(Math.hypot(place.position[0], place.position[2])).toBeLessThanOrEqual(42);
     expect(world.findPath('tidepool', place.id)).toEqual(['tidepool', 'burrow', place.id]);
 
     // Not again so soon; and a duplicate name is refused.
-    expect(act('found_place', { name: 'Another', description: 'Somewhere else again.', direction: 'east', ground: 'sand', landmark: tower }, now + 1000).result).toMatch(/recently/);
+    expect(
+      act(
+        'found_place',
+        { name: 'Another', description: 'Somewhere else again.', direction: 'east', ground: 'sand', landmark: tower },
+        now + 1000,
+      ).result,
+    ).toMatch(/recently/);
 
     const again = new World(db, now + 5000);
     expect(again.loc(place.id)).toMatchObject({ name: 'Lantern Rise', landmark: { parts: expect.any(Array) } });
     expect(again.loc('burrow').neighbors).toContain(place.id);
     expect(again.findPath('tidepool', place.id)).not.toBeNull();
-    expect(act('found_place', { name: 'Lantern Rise', description: 'Same name as before.', direction: 'east', ground: 'sand', landmark: tower }, now + FOUND_COOLDOWN_MS + 1).result).toMatch(/already has that name/);
+    expect(
+      act(
+        'found_place',
+        { name: 'Lantern Rise', description: 'Same name as before.', direction: 'east', ground: 'sand', landmark: tower },
+        now + FOUND_COOLDOWN_MS + 1,
+      ).result,
+    ).toMatch(/already has that name/);
   });
 
   it('refuses to found where there is no open ground', () => {
     const { world, act } = setup();
     world.agent.locationId = 'observatory'; // far west; west of it is the sea
     world.agent.position = [...world.loc('observatory').position];
-    expect(act('found_place', { name: 'Sea Edge', description: 'Right at the edge of the sea.', direction: 'southwest', ground: 'sand', landmark: tower }).result).toMatch(/no open ground/);
+    expect(
+      act('found_place', {
+        name: 'Sea Edge',
+        description: 'Right at the edge of the sea.',
+        direction: 'southwest',
+        ground: 'sand',
+        landmark: tower,
+      }).result,
+    ).toMatch(/no open ground/);
   });
 
   it('lays paths between nearby places, a couple a day, and they persist', () => {
@@ -106,7 +142,13 @@ describe('world-building', () => {
 
   it('redesigns a founded centerpiece once a day', () => {
     const { world, act, now } = setup();
-    act('found_place', { name: 'Lantern Rise', description: 'A small hill where lights gather.', direction: 'west', ground: 'meadow', landmark: tower });
+    act('found_place', {
+      name: 'Lantern Rise',
+      description: 'A small hill where lights gather.',
+      direction: 'west',
+      ground: 'meadow',
+      landmark: tower,
+    });
     const id = [...world.locations.values()].find((l) => l.foundedAt)!.id;
     world.agent.locationId = id;
     expect(act('redesign_landmark', { landmark: lantern }, now + 1000).result).toMatch(/recently/);

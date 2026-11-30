@@ -27,7 +27,16 @@ export {
 } from './tools/building.js';
 
 /** Every tool, in the order the model sees them. */
-const TOOLS: Tool[] = [...beingTools, ...makingTools, ...shopTools, ...socialTools, ...buildingTools, ...visitorTools, ...wordsAndMusicTools, ...abilityTools];
+const TOOLS: Tool[] = [
+  ...beingTools,
+  ...makingTools,
+  ...shopTools,
+  ...socialTools,
+  ...buildingTools,
+  ...visitorTools,
+  ...wordsAndMusicTools,
+  ...abilityTools,
+];
 const BY_NAME = new Map(TOOLS.map((t) => [t.def.name, t]));
 
 export const WORLD_TOOLS: ToolDef[] = TOOLS.map((t) => t.def);

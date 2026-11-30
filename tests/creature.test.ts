@@ -50,7 +50,12 @@ describe("the being's body", () => {
             core: { ...murmel.core, shape },
             material,
             glowPattern,
-            appendages: APPENDAGE_KINDS.map((kind, i) => ({ kind, count: 2, length: 1, placement: PLACEMENTS[i % PLACEMENTS.length] })).slice(0, 6),
+            appendages: APPENDAGE_KINDS.map((kind, i) => ({
+              kind,
+              count: 2,
+              length: 1,
+              placement: PLACEMENTS[i % PLACEMENTS.length],
+            })).slice(0, 6),
             locomotion: LOCOMOTIONS[(CORE_SHAPES.indexOf(shape) + MATERIALS.indexOf(material)) % LOCOMOTIONS.length],
           };
           const c = buildCreature(spec);
@@ -124,7 +129,8 @@ describe("the being's body", () => {
       const out: THREE.Mesh[] = [];
       g.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh && m.geometry.type === 'IcosahedronGeometry' && (m.material as THREE.MeshStandardMaterial).emissiveIntensity > 0) out.push(m);
+        if (m.isMesh && m.geometry.type === 'IcosahedronGeometry' && (m.material as THREE.MeshStandardMaterial).emissiveIntensity > 0)
+          out.push(m);
       });
       return out;
     };
@@ -174,7 +180,11 @@ describe("the being's petals", () => {
         const centre = s.getWorldPosition(new THREE.Vector3());
         // A ray straight through a vertex can slip between faces, so a miss is retried a hair to one side.
         for (const nudge of [0, 1e-4]) {
-          const dir = p.clone().sub(centre).add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3)).normalize();
+          const dir = p
+            .clone()
+            .sub(centre)
+            .add(new THREE.Vector3(nudge, nudge * 0.7, -nudge * 0.3))
+            .normalize();
           ray.set(centre.clone().addScaledVector(dir, 50), dir.clone().negate());
           const hit = ray.intersectObject(s, false)[0];
           if (hit) return Math.max(0, p.distanceTo(centre) - hit.point.distanceTo(centre)) / c.group.scale.x;
@@ -191,7 +201,11 @@ describe("the being's petals", () => {
       for (const segments of [1, 2, 3])
         for (const placement of PLACEMENTS)
           for (const count of [1, 4, 6]) {
-            const spec: BodySpec = { ...murmel, core: { ...murmel.core, shape, segments }, appendages: [{ kind: 'petal', count, length: 0.4, placement }] };
+            const spec: BodySpec = {
+              ...murmel,
+              core: { ...murmel.core, shape, segments },
+              appendages: [{ kind: 'petal', count, length: 0.4, placement }],
+            };
             const c = buildCreature(spec);
             c.update(0, false);
             c.group.updateMatrixWorld(true);

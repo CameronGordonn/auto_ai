@@ -29,7 +29,8 @@ function setup() {
     () => 'Test',
   );
   const abilities = new AbilityBook(db, () => {});
-  const act = (name: string, input: Record<string, unknown> = {}, t = now) => executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
+  const act = (name: string, input: Record<string, unknown> = {}, t = now) =>
+    executeAction({ world, memory, studio, gateway, abilities, now: t }, { name, input });
   const see = (t = now) =>
     perception({
       world,
@@ -58,9 +59,19 @@ describe('knowing when food will be ready', () => {
   it('follows each plant it grew: first food while growing, then the next, wherever it is', () => {
     const { world, see, now } = setup();
     const g = PLANT_GROWTH.berry_bush;
-    world.plants.set('pl1', { id: 'pl1', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now - 2 * H, growth: 0.25, lastYieldAt: now - 2 * H });
+    world.plants.set('pl1', {
+      id: 'pl1',
+      kind: 'berry_bush',
+      locationId: 'garden',
+      slot: 0,
+      plantedAt: now - 2 * H,
+      growth: 0.25,
+      lastYieldAt: now - 2 * H,
+    });
     world.agent.locationId = 'burrow'; // far from it
-    expect(see(now)).toContain(`- your berry bush at Glass Garden (still growing, 25%): first food in about ${g.matureHours - 2 + g.yieldEveryHours}h`);
+    expect(see(now)).toContain(
+      `- your berry bush at Glass Garden (still growing, 25%): first food in about ${g.matureHours - 2 + g.yieldEveryHours}h`,
+    );
     world.plants.get('pl1')!.growth = 1;
     world.plants.get('pl1')!.lastYieldAt = now - 1 * H;
     expect(see(now)).toContain(`- your berry bush at Glass Garden: next food in about ${g.yieldEveryHours - 1}h`);
@@ -70,11 +81,21 @@ describe('knowing when food will be ready', () => {
     const { world, see, now } = setup();
     world.agent.locationId = 'garden';
     const g = PLANT_GROWTH.berry_bush;
-    world.plants.set('pl1', { id: 'pl1', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now - g.matureHours * H + 1000, growth: 0.99, lastYieldAt: now - g.matureHours * H });
+    world.plants.set('pl1', {
+      id: 'pl1',
+      kind: 'berry_bush',
+      locationId: 'garden',
+      slot: 0,
+      plantedAt: now - g.matureHours * H + 1000,
+      growth: 0.99,
+      lastYieldAt: now - g.matureHours * H,
+    });
     const told: string[] = [];
     world.on((m) => m.kind === 'event' && m.event.type === 'grew' && told.push(m.event.text));
     world.tick(1000, now + 2000); // it finishes growing
-    expect(told).toEqual([`A berry bush at Glass Garden has fully grown. Its first fresh berries come in about ${g.yieldEveryHours} hours.`]);
+    expect(told).toEqual([
+      `A berry bush at Glass Garden has fully grown. Its first fresh berries come in about ${g.yieldEveryHours} hours.`,
+    ]);
     expect(see(now + 2000)).toContain(`- berry bush (grown; next food in about ${g.yieldEveryHours}h)`);
     world.tick(1000, now + 2000 + g.yieldEveryHours * H); // its first food
     expect(told.at(-1)).toBe('Your berry bush at Glass Garden has new food: fresh berries.');
@@ -84,22 +105,55 @@ describe('knowing when food will be ready', () => {
   it('says when a growing plant gives its first food', () => {
     const { world, see, now } = setup();
     world.agent.locationId = 'garden';
-    world.plants.set('pl1', { id: 'pl1', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now - 2 * H, growth: 0.25, lastYieldAt: now - 2 * H });
+    world.plants.set('pl1', {
+      id: 'pl1',
+      kind: 'berry_bush',
+      locationId: 'garden',
+      slot: 0,
+      plantedAt: now - 2 * H,
+      growth: 0.25,
+      lastYieldAt: now - 2 * H,
+    });
     // 8 hours to grow, then one 6-hour yield: 12 hours from now.
     expect(see(now)).toContain('- berry bush (25% grown; first food in about 12h)');
   });
 
   it('says food is ready when a plant has given some that has not been eaten', () => {
     const { world, now } = setup();
-    world.plants.set('pl1', { id: 'pl1', kind: 'flower', locationId: 'library', slot: 0, plantedAt: now - 100 * H, growth: 1, lastYieldAt: now - H });
-    world.items.set('n1', { id: 'n1', kind: 'nectar', name: 'drop of nectar', description: '', locationId: 'library', heldByAgent: false, origin: 'plant', createdAt: now - H });
+    world.plants.set('pl1', {
+      id: 'pl1',
+      kind: 'flower',
+      locationId: 'library',
+      slot: 0,
+      plantedAt: now - 100 * H,
+      growth: 1,
+      lastYieldAt: now - H,
+    });
+    world.items.set('n1', {
+      id: 'n1',
+      kind: 'nectar',
+      name: 'drop of nectar',
+      description: '',
+      locationId: 'library',
+      heldByAgent: false,
+      origin: 'plant',
+      createdAt: now - H,
+    });
     expect(world.foodOutlook(now).find((f) => f.source === 'plant')!.readyInMs).toBe(0);
   });
 
   it('lists the soonest first', () => {
     const { world, now } = setup();
     world.plants.set('a', { id: 'a', kind: 'berry_bush', locationId: 'garden', slot: 0, plantedAt: now, growth: 0, lastYieldAt: now });
-    world.plants.set('b', { id: 'b', kind: 'flower', locationId: 'library', slot: 0, plantedAt: now - 100 * H, growth: 1, lastYieldAt: now - 7 * H });
+    world.plants.set('b', {
+      id: 'b',
+      kind: 'flower',
+      locationId: 'library',
+      slot: 0,
+      plantedAt: now - 100 * H,
+      growth: 1,
+      lastYieldAt: now - 7 * H,
+    });
     const t = world.foodOutlook(now).map((f) => f.readyInMs);
     expect([...t].sort((x, y) => x - y)).toEqual(t);
   });
@@ -107,9 +161,20 @@ describe('knowing when food will be ready', () => {
   it('says how often each plant gives food in the plant tool, and how full it is after eating', () => {
     const { world, act, now } = setup();
     const plant = WORLD_TOOLS.find((t) => t.name === 'plant')!;
-    expect(plant.description).toContain(`fresh berries every ${PLANT_GROWTH.berry_bush.yieldEveryHours}h once grown (grows in ${PLANT_GROWTH.berry_bush.matureHours}h)`);
+    expect(plant.description).toContain(
+      `fresh berries every ${PLANT_GROWTH.berry_bush.yieldEveryHours}h once grown (grows in ${PLANT_GROWTH.berry_bush.matureHours}h)`,
+    );
     world.agent.needs.satiety = 0.2;
-    world.items.set('b1', { id: 'b1', kind: 'berry', name: 'blue berries', description: '', locationId: world.agent.locationId, heldByAgent: false, origin: 'world', createdAt: now });
+    world.items.set('b1', {
+      id: 'b1',
+      kind: 'berry',
+      name: 'blue berries',
+      description: '',
+      locationId: world.agent.locationId,
+      heldByAgent: false,
+      origin: 'world',
+      createdAt: now,
+    });
     expect(act('eat', { item_id: 'b1' }).result).toMatch(/you feel fuller \(satiety \d+%\)/);
   });
 

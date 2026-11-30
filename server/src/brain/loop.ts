@@ -78,7 +78,11 @@ export const REFLECT_TOOL: ToolDef = {
       insights: { type: 'array', items: { type: 'string' }, description: '1 to 5 insights about yourself, others or your world' },
       likes: { type: 'array', items: { type: 'string' }, description: 'things you have found you like (may be empty)' },
       dislikes: { type: 'array', items: { type: 'string' }, description: 'things you have found you dislike (may be empty)' },
-      retire: { type: 'array', items: { type: 'integer' }, description: 'numbers of your current beliefs that are no longer true or no longer useful to you (may be empty)' },
+      retire: {
+        type: 'array',
+        items: { type: 'integer' },
+        description: 'numbers of your current beliefs that are no longer true or no longer useful to you (may be empty)',
+      },
     },
   },
 };
@@ -160,11 +164,19 @@ export class Brain {
     if (!gate.ok) {
       if (gate.reason === 'hibernate') {
         a.mode = 'hibernating';
-        this.world.emit({ type: 'system', actor: 'world', text: `${a.identity.name || 'The being'}'s wallet is empty. It goes into hibernation until someone supports it.` });
+        this.world.emit({
+          type: 'system',
+          actor: 'world',
+          text: `${a.identity.name || 'The being'}'s wallet is empty. It goes into hibernation until someone supports it.`,
+        });
       } else if (a.mode === 'awake') {
         a.mode = 'sleeping';
         a.sleepUntil = now + Ledger.msUntilTomorrow(now) + 60_000;
-        this.world.emit({ type: 'system', actor: 'world', text: `${a.identity.name} has used up today's thinking allowance and sleeps until tomorrow.` });
+        this.world.emit({
+          type: 'system',
+          actor: 'world',
+          text: `${a.identity.name} has used up today's thinking allowance and sleeps until tomorrow.`,
+        });
       }
       this.world.agentChanged();
       return;
@@ -211,7 +223,9 @@ export class Brain {
         continue;
       }
       const v = validateBodySpec(call.input.form);
-      const name = String(call.input.name ?? '').trim().slice(0, 40);
+      const name = String(call.input.name ?? '')
+        .trim()
+        .slice(0, 40);
       if (!v.ok || !name) {
         feedback = `\n\n(That body could not form: ${v.ok ? 'a name is required' : v.errors.join('; ')}. Try again.)`;
         continue;
@@ -226,7 +240,12 @@ export class Brain {
       };
       a.mode = 'awake';
       this.world.agentChanged();
-      this.world.emit({ type: 'born', actor: 'agent', text: `${name} comes into being. "${a.identity.selfDescription}"`, data: { form: v.spec } });
+      this.world.emit({
+        type: 'born',
+        actor: 'agent',
+        text: `${name} comes into being. "${a.identity.selfDescription}"`,
+        data: { form: v.spec },
+      });
       if (d.thought) this.world.emit({ type: 'thought', actor: 'agent', text: d.thought });
       this.memory.add('event', `I came into being and chose to be: ${a.identity.selfDescription}`, 10, now);
       this.state.lastEventId = recentEvents(this.db, 1).at(-1)?.id ?? 0;
@@ -252,7 +271,13 @@ export class Brain {
       if (e.type === 'chat') this.memory.add('visitor', `${e.data?.visitor ?? 'A visitor'} said to me: ${e.text}`, 5, e.at);
       if (e.type === 'offering') this.memory.add('visitor', e.text, 6, e.at);
       const said = e.type === 'social' ? this.social?.mention(Number(e.data?.mentionId))?.text : undefined;
-      if (said) this.memory.add('visitor', `On ${e.data?.platform ?? 'social media'}, @${e.data?.author ?? 'someone'} wrote to me: ${said}`, 5, e.at);
+      if (said)
+        this.memory.add(
+          'visitor',
+          `On ${e.data?.platform ?? 'social media'}, @${e.data?.author ?? 'someone'} wrote to me: ${said}`,
+          5,
+          e.at,
+        );
     }
 
     const here = this.world.loc(a.locationId);
@@ -262,7 +287,10 @@ export class Brain {
     const mode: ThinkingMode = a.thinkingMode;
     const d = await this.call(
       {
-        system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
+        system: systemPrompt(
+          this.world,
+          this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+        ),
         perception: perception({
           world: this.world,
           now,
@@ -294,9 +322,25 @@ export class Brain {
     this.lastResults = [];
     let sleepMinutes = 0;
     const tally = (this.state.tally ??= emptyTally());
-    countMoment(tally, d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name));
+    countMoment(
+      tally,
+      d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name),
+    );
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
-      const r = executeAction({ world: this.world, memory: this.memory, studio: this.studio, gateway: this.gateway, abilities: this.abilities, social: this.social, metrics: this.metrics, ledger: this.ledger, now }, call);
+      const r = executeAction(
+        {
+          world: this.world,
+          memory: this.memory,
+          studio: this.studio,
+          gateway: this.gateway,
+          abilities: this.abilities,
+          social: this.social,
+          metrics: this.metrics,
+          ledger: this.ledger,
+          now,
+        },
+        call,
+      );
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       countDone(tally, call.name, r.ok);
       if (call.name === 'sleep_for' && r.ok) sleepMinutes = Math.round((this.world.agent.sleepUntil - now) / 60_000);
@@ -309,7 +353,11 @@ export class Brain {
     // Reflect when enough has happened, or when going to sleep after doing enough since the last reflection.
     const accumulated = this.memory.importanceSince(this.state.lastReflectionAt);
     const trigger =
-      accumulated >= this.opts.reflectImportanceThreshold ? 'importance' : sleepMinutes > 0 ? napReflects(tally, sleepMinutes, this.opts.reflectMinActions) : null;
+      accumulated >= this.opts.reflectImportanceThreshold
+        ? 'importance'
+        : sleepMinutes > 0
+          ? napReflects(tally, sleepMinutes, this.opts.reflectMinActions)
+          : null;
     if (trigger) await this.reflect(now, undefined, trigger);
     await this.maybeLookBack(now);
   }
@@ -328,7 +376,12 @@ export class Brain {
     if (last >= lastSundayEvening(now)) return false;
     kvSet(this.db, 'last_lookback', now);
     const numbers = this.weekInNumbers();
-    this.world.emit({ type: 'system', actor: 'world', text: `${this.world.agent.identity.name || 'The being'} looks back on its week.`, data: { lookback: true } });
+    this.world.emit({
+      type: 'system',
+      actor: 'world',
+      text: `${this.world.agent.identity.name || 'The being'} looks back on its week.`,
+      data: { lookback: true },
+    });
     this.memory.add('observation', `My week, in numbers:\n${numbers}`, 6, now);
     await this.reflect(
       now,
@@ -337,7 +390,11 @@ export class Brain {
     return true;
   }
 
-  private async reflect(now: number, focus?: string, trigger: 'importance' | 'nap' | 'night' | 'look-back' = focus ? 'look-back' : 'importance'): Promise<void> {
+  private async reflect(
+    now: number,
+    focus?: string,
+    trigger: 'importance' | 'nap' | 'night' | 'look-back' = focus ? 'look-back' : 'importance',
+  ): Promise<void> {
     if (!this.ledger.canThink(now).ok) return;
     const recent = this.memory.since(this.state.lastReflectionAt).slice(-60);
     if (!recent.length && !focus) return;
@@ -347,11 +404,16 @@ export class Brain {
         : reflectModeFor(this.state.tally ?? emptyTally(), this.opts.reflectMode, recent.filter((m) => m.kind === 'visitor').length);
     const d = await this.call(
       {
-        system: systemPrompt(this.world, this.social?.platforms.map((p) => PLATFORM_LABEL[p])),
+        system: systemPrompt(
+          this.world,
+          this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+        ),
         perception:
           'You pause to reflect. These are your experiences since you last reflected:\n' +
           recent.map((m) => `- ${m.text}`).join('\n') +
-          (this.state.beliefs.length ? `\n\nWhat you believed until now, by number:\n${this.state.beliefs.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : '') +
+          (this.state.beliefs.length
+            ? `\n\nWhat you believed until now, by number:\n${this.state.beliefs.map((b, i) => `${i + 1}. ${b}`).join('\n')}`
+            : '') +
           (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
           (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
@@ -370,14 +432,23 @@ export class Brain {
       const likes = arr('likes').map((x) => `I like ${x}`);
       const dislikes = arr('dislikes').map((x) => `I dislike ${x}`);
       // Beliefs it lets go of leave the list, and their reflection memories step back from recall.
-      const retire = new Set((Array.isArray(call.input.retire) ? call.input.retire : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= this.state.beliefs.length));
+      const retire = new Set(
+        (Array.isArray(call.input.retire) ? call.input.retire : [])
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= this.state.beliefs.length),
+      );
       const retired = this.state.beliefs.filter((_, i) => retire.has(i + 1));
       for (const b of retired) this.memory.fade(b);
       const kept = this.state.beliefs.filter((_, i) => !retire.has(i + 1));
       for (const i of insights) this.memory.add('reflection', i, 7, now);
       this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
       const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
-      this.world.emit({ type: 'thought', actor: 'agent', text: `(reflecting) ${insights.join(' ')}${letGo}`, data: { reflection: true, mode: choice.mode, why: choice.why, trigger, done } });
+      this.world.emit({
+        type: 'thought',
+        actor: 'agent',
+        text: `(reflecting) ${insights.join(' ')}${letGo}`,
+        data: { reflection: true, mode: choice.mode, why: choice.why, trigger, done },
+      });
     }
     this.saveState();
   }

@@ -18,7 +18,8 @@ const HELLOS_PER_IP = 6;
 const HELLO_WINDOW_MS = 10 * 60_000;
 const ANONYMOUS = 'a visitor';
 /** Names a visitor may not take, because they would read as someone with authority. */
-const RESERVED = /^(a visitor|visitor|anonymous|keeper|the keeper|your keeper|admin|administrator|system|world|the world|moderator|mod|owner|developer|dev|anthropic|claude|gumroad|github|server|bot)$/i;
+const RESERVED =
+  /^(a visitor|visitor|anonymous|keeper|the keeper|your keeper|admin|administrator|system|world|the world|moderator|mod|owner|developer|dev|anthropic|claude|gumroad|github|server|bot)$/i;
 
 interface Visitor {
   ws: WebSocket;
@@ -42,7 +43,11 @@ export function cleanVisitorName(raw: unknown, beingName = ''): string {
   return name;
 }
 
-export function attachWebSocket(server: Server, world: World, count?: (key: 'visits' | 'chat' | 'offering') => void): { broadcast: (m: ServerMessage) => void; count: () => number; close: () => void } {
+export function attachWebSocket(
+  server: Server,
+  world: World,
+  count?: (key: 'visits' | 'chat' | 'offering') => void,
+): { broadcast: (m: ServerMessage) => void; count: () => number; close: () => void } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
   const visitors = new Set<Visitor>();
@@ -73,7 +78,12 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
     world.present.set(key, (world.present.get(key) ?? 0) + 1);
     const rec = world.touchVisitor(v.name, now, 'arrive');
     if (firstTimeToday) {
-      world.emit({ type: 'system', actor: 'world', text: rec.visits > 1 ? `${v.name} has come back (visit ${rec.visits}).` : `Someone new called ${v.name} has arrived.`, data: { visitor: v.name } });
+      world.emit({
+        type: 'system',
+        actor: 'world',
+        text: rec.visits > 1 ? `${v.name} has come back (visit ${rec.visits}).` : `Someone new called ${v.name} has arrived.`,
+        data: { visitor: v.name },
+      });
     }
   };
   const leave = (v: Visitor) => {

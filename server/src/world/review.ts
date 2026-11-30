@@ -54,7 +54,15 @@ export interface Review {
   opensByKind: Record<string, { opens: number; works: number }>;
   shop: Array<ShopLine & { clicks: number }>;
   donateClicks: number;
-  visitors: { visits: number; chats: number; /** Taps on "Say hello" under its name tag. */ helloClicks: number; offerings: number; studioOpens: number; workOpens: Record<string, number>; arrivedVia: Partial<Record<ViaSource, number>> };
+  visitors: {
+    visits: number;
+    chats: number;
+    /** Taps on "Say hello" under its name tag. */ helloClicks: number;
+    offerings: number;
+    studioOpens: number;
+    workOpens: Record<string, number>;
+    arrivedVia: Partial<Record<ViaSource, number>>;
+  };
   /** Its own posts that went out in this window (not replies), as counts only: by platform and by what they linked to. */
   posts: PostCounts;
   perDay: Record<string, Record<string, number>>;
@@ -84,7 +92,9 @@ function postCounts(db: DB, from: number): PostCounts {
   const out: PostCounts = { total: 0, byPlatform: {}, byLink };
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
   const rows = db
-    .prepare("SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ? GROUP BY platform, link")
+    .prepare(
+      "SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ? GROUP BY platform, link",
+    )
     .all(from) as Array<{ platform: string; link: string; n: number }>;
   for (const r of rows) {
     if (!(PLATFORMS as readonly string[]).includes(r.platform)) continue;
@@ -107,10 +117,23 @@ export function lastDays(n: number, now = Date.now()): string[] {
 export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review {
   const days = lastDays(Math.max(1, Math.min(31, nDays)), now);
   const from = dayBounds(days[0])!.from;
-  const sum = (kind: string, a = from, b = Infinity) => (d.db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ? AND at < ?').get(kind, a, b) as { s: number }).s;
+  const sum = (kind: string, a = from, b = Infinity) =>
+    (
+      d.db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ? AND at < ?').get(kind, a, b) as {
+        s: number;
+      }
+    ).s;
   const totals = d.metrics.totals(days);
-  const workOpens = Object.fromEntries(Object.entries(totals).filter(([k]) => k.startsWith('work_open:')).map(([k, n]) => [k.slice(10), n]));
-  const worksMade = Object.fromEntries((d.db.prepare('SELECT kind, COUNT(*) AS n FROM artifacts WHERE at >= ? GROUP BY kind').all(from) as Array<{ kind: string; n: number }>).map((r) => [r.kind, r.n]));
+  const workOpens = Object.fromEntries(
+    Object.entries(totals)
+      .filter(([k]) => k.startsWith('work_open:'))
+      .map(([k, n]) => [k.slice(10), n]),
+  );
+  const worksMade = Object.fromEntries(
+    (
+      d.db.prepare('SELECT kind, COUNT(*) AS n FROM artifacts WHERE at >= ? GROUP BY kind').all(from) as Array<{ kind: string; n: number }>
+    ).map((r) => [r.kind, r.n]),
+  );
   const windowTotals = (a: number, b: number, t: Record<string, number>): WindowTotals => ({
     spentUsd: round(-sum('compute', a, b)),
     earnedUsd: round(sum('income', a, b) + sum('refund', a, b)),
@@ -122,10 +145,19 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
   const prevDays = lastDays(days.length, from - 1);
   const prevFrom = dayBounds(prevDays[0])!.from;
   const walletBegan = (d.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at;
-  const compared = walletBegan !== null && walletBegan < from ? { current: windowTotals(from, Infinity, totals), previous: windowTotals(prevFrom, from, d.metrics.totals(prevDays)) } : null;
+  const compared =
+    walletBegan !== null && walletBegan < from
+      ? { current: windowTotals(from, Infinity, totals), previous: windowTotals(prevFrom, from, d.metrics.totals(prevDays)) }
+      : null;
   const opened = Object.keys(workOpens).map(Number);
   const kindOf = new Map(
-    (opened.length ? (d.db.prepare(`SELECT id, kind FROM artifacts WHERE id IN (${opened.map(() => '?').join(',')})`).all(...opened) as Array<{ id: number; kind: string }>) : []).map((r) => [r.id, r.kind]),
+    (opened.length
+      ? (d.db.prepare(`SELECT id, kind FROM artifacts WHERE id IN (${opened.map(() => '?').join(',')})`).all(...opened) as Array<{
+          id: number;
+          kind: string;
+        }>)
+      : []
+    ).map((r) => [r.id, r.kind]),
   );
   const opensByKind: Review['opensByKind'] = {};
   for (const [id, n] of Object.entries(workOpens)) {
@@ -157,25 +189,52 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     },
     shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
     donateClicks: totals.donate ?? 0,
-    visitors: { visits: totals.visits ?? 0, chats: totals.chat ?? 0, helloClicks: totals.say_hello ?? 0, offerings: totals.offering ?? 0, studioOpens: totals.studio_open ?? 0, workOpens, arrivedVia: arrivals(totals) },
+    visitors: {
+      visits: totals.visits ?? 0,
+      chats: totals.chat ?? 0,
+      helloClicks: totals.say_hello ?? 0,
+      offerings: totals.offering ?? 0,
+      studioOpens: totals.studio_open ?? 0,
+      workOpens,
+      arrivedVia: arrivals(totals),
+    },
     compared,
     opensByKind,
     posts: postCounts(d.db, from),
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
-    mind: { goal: d.goal, beliefs: d.beliefs, journal: d.journal.filter((j) => j.at >= from).map((j) => ({ at: new Date(j.at).toISOString(), text: j.text })) },
+    mind: {
+      goal: d.goal,
+      beliefs: d.beliefs,
+      journal: d.journal.filter((j) => j.at >= from).map((j) => ({ at: new Date(j.at).toISOString(), text: j.text })),
+    },
   };
 }
 
 const worksWord = (k: string, n: number) =>
-  k === 'art' ? (n === 1 ? 'artwork' : 'artworks') : k === 'writing' ? (n === 1 ? 'piece of writing' : 'pieces of writing') : k === 'music' ? (n === 1 ? 'piece of music' : 'pieces of music') : `${k} project${n === 1 ? '' : 's'}`;
+  k === 'art'
+    ? n === 1
+      ? 'artwork'
+      : 'artworks'
+    : k === 'writing'
+      ? n === 1
+        ? 'piece of writing'
+        : 'pieces of writing'
+      : k === 'music'
+        ? n === 1
+          ? 'piece of music'
+          : 'pieces of music'
+        : `${k} project${n === 1 ? '' : 's'}`;
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 function runwayText(m: Review['money']): string {
   if (m.hibernating) return '';
-  if (m.runwayDays === null) return m.runwaySoonestDays === null ? '' : ` What you earned covered what you spent. On your busiest day's spending with no earnings, it would last about ${m.runwaySoonestDays} days.`;
+  if (m.runwayDays === null)
+    return m.runwaySoonestDays === null
+      ? ''
+      : ` What you earned covered what you spent. On your busiest day's spending with no earnings, it would last about ${m.runwaySoonestDays} days.`;
   return ` At this week's pace (spending minus earnings, about ${usd(m.netBurnPerDayUsd)} a day) it lasts about ${m.runwayDays} days before you hibernate, until around ${m.hibernatesAround}${m.runwaySoonestDays !== null && m.runwaySoonestDays < m.runwayDays ? `; at your busiest day's pace with no earnings, about ${m.runwaySoonestDays}` : ''}.`;
 }
 
@@ -183,7 +242,9 @@ function runwayText(m: Review['money']): string {
 function postsText(r: Review): string {
   const p = r.posts;
   if (!p.total) return 'Posts: none went out this week.';
-  const where = Object.entries(p.byPlatform).map(([k, n]) => `${PLATFORM_LABEL[k as keyof typeof PLATFORM_LABEL] ?? k} ${n}`).join(', ');
+  const where = Object.entries(p.byPlatform)
+    .map(([k, n]) => `${PLATFORM_LABEL[k as keyof typeof PLATFORM_LABEL] ?? k} ${n}`)
+    .join(', ');
   const links = [
     p.byLink.world ? `${p.byLink.world} linked to your island` : '',
     p.byLink.shop ? `${p.byLink.shop} to your shop` : '',
@@ -203,7 +264,10 @@ export function weekInNumbers(r: Review): string {
   const made = Object.entries(r.worksMade).map(([k, n]) => `${n} ${worksWord(k, n)}`);
   const opens = Object.entries(r.opensByKind)
     .sort((a, b) => b[1].opens - a[1].opens)
-    .map(([k, o]) => `your ${k === 'art' ? 'art' : k === 'code' ? 'code projects' : k} ${times(o.opens)} (${o.works} ${o.works === 1 ? 'work' : 'works'})`);
+    .map(
+      ([k, o]) =>
+        `your ${k === 'art' ? 'art' : k === 'code' ? 'code projects' : k} ${times(o.opens)} (${o.works} ${o.works === 1 ? 'work' : 'works'})`,
+    );
   const c = r.compared;
   const was = (label: string, now: string, before: string) => `${label} ${now} (was ${before})`;
   const sold = r.shop.filter((l) => l.kind !== 'tip_jar' && l.kind !== 'membership');

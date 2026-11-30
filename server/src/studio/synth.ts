@@ -53,9 +53,16 @@ export function renderScore(score: Score, sampleRate = SAMPLE_RATE): Float32Arra
   const percussive = score.instrument === 'bell' || score.instrument === 'pluck';
   const voices: Array<[Wave, number, number]> =
     score.instrument === 'bell'
-      ? [['sine', 1, 1], ['sine', 2.76, 0.4], ['sine', 5.4, 0.15]]
+      ? [
+          ['sine', 1, 1],
+          ['sine', 2.76, 0.4],
+          ['sine', 5.4, 0.15],
+        ]
       : score.instrument === 'pluck'
-        ? [['triangle', 1, 1], ['sine', 2, 0.3]]
+        ? [
+            ['triangle', 1, 1],
+            ['sine', 2, 0.3],
+          ]
         : [[score.instrument as Wave, 1, score.instrument === 'square' || score.instrument === 'sawtooth' ? 0.35 : 1]];
 
   for (const n of score.notes) {

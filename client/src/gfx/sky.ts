@@ -66,7 +66,13 @@ export function buildSky(): SkyRig {
     moonDir: { value: new THREE.Vector3(0, -1, 0) },
     moonDisc: { value: 0 },
   };
-  const skyMat = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false });
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: SKY_VERT,
+    fragmentShader: SKY_FRAG,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
   dome.frustumCulled = false;
   dome.renderOrder = -1;
@@ -84,7 +90,15 @@ export function buildSky(): SkyRig {
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-  const starMat = new THREE.PointsMaterial({ size: 3.2, map: glowDot(), transparent: true, depthWrite: false, opacity: 0, sizeAttenuation: false, fog: false });
+  const starMat = new THREE.PointsMaterial({
+    size: 3.2,
+    map: glowDot(),
+    transparent: true,
+    depthWrite: false,
+    opacity: 0,
+    sizeAttenuation: false,
+    fog: false,
+  });
   const stars = new THREE.Points(starGeo, starMat);
   group.add(stars);
 
@@ -138,7 +152,15 @@ export function buildSky(): SkyRig {
     group,
     sun,
     day: 1,
-    light: { sunDir: new THREE.Vector3(), sunColor: new THREE.Color(), moonDir: new THREE.Vector3(), moonColor: new THREE.Color(), ambient: new THREE.Color(), skyTop: new THREE.Color(), skyHorizon: new THREE.Color() },
+    light: {
+      sunDir: new THREE.Vector3(),
+      sunColor: new THREE.Color(),
+      moonDir: new THREE.Vector3(),
+      moonColor: new THREE.Color(),
+      ambient: new THREE.Color(),
+      skyTop: new THREE.Color(),
+      skyHorizon: new THREE.Color(),
+    },
     update(dayPhase, t, renderer, scene, quality) {
       const a = (dayPhase - 0.25) * Math.PI * 2; // sunrise at 6am, sunset at 6pm
       const sunDir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.35).normalize();
@@ -146,8 +168,14 @@ export function buildSky(): SkyRig {
       const day = THREE.MathUtils.smoothstep(elev, -0.12, 0.22);
       const dusk = Math.max(0, 1 - Math.abs(elev) / 0.28);
       rig.day = day;
-      pal.top.copy(P.night.top).lerp(P.day.top, day).lerp(P.dusk.top, dusk * 0.5);
-      pal.horizon.copy(P.night.horizon).lerp(P.day.horizon, day).lerp(P.dusk.horizon, dusk * 0.75);
+      pal.top
+        .copy(P.night.top)
+        .lerp(P.day.top, day)
+        .lerp(P.dusk.top, dusk * 0.5);
+      pal.horizon
+        .copy(P.night.horizon)
+        .lerp(P.day.horizon, day)
+        .lerp(P.dusk.horizon, dusk * 0.75);
       pal.glow.copy(P.night.glow).lerp(P.day.glow, day).lerp(P.dusk.glow, dusk);
       uniforms.top.value.copy(pal.top);
       uniforms.horizon.value.copy(pal.horizon);
@@ -175,7 +203,10 @@ export function buildSky(): SkyRig {
       starMat.opacity = (1 - day) * 0.95;
       stars.rotation.y = t * 0.003;
       clouds.rotation.y = t * 0.0015; // they drift round the island, never across it
-      cloudTint.copy(pal.horizon).lerp(WHITE, 0.3 + day * 0.6).lerp(P.dusk.glow, dusk * 0.35);
+      cloudTint
+        .copy(pal.horizon)
+        .lerp(WHITE, 0.3 + day * 0.6)
+        .lerp(P.dusk.glow, dusk * 0.35);
       for (const m of cloudMats) {
         m.color.copy(cloudTint);
         m.opacity = 0.55 + day * 0.4;

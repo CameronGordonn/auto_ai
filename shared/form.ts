@@ -1,13 +1,5 @@
 // Body-spec validation. Any spec that passes `validateBodySpec` must render.
-import {
-  APPENDAGE_KINDS,
-  CORE_SHAPES,
-  GLOW_PATTERNS,
-  LOCOMOTIONS,
-  MATERIALS,
-  PLACEMENTS,
-  type BodySpec,
-} from './types.js';
+import { APPENDAGE_KINDS, CORE_SHAPES, GLOW_PATTERNS, LOCOMOTIONS, MATERIALS, PLACEMENTS, type BodySpec } from './types.js';
 
 export const MAX_APPENDAGE_GROUPS = 6;
 
@@ -51,9 +43,10 @@ export function validateBodySpec(input: unknown): ValidationResult {
 
   const p = s.palette;
   if (!p || typeof p !== 'object') errors.push('palette is required');
-  else for (const k of ['primary', 'secondary', 'glow'] as const) {
-    if (typeof p[k] !== 'string' || !HEX.test(p[k])) errors.push(`palette.${k} must be #rrggbb`);
-  }
+  else
+    for (const k of ['primary', 'secondary', 'glow'] as const) {
+      if (typeof p[k] !== 'string' || !HEX.test(p[k])) errors.push(`palette.${k} must be #rrggbb`);
+    }
 
   if (!oneOf(s.material, MATERIALS)) errors.push(`material must be one of ${MATERIALS.join(', ')}`);
 

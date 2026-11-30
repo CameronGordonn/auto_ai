@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { activityOf, countDone, countMoment, emptyTally, LONG_SLEEP_MINUTES, napReflects, reflectModeFor, tallyText, type Tally } from '../server/src/brain/tally';
+import {
+  activityOf,
+  countDone,
+  countMoment,
+  emptyTally,
+  LONG_SLEEP_MINUTES,
+  napReflects,
+  reflectModeFor,
+  tallyText,
+  type Tally,
+} from '../server/src/brain/tally';
 import { WORLD_TOOLS } from '../server/src/world/actions';
 
 describe('how it spent its time', () => {
@@ -36,9 +46,15 @@ describe('choosing the reflection model', () => {
 
   it('uses quick for a quiet stretch or a routine one with no making and no people', () => {
     expect(reflectModeFor(emptyTally(), 'normal').mode).toBe('quick');
-    expect(reflectModeFor(tally(10, 7, { rest: 3 }), 'normal')).toMatchObject({ mode: 'quick', why: expect.stringMatching(/^quiet: 10 moments, 7 idle/) });
+    expect(reflectModeFor(tally(10, 7, { rest: 3 }), 'normal')).toMatchObject({
+      mode: 'quick',
+      why: expect.stringMatching(/^quiet: 10 moments, 7 idle/),
+    });
     // The back-and-forth: moving, sleeping, waking, a little eating.
-    expect(reflectModeFor(tally(40, 5, { moving: 25, rest: 12, food: 3, self: 1 }), 'normal')).toMatchObject({ mode: 'quick', why: expect.stringMatching(/^routine/) });
+    expect(reflectModeFor(tally(40, 5, { moving: 25, rest: 12, food: 3, self: 1 }), 'normal')).toMatchObject({
+      mode: 'quick',
+      why: expect.stringMatching(/^routine/),
+    });
   });
 
   it('uses normal once there is making, people, or several kinds of activity', () => {
@@ -46,7 +62,10 @@ describe('choosing the reflection model', () => {
     expect(reflectModeFor(tally(12, 2, { moving: 8, rest: 3, people: 1 }), 'normal').mode).toBe('normal');
     expect(reflectModeFor(tally(12, 2, { moving: 3, shop: 2, self: 2, abilities: 1 }), 'normal').mode).toBe('normal');
     // Visitors who came by count as time with people, even on a quiet day.
-    expect(reflectModeFor(tally(10, 8, { rest: 2 }), 'normal', 2)).toMatchObject({ mode: 'normal', why: expect.stringContaining('people 2') });
+    expect(reflectModeFor(tally(10, 8, { rest: 2 }), 'normal', 2)).toMatchObject({
+      mode: 'normal',
+      why: expect.stringContaining('people 2'),
+    });
   });
 
   it('uses deep only for a full stretch, and never above the ceiling', () => {

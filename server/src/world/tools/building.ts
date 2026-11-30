@@ -1,7 +1,22 @@
 // Shaping the island: building, founding and redesigning places, paths, plants and place names.
-import { GROUND_KINDS, PLANT_KINDS, STRUCTURE_KINDS, type GroundKind, type PlantKind, type StructureKind } from '../../../../shared/types.js';
+import {
+  GROUND_KINDS,
+  PLANT_KINDS,
+  STRUCTURE_KINDS,
+  type GroundKind,
+  type PlantKind,
+  type StructureKind,
+} from '../../../../shared/types.js';
 import { LANDMARK_LIMITS, partsSchema, STRUCTURE_LIMITS, validateDesign } from '../design.js';
-import { COMPASS, MAX_PATH_LENGTH, MAX_PLACES, MAX_PLANTS_PER_LOCATION, MAX_STRUCTURES_PER_LOCATION, PLANT_GROWTH, type Compass } from '../world.js';
+import {
+  COMPASS,
+  MAX_PATH_LENGTH,
+  MAX_PLACES,
+  MAX_PLANTS_PER_LOCATION,
+  MAX_STRUCTURES_PER_LOCATION,
+  PLANT_GROWTH,
+  type Compass,
+} from '../world.js';
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
 
 export const FOUND_ENERGY_COST = 0.35;
@@ -35,8 +50,12 @@ export const buildingTools: Tool[] = [
     run: ({ world, memory, now, agent: a, input, name }) => {
       const kind = String(input.kind ?? '') as StructureKind;
       if (!(STRUCTURE_KINDS as readonly string[]).includes(kind)) return fail(`you cannot build a "${kind}"`);
-      const bname = String(input.name ?? '').trim().slice(0, 40);
-      const description = String(input.description ?? '').trim().slice(0, 200);
+      const bname = String(input.name ?? '')
+        .trim()
+        .slice(0, 40);
+      const description = String(input.description ?? '')
+        .trim()
+        .slice(0, 200);
       const color = String(input.color ?? '');
       if (!bname) return fail('give it a name');
       if (!HEX.test(color)) return fail('color must look like #a1b2c3');
@@ -48,12 +67,26 @@ export const buildingTools: Tool[] = [
       const slot = world.freeSlot(a.locationId);
       if (slot === null) return fail('there is no room left here');
       const id = `s-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      world.structures.set(id, { id, kind, name: bname, description, color: color.toLowerCase(), locationId: a.locationId, slot, builtAt: now });
+      world.structures.set(id, {
+        id,
+        kind,
+        name: bname,
+        description,
+        color: color.toLowerCase(),
+        locationId: a.locationId,
+        slot,
+        builtAt: now,
+      });
       a.needs.energy -= BUILD_ENERGY_COST;
       world.lift(0.05);
       world.agentChanged();
       world.worldChanged();
-      world.emit({ type: 'built', actor: 'agent', text: `${name} builds a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
+      world.emit({
+        type: 'built',
+        actor: 'agent',
+        text: `${name} builds a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}: "${bname}".`,
+        data: { structureId: id },
+      });
       memory.add('event', `I built a ${kind.replace('_', ' ')} called "${bname}" at ${world.loc(a.locationId).name}.`, 6, now);
       return okr(`built ${kind} [${id}]`);
     },
@@ -67,12 +100,20 @@ export const buildingTools: Tool[] = [
         type: 'object',
         additionalProperties: false,
         required: ['name', 'description', 'parts'],
-        properties: { name: str('what you call it, max 40 chars'), description: str('what it is, max 200 chars'), parts: partsSchema(STRUCTURE_LIMITS) },
+        properties: {
+          name: str('what you call it, max 40 chars'),
+          description: str('what it is, max 200 chars'),
+          parts: partsSchema(STRUCTURE_LIMITS),
+        },
       },
     },
     run: ({ world, memory, now, agent: a, input, name }) => {
-      const bname = String(input.name ?? '').trim().slice(0, 40);
-      const description = String(input.description ?? '').trim().slice(0, 200);
+      const bname = String(input.name ?? '')
+        .trim()
+        .slice(0, 40);
+      const description = String(input.description ?? '')
+        .trim()
+        .slice(0, 200);
       if (!bname) return fail('give it a name');
       if (NO_LINKS.test(bname + ' ' + description)) return fail('no links or addresses in the world');
       const d = validateDesign(input.parts, STRUCTURE_LIMITS);
@@ -85,12 +126,27 @@ export const buildingTools: Tool[] = [
       if (slot === null) return fail('there is no room left here');
       const id = `s-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       const main = d.design.parts[0].color;
-      world.structures.set(id, { id, kind: 'custom', design: d.design, name: bname, description, color: main, locationId: a.locationId, slot, builtAt: now });
+      world.structures.set(id, {
+        id,
+        kind: 'custom',
+        design: d.design,
+        name: bname,
+        description,
+        color: main,
+        locationId: a.locationId,
+        slot,
+        builtAt: now,
+      });
       a.needs.energy -= BUILD_ENERGY_COST;
       world.lift(0.06);
       world.agentChanged();
       world.worldChanged();
-      world.emit({ type: 'built', actor: 'agent', text: `${name} builds something of its own design at ${world.loc(a.locationId).name}: "${bname}".`, data: { structureId: id } });
+      world.emit({
+        type: 'built',
+        actor: 'agent',
+        text: `${name} builds something of its own design at ${world.loc(a.locationId).name}: "${bname}".`,
+        data: { structureId: id },
+      });
       memory.add('event', `I designed and built "${bname}" (${d.design.parts.length} parts) at ${world.loc(a.locationId).name}.`, 6, now);
       return okr(`built "${bname}" [${id}] from ${d.design.parts.length} parts`);
     },
@@ -114,8 +170,12 @@ export const buildingTools: Tool[] = [
       },
     },
     run: ({ world, memory, now, agent: a, input, name }) => {
-      const pname = String(input.name ?? '').trim().slice(0, 40);
-      const description = String(input.description ?? '').trim().slice(0, 200);
+      const pname = String(input.name ?? '')
+        .trim()
+        .slice(0, 40);
+      const description = String(input.description ?? '')
+        .trim()
+        .slice(0, 200);
       const direction = String(input.direction ?? '') as Compass;
       const ground = String(input.ground ?? '') as GroundKind;
       if (pname.length < 3) return fail('give the place a name');
@@ -123,23 +183,46 @@ export const buildingTools: Tool[] = [
       if (NO_LINKS.test(pname + ' ' + description)) return fail('no links or addresses in the world');
       if (!(COMPASS as readonly string[]).includes(direction)) return fail(`direction must be one of ${COMPASS.join(', ')}`);
       if (!(GROUND_KINDS as readonly string[]).includes(ground)) return fail(`ground must be one of ${GROUND_KINDS.join(', ')}`);
-      if ([...world.locations.values()].some((l) => l.name.toLowerCase() === pname.toLowerCase())) return fail('a place already has that name');
+      if ([...world.locations.values()].some((l) => l.name.toLowerCase() === pname.toLowerCase()))
+        return fail('a place already has that name');
       if (world.locations.size >= MAX_PLACES) return fail('the island is full; redesign or rename places instead');
       const last = Math.max(0, ...world.foundedPlaces().map((l) => l.foundedAt ?? 0));
-      if (now - last < FOUND_COOLDOWN_MS) return fail(`you founded a place recently; you can found another in ${Math.ceil((FOUND_COOLDOWN_MS - (now - last)) / 3600_000)} hours`);
+      if (now - last < FOUND_COOLDOWN_MS)
+        return fail(
+          `you founded a place recently; you can found another in ${Math.ceil((FOUND_COOLDOWN_MS - (now - last)) / 3600_000)} hours`,
+        );
       if (a.travel) return fail('stop somewhere first');
       if (a.needs.energy < FOUND_ENERGY_COST) return fail('you are too tired to found a place');
       const d = validateDesign(input.landmark, LANDMARK_LIMITS);
       if (!d.ok) return fail(`landmark: ${d.error}`);
       const spot = world.findOpenSpot(a.locationId, direction);
       if (!spot) return fail(`there is no open ground to the ${direction}; try another direction or another place`);
-      const id = `${pname.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'place'}-${now.toString(36).slice(-4)}`;
+      const id = `${
+        pname
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 24) || 'place'
+      }-${now.toString(36).slice(-4)}`;
       const from = world.loc(a.locationId).name;
-      world.foundPlace(a.locationId, { id, name: pname, description, position: [spot[0], 0, spot[1]], foundedAt: now, ground, landmark: d.design });
+      world.foundPlace(a.locationId, {
+        id,
+        name: pname,
+        description,
+        position: [spot[0], 0, spot[1]],
+        foundedAt: now,
+        ground,
+        landmark: d.design,
+      });
       a.needs.energy -= FOUND_ENERGY_COST;
       world.lift(0.1);
       world.agentChanged();
-      world.emit({ type: 'built', actor: 'agent', text: `${name} founds a new place to the ${direction} of ${from}: ${pname}.`, data: { locationId: id } });
+      world.emit({
+        type: 'built',
+        actor: 'agent',
+        text: `${name} founds a new place to the ${direction} of ${from}: ${pname}.`,
+        data: { locationId: id },
+      });
       memory.add('event', `I founded ${pname} [${id}] to the ${direction} of ${from}: ${description}`, 8, now);
       return okr(`founded ${pname} [${id}]; a path leads there from ${from}`);
     },
@@ -149,7 +232,12 @@ export const buildingTools: Tool[] = [
       name: 'redesign_landmark',
       strict: false,
       description: 'Rebuild the centerpiece of a place you founded, while you are there. Once a day per place.',
-      input_schema: { type: 'object', additionalProperties: false, required: ['landmark'], properties: { landmark: partsSchema(LANDMARK_LIMITS) } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['landmark'],
+        properties: { landmark: partsSchema(LANDMARK_LIMITS) },
+      },
     },
     run: ({ world, now, agent: a, input, name }) => {
       const here = world.loc(a.locationId);
@@ -159,7 +247,12 @@ export const buildingTools: Tool[] = [
       const d = validateDesign(input.landmark, LANDMARK_LIMITS);
       if (!d.ok) return fail(`landmark: ${d.error}`);
       world.setLandmark(here.id, d.design, now);
-      world.emit({ type: 'built', actor: 'agent', text: `${name} rebuilds the centerpiece of ${here.name}.`, data: { locationId: here.id } });
+      world.emit({
+        type: 'built',
+        actor: 'agent',
+        text: `${name} rebuilds the centerpiece of ${here.name}.`,
+        data: { locationId: here.id },
+      });
       return okr(`rebuilt the centerpiece of ${here.name} from ${d.design.parts.length} parts`);
     },
   },
@@ -167,7 +260,12 @@ export const buildingTools: Tool[] = [
     def: {
       name: 'lay_path',
       description: `Lay a new path from where you are to a place up to ${MAX_PATH_LENGTH} m away that isn't joined yet. At most ${MAX_PATHS_PER_DAY} a day.`,
-      input_schema: { type: 'object', additionalProperties: false, required: ['to_location_id'], properties: { to_location_id: str('id of the place') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['to_location_id'],
+        properties: { to_location_id: str('id of the place') },
+      },
     },
     run: ({ world, now, agent: a, input, name }) => {
       const to = String(input.to_location_id ?? '');
@@ -178,7 +276,8 @@ export const buildingTools: Tool[] = [
       if (here.neighbors.includes(to)) return fail('a path already joins them');
       const dist = Math.hypot(here.position[0] - there.position[0], here.position[2] - there.position[2]);
       if (dist > MAX_PATH_LENGTH) return fail(`${there.name} is too far (${Math.round(dist)} m; at most ${MAX_PATH_LENGTH})`);
-      if (here.neighbors.length >= MAX_NEIGHBORS || there.neighbors.length >= MAX_NEIGHBORS) return fail('one of these places already has as many paths as it can hold');
+      if (here.neighbors.length >= MAX_NEIGHBORS || there.neighbors.length >= MAX_NEIGHBORS)
+        return fail('one of these places already has as many paths as it can hold');
       if (world.pathsLaidSince(now - 86400_000) >= MAX_PATHS_PER_DAY) return fail('you have laid enough paths today');
       world.layPath(here.id, to, now);
       world.emit({ type: 'built', actor: 'agent', text: `${name} lays a path from ${here.name} to ${there.name}.` });
@@ -190,7 +289,12 @@ export const buildingTools: Tool[] = [
       name: 'dismantle',
       description: 'Take down something you built at your current location.',
       strict: false,
-      input_schema: { type: 'object', additionalProperties: false, required: ['structure_id'], properties: { structure_id: str('id of the structure') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['structure_id'],
+        properties: { structure_id: str('id of the structure') },
+      },
     },
     run: ({ world, agent: a, input, name }) => {
       const st = world.structures.get(String(input.structure_id ?? ''));
@@ -204,8 +308,13 @@ export const buildingTools: Tool[] = [
   {
     def: {
       name: 'plant',
-      description: `Plant a seed you are holding at your current location. Plants grow in real time and, once grown, regularly give food (one at a time, where they grow). ${(['berry_bush', 'flower', 'seed_grass'] as const)
-        .map((k) => `${k}: ${PLANT_GROWTH[k].yields.name} every ${PLANT_GROWTH[k].yieldEveryHours}h once grown (grows in ${PLANT_GROWTH[k].matureHours}h)`)
+      description: `Plant a seed you are holding at your current location. Plants grow in real time and, once grown, regularly give food (one at a time, where they grow). ${(
+        ['berry_bush', 'flower', 'seed_grass'] as const
+      )
+        .map(
+          (k) =>
+            `${k}: ${PLANT_GROWTH[k].yields.name} every ${PLANT_GROWTH[k].yieldEveryHours}h once grown (grows in ${PLANT_GROWTH[k].matureHours}h)`,
+        )
         .join('; ')}.`,
       input_schema: {
         type: 'object',
@@ -228,7 +337,12 @@ export const buildingTools: Tool[] = [
       world.plants.set(id, { id, kind, locationId: a.locationId, slot, plantedAt: now, growth: 0, lastYieldAt: now });
       world.itemsChanged();
       world.worldChanged();
-      world.emit({ type: 'planted', actor: 'agent', text: `${name} plants a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`, data: { plantId: id } });
+      world.emit({
+        type: 'planted',
+        actor: 'agent',
+        text: `${name} plants a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`,
+        data: { plantId: id },
+      });
       memory.add('event', `I planted a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`, 5, now);
       world.lift(0.04);
       return okr(`planted; it will be grown in about ${PLANT_GROWTH[kind].matureHours} hours`);
@@ -238,11 +352,19 @@ export const buildingTools: Tool[] = [
     def: {
       name: 'name_place',
       description: 'Give the place you are standing in a new name. Visitors will see it. Each place can be renamed once a week.',
-      input_schema: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: str('the new name, max 40 chars') } },
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name'],
+        properties: { name: str('the new name, max 40 chars') },
+      },
     },
     publicText: true,
     run: ({ world, memory, now, agent: a, input, name }) => {
-      const newName = String(input.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      const newName = String(input.name ?? '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 40);
       if (newName.length < 2) return fail('the name is too short');
       if (NO_LINKS.test(newName)) return fail('no links or addresses in the world');
       const here = world.loc(a.locationId);

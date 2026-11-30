@@ -7,7 +7,13 @@ describe('createApp', () => {
   let app: App;
   let base = '';
   beforeAll(async () => {
-    app = createApp({ DB_PATH: ':memory:', ADMIN_TOKEN: 'a-long-enough-keeper-token', BRAIN_ALL: 'mock', WALLET_START_USD: '2', STATIC_DIR: 'no-such-dir' });
+    app = createApp({
+      DB_PATH: ':memory:',
+      ADMIN_TOKEN: 'a-long-enough-keeper-token',
+      BRAIN_ALL: 'mock',
+      WALLET_START_USD: '2',
+      STATIC_DIR: 'no-such-dir',
+    });
     base = `http://127.0.0.1:${await app.start(0)}`;
   });
   afterAll(() => app.stop());
@@ -25,7 +31,11 @@ describe('createApp', () => {
   });
 
   it('a keeper top-up reaches the same wallet the being spends from', async () => {
-    const r = await fetch(`${base}/api/admin/credit`, { method: 'POST', headers: { authorization: 'Bearer a-long-enough-keeper-token', 'content-type': 'application/json' }, body: JSON.stringify({ amount: 3 }) });
+    const r = await fetch(`${base}/api/admin/credit`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer a-long-enough-keeper-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ amount: 3 }),
+    });
     expect(await r.json()).toEqual({ balance: 5 });
     expect(app.ledger.balance()).toBe(5);
   });

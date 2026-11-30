@@ -133,7 +133,14 @@ export async function runDryRun(opts: DryRunOptions): Promise<DryRunResult> {
   const memory = new Memory(db);
   const ledger = new Ledger(db, opts.ledger, t0);
   const studio = new Studio(db);
-  const gateway = new Gateway(db, studio, gatewayConfigFromEnv({}), {}, () => {}, () => 'Sim');
+  const gateway = new Gateway(
+    db,
+    studio,
+    gatewayConfigFromEnv({}),
+    {},
+    () => {},
+    () => 'Sim',
+  );
   const fake = new PricedFakeProvider(opts.seed ?? 7);
   const intervalMs = (opts.thinkIntervalS ?? 60) * 1000;
   const brain = new Brain(db, world, memory, ledger, fake, studio, gateway, new AbilityBook(db, () => {}), {

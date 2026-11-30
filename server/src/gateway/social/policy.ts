@@ -46,15 +46,18 @@ export function checkPost(p: PostCheck, h: PostHistory, blocklist: string[], now
   const name = PLATFORM_LABEL[p.platform];
   const room = POST_LIMIT[p.platform] - p.extraChars;
   if (text.length < 2) errs.push('say something');
-  if ([...text].length > room) errs.push(`too long for ${name}: at most ${room} characters${p.extraChars ? ' (the link takes the rest)' : ''}`);
+  if ([...text].length > room)
+    errs.push(`too long for ${name}: at most ${room} characters${p.extraChars ? ' (the link takes the rest)' : ''}`);
   if (/[\p{Cf}]/u.test(text) || /[\p{Cc}]/u.test(text.replace(/\n/g, ''))) errs.push('no invisible or control characters');
   if (hasLinkOrContact(text)) errs.push('no links, web addresses or contact details in the text (use the link option instead)');
-  if (/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_]/u.test(text)) errs.push('no @mentions: you may only answer people who spoke to you, with reply_to_mention');
+  if (/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_]/u.test(text))
+    errs.push('no @mentions: you may only answer people who spoke to you, with reply_to_mention');
   if ((text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) errs.push(`at most ${MAX_HASHTAGS} hashtags`);
   const hits = blockedTerms(text, blocklist);
   if (hits.length) errs.push(`uses words that cannot be published: ${[...new Set(hits)].join(', ')}`);
   if (variants(text).some((t) => PROMISE_RE.test(t))) errs.push('do not promise returns, rewards, perks, giveaways or exclusivity');
-  if (/(^|[^\p{L}])(giveaway|follow (me )?(back|for)|f4f|like and (share|follow)|retweet|boost this)([^\p{L}]|$)/iu.test(text)) errs.push('no follow-for-follow, giveaways or engagement bait');
+  if (/(^|[^\p{L}])(giveaway|follow (me )?(back|for)|f4f|like and (share|follow)|retweet|boost this)([^\p{L}]|$)/iu.test(text))
+    errs.push('no follow-for-follow, giveaways or engagement bait');
   const norm = text.toLowerCase().replace(/\s+/g, ' ');
   if (h.recentTexts.some((t) => t.toLowerCase().replace(/\s+/g, ' ') === norm)) errs.push('you already posted exactly this');
 

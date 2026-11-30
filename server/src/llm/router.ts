@@ -21,7 +21,10 @@ const DEFAULTS: Record<ThinkingMode, string> = {
  */
 export function cachedModes(env: NodeJS.ProcessEnv = process.env): ThinkingMode[] {
   const raw = env.PROMPT_CACHE_MODES ?? 'quick';
-  return raw.split(',').map((m) => m.trim()).filter((m): m is ThinkingMode => m === 'quick' || m === 'normal' || m === 'deep');
+  return raw
+    .split(',')
+    .map((m) => m.trim())
+    .filter((m): m is ThinkingMode => m === 'quick' || m === 'normal' || m === 'deep');
 }
 
 export function parseProvider(spec: string, opts: { cache?: boolean } = {}): LLMProvider {

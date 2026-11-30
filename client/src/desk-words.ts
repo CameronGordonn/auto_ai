@@ -38,12 +38,19 @@ export function offerLine(p: Offer): string {
           ? 'A monthly membership'
           : 'A tip jar';
   if (p.channel !== 'shop') return `${what} for GitHub.`;
-  const price = p.kind === 'membership' ? `${usd(p.priceUsd)} a month` : p.kind === 'tip_jar' ? `from ${usd(p.priceUsd)}` : `${usd(p.priceUsd)}${p.payWhatYouWant ? ' or more' : ''}`;
+  const price =
+    p.kind === 'membership'
+      ? `${usd(p.priceUsd)} a month`
+      : p.kind === 'tip_jar'
+        ? `from ${usd(p.priceUsd)}`
+        : `${usd(p.priceUsd)}${p.payWhatYouWant ? ' or more' : ''}`;
   return `${what} for the shop, ${price}.`;
 }
 
 /** A platform's proper name: bluesky → Bluesky. */
-export const platformName = (p: string) => ({ bluesky: 'Bluesky', mastodon: 'Mastodon', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ?? p.charAt(0).toUpperCase() + p.slice(1);
+export const platformName = (p: string) =>
+  ({ bluesky: 'Bluesky', mastodon: 'Mastodon', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ??
+  p.charAt(0).toUpperCase() + p.slice(1);
 
 /** A stored note as a sentence of its own: "listed on Gumroad" → "Listed on Gumroad." */
 export const asSentence = (s: string) => {
