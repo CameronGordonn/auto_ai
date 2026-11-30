@@ -9,6 +9,7 @@ import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { Gateway } from '../server/src/gateway/queue';
 import { BlueskyClient, MastodonClient, SocialGateway, type IncomingMention, type Platform, type PostImage, type SocialClient } from '../server/src/gateway/social';
 import { checkPost, MAX_POSTS_PER_DAY, MIN_POST_GAP_MS, type PostHistory } from '../server/src/gateway/social/policy';
+import { socialNote } from '../server/src/brain/prompt';
 import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
@@ -399,5 +400,16 @@ describe('mention moderation', () => {
     const ev = { id: 1, at: NOW, type: 'social' as const, actor: 'visitor' as const, text: '@sam replied to Ilo on Bluesky.', data: { mentionId: 7, platform: 'Bluesky', author: 'sam', kind: 'reply' } };
     const text = perception({ world, now: NOW, wallet: ledger.status(NOW), newEvents: [ev], lastResults: [], memories: [], beliefs: [], work: [], mentionText: (id) => (id === 7 ? 'what does your island look like?' : undefined) });
     expect(text).toContain('[mention 7] On Bluesky, @sam replied to you: "what does your island look like?"');
+  });
+});
+
+describe('what it is told about its accounts', () => {
+  it('knows its accounts are labelled as an AI, stays honest, and is not told to repeat it in every post', () => {
+    const note = socialNote(['Bluesky', 'Mastodon']);
+    expect(note).toContain('labelled as automated');
+    expect(note).toContain('Never pretend to be human');
+    expect(note).toContain('tell them plainly that you are an AI');
+    expect(note).toContain("you don't need to say it in every post");
+    expect(socialNote([])).toBe('');
   });
 });
