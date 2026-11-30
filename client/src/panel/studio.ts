@@ -1,0 +1,197 @@
+// The Studio: its works, what's for sale (also shown in the Support popover), and a shared work shown whole.
+import { enableAudio, playScore } from '../music';
+import { report } from '../ui/clicks';
+import { $, esc, safeUrl, toast } from '../ui/dom';
+import { host } from './host';
+import { loadFollowLinks } from './pages';
+
+interface WorkSummary {
+  id: number;
+  kind: 'art' | 'code' | 'writing' | 'music';
+  source?: string;
+  title: string;
+  statement: string;
+  status: string;
+  exhibitSlot: number | null;
+}
+
+interface Listing {
+  id: number;
+  kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
+  channel: string;
+  title: string;
+  priceUsd: number | null;
+  payWhatYouWant?: boolean;
+  url: string | null;
+  artifactId: number | null;
+  artifactIds?: number[] | null;
+}
+let listings: Listing[] = [];
+const priceText = (l: Listing) =>
+  l.kind === 'tip_jar'
+    ? 'any amount'
+    : l.kind === 'membership'
+      ? `$${l.priceUsd ?? '?'} a month`
+      : l.payWhatYouWant
+        ? `$${l.priceUsd ?? 0} or more`
+        : `$${l.priceUsd ?? '?'}`;
+
+/** What's for sale, for the Support popover and the Studio's Buy links. */
+export async function loadListings() {
+  try {
+    const all: Listing[] = await (await fetch('/api/releases')).json();
+    listings = all.filter((l) => l.channel === 'shop' && safeUrl(l.url));
+  } catch {
+    return;
+  }
+  const tip = listings.find((l) => l.kind === 'tip_jar');
+  const support = listings.filter((l) => l.kind === 'membership');
+  const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
+  const row = (l: Listing) =>
+    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
+  const donate = $('donate') as HTMLAnchorElement;
+  donate.hidden = !tip;
+  if (tip) {
+    donate.href = safeUrl(tip.url)!;
+    donate.textContent = `Leave a tip${(tip.priceUsd ?? 0) > 1 ? ` of $${tip.priceUsd} or more` : ''}`;
+  }
+  $('support-list').innerHTML = [...support, ...things.slice(-8).reverse()].map(row).join('');
+  const first = safeUrl(listings[0]?.url ?? null);
+  $('shop-link').hidden = !first;
+  if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
+  await loadFollowLinks();
+  if (host.activeTab() === 'studio') refreshStudio();
+}
+const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
+const buyLink = (id: number) => {
+  const l = listingFor(id);
+  return l
+    ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy it for ${esc(priceText(l))}</a>`
+    : '';
+};
+
+export async function loadStudio() {
+  let works: WorkSummary[];
+  try {
+    works = await (await fetch('/api/artifacts')).json();
+  } catch {
+    return;
+  }
+  const slots: Array<string | null> = [null, null, null];
+  for (const w of works)
+    if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
+  host.setExhibits(slots);
+  const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
+  const rest = featured ? works.filter((w) => w !== featured) : works;
+  if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
+  const name = esc(host.beingName());
+  $('studio').innerHTML = works.length
+    ? (featured ? plate(featured) : '') +
+      (featured && rest.length ? `<p class="rest-head">Everything else <span class="being-name">${name}</span> has made</p>` : '') +
+      `<div class="works">${rest
+        .map((w) =>
+          w.kind === 'art'
+            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
+        )
+        .join('')}</div>`
+    : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
+}
+
+const WORK_WORDS: Record<string, string> = {
+  poem: 'A poem',
+  story: 'A story',
+  letter: 'A letter',
+  essay: 'An essay',
+  lyrics: 'Lyrics',
+  journal_zine: 'A zine',
+};
+/** "A poem", "A drawing", "Music": what a work is, to start a sentence. */
+const workWord = (w: WorkSummary) =>
+  w.kind === 'art' ? 'A drawing' : w.kind === 'music' ? 'Music' : w.kind === 'code' ? 'Code' : (WORK_WORDS[w.source ?? ''] ?? 'Writing');
+
+/** A shared work, shown whole at the top of the Studio for whoever followed its link. */
+function plate(w: WorkSummary): string {
+  const name = esc(host.beingName());
+  const body =
+    w.kind === 'music'
+      ? '<button class="play">Play</button>'
+      : w.kind === 'writing'
+        ? openWriting.has(w.id)
+          ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>`
+          : '<button class="read">Read</button>'
+        : '';
+  return (
+    `<article class="plate" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">` +
+    (w.kind === 'art' ? `<img alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" />` : '') +
+    `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="being-name">${name}</span>, ${workStatus(w)}.</p>` +
+    (w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '') +
+    body +
+    `<p class="plate-actions">${buyLink(w.id)}${SHARE_BUTTON}</p></article>`
+  );
+}
+
+/** Arrived through a work's share page (/work/<id>): that work is shown whole at the top of the Studio. */
+const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
+export const sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
+/** The work shown whole, kept across studio refreshes. */
+const highlighted: number | null = sharedWork;
+const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
+/** Where a work stands, in plain words. */
+function workStatus(w: WorkSummary): string {
+  const s = listingFor(w.id)
+    ? 'for sale'
+    : ((
+        { draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<
+          string,
+          string
+        >
+      )[w.status] ?? w.status);
+  return esc(s) + (w.exhibitSlot !== null ? ', on the gallery wall' : '');
+}
+
+/** Writing the visitor has opened stays open when the studio list refreshes. */
+const openWriting = new Map<number, string>();
+
+$('studio').addEventListener('click', async (ev) => {
+  const btn = (ev.target as HTMLElement).closest('button');
+  const card = btn?.closest<HTMLElement>('[data-id]');
+  if (!btn || !card) return;
+  const id = card.dataset.id;
+  if (btn.classList.contains('share')) return void shareWork(Number(id), card.dataset.title ?? '');
+  if (btn.classList.contains('play') || btn.classList.contains('read')) report(`work_open:${id}`);
+  if (btn.classList.contains('play')) {
+    await enableAudio();
+    host.soundChanged();
+    playScore(await (await fetch(`/api/artifacts/${id}/score`)).json());
+  } else if (btn.classList.contains('read')) {
+    const text = await openText(Number(id));
+    const box = document.createElement('blockquote');
+    box.textContent = text;
+    btn.replaceWith(box);
+  }
+});
+
+/** Fetch a piece of writing and keep it open across studio refreshes. */
+async function openText(id: number): Promise<string> {
+  const w = await (await fetch(`/api/artifacts/${id}/text`)).json();
+  openWriting.set(id, w.text ?? '');
+  return w.text ?? '';
+}
+
+async function shareWork(id: number, title: string) {
+  const url = `${location.origin}/work/${id}?via=share`;
+  try {
+    if (navigator.share) return await navigator.share({ title, url });
+    await navigator.clipboard.writeText(url);
+    toast('Link copied. Anyone who opens it sees this work.');
+  } catch (e) {
+    if ((e as Error)?.name !== 'AbortError') toast(url); // no clipboard: show the link to copy by hand
+  }
+}
+
+let studioTimer: ReturnType<typeof setTimeout> | undefined;
+export function refreshStudio() {
+  clearTimeout(studioTimer);
+  studioTimer = setTimeout(loadStudio, 400);
+}
