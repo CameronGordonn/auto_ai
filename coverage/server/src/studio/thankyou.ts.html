@@ -1,0 +1,346 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for server/src/studio/thankyou.ts</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../../prettify.css" />
+    <link rel="stylesheet" href="../../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../../index.html">All files</a> / <a href="index.html">server/src/studio</a> thankyou.ts</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>25/25</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">58.33% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>7/12</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>8/8</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>25/25</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">494x</span>
+<span class="cline-any cline-yes">494x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">70x</span>
+<span class="cline-any cline-yes">70x</span>
+<span class="cline-any cline-yes">70x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">26x</span>
+<span class="cline-any cline-yes">26x</span>
+<span class="cline-any cline-yes">26x</span>
+<span class="cline-any cline-yes">26x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// The thank-you card that comes with a tip: a small picture from the island (shapes only, so it renders
+// without any fonts installed) and a short note in words.
+import { svgToPng } from './export.js';
+&nbsp;
+/** Small deterministic generator, so the card is the same every time. */
+function rng(seed: number) {
+  let s = seed &gt;&gt;&gt; 0;
+  return () =&gt; {
+    s = (s * 1664525 + 1013904223) &gt;&gt;&gt; 0;
+    return s / 2 ** 32;
+  };
+}
+&nbsp;
+/** The card, or (square) its centre: the lantern and the island, for thumbnails. */
+export function thankYouCardSvg(square = false): string {
+  const W = 1500;
+  const H = 1000;
+  const r = rng(7);
+  const stars = Array.from({ length: 70 }, () =&gt; {
+    const x = r() * W;
+    const y = r() * 430;
+    return `&lt;circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(0.8 + r() * 1.8).toFixed(1)}" fill="#fff6e0" opacity="${(0.35 + r() * 0.6).toFixed(2)}"/&gt;`;
+  }).join('');
+  const flies = Array.from({ length: 26 }, () =&gt; {
+    const x = 380 + r() * 760;
+    const y = 470 + r() * 260;
+    const rad = 2.5 + r() * 3.5;
+    return `&lt;circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(rad * 3).toFixed(1)}" fill="url(#fly)"/&gt;&lt;circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${rad.toFixed(1)}" fill="#fff3b0"/&gt;`;
+  }).join('');
+  const glints = Array.from({ length: 34 }, () =&gt; {
+    const x = 120 + r() * 1260;
+    const y = 790 + r() * 190;
+    const w = 14 + r() * 50;
+    return `&lt;rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w.toFixed(0)}" height="3" rx="1.5" fill="#ffd08a" opacity="${(0.15 + r() * 0.45).toFixed(2)}"/&gt;`;
+  }).join('');
+  const view = square ? <span class="branch-0 cbranch-no" title="branch not covered" >`250 0 ${H} ${H}` : `</span>0 0 ${W} ${H}`;
+  return `&lt;svg xmlns="http://www.w3.org/2000/svg" width="${square ? <span class="branch-0 cbranch-no" title="branch not covered" >H : W</span>}" height="${H}" viewBox="${view}"&gt;
+  &lt;defs&gt;
+    &lt;linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"&gt;
+      &lt;stop offset="0" stop-color="#1b2140"/&gt;&lt;stop offset="0.55" stop-color="#5a3a5e"/&gt;&lt;stop offset="0.8" stop-color="#d9825a"/&gt;&lt;stop offset="1" stop-color="#f2b46d"/&gt;
+    &lt;/linearGradient&gt;
+    &lt;linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"&gt;
+      &lt;stop offset="0" stop-color="#6a4a62"/&gt;&lt;stop offset="1" stop-color="#1d2440"/&gt;
+    &lt;/linearGradient&gt;
+    &lt;radialGradient id="halo"&gt;&lt;stop offset="0" stop-color="#ffe7a8" stop-opacity="0.95"/&gt;&lt;stop offset="0.35" stop-color="#ffc56b" stop-opacity="0.45"/&gt;&lt;stop offset="1" stop-color="#ff9a4a" stop-opacity="0"/&gt;&lt;/radialGradient&gt;
+    &lt;radialGradient id="glass" cx="0.45" cy="0.4"&gt;&lt;stop offset="0" stop-color="#fffdf2"/&gt;&lt;stop offset="0.6" stop-color="#ffe2a0"/&gt;&lt;stop offset="1" stop-color="#f2a85a"/&gt;&lt;/radialGradient&gt;
+    &lt;radialGradient id="fly"&gt;&lt;stop offset="0" stop-color="#fff3b0" stop-opacity="0.6"/&gt;&lt;stop offset="1" stop-color="#fff3b0" stop-opacity="0"/&gt;&lt;/radialGradient&gt;
+  &lt;/defs&gt;
+  &lt;rect width="${W}" height="${H}" fill="url(#sky)"/&gt;
+  ${stars}
+  &lt;rect y="760" width="${W}" height="240" fill="url(#sea)"/&gt;
+  ${glints}
+  &lt;path d="M260 790 C 380 700, 520 660, 700 650 C 900 640, 1080 680, 1240 790 Z" fill="#2a2338"/&gt;
+  &lt;path d="M330 790 C 450 735, 580 710, 720 706 C 880 702, 1030 730, 1160 790 Z" fill="#3a2f45"/&gt;
+  &lt;path d="M1010 690 C 1012 640, 1005 600, 1000 560" stroke="#231c2e" stroke-width="14" fill="none" stroke-linecap="round"/&gt;
+  &lt;ellipse cx="985" cy="540" rx="70" ry="52" fill="#231c2e"/&gt;&lt;ellipse cx="1040" cy="560" rx="55" ry="40" fill="#231c2e"/&gt;&lt;ellipse cx="950" cy="575" rx="48" ry="34" fill="#231c2e"/&gt;
+  &lt;circle cx="720" cy="470" r="250" fill="url(#halo)"/&gt;
+  &lt;ellipse cx="720" cy="660" rx="120" ry="16" fill="#ffcf80" opacity="0.35"/&gt;
+  &lt;path d="M720 345 C 760 345, 790 372, 790 410 L 790 525 C 790 560, 760 585, 720 585 C 680 585, 650 560, 650 525 L 650 410 C 650 372, 680 345, 720 345 Z" fill="url(#glass)" stroke="#fff4d6" stroke-width="5" opacity="0.96"/&gt;
+  &lt;path d="M690 380 C 680 420, 680 500, 692 545" stroke="#ffffff" stroke-width="9" stroke-linecap="round" opacity="0.45" fill="none"/&gt;
+  &lt;circle cx="720" cy="470" r="34" fill="#fffbe8"/&gt;
+  &lt;rect x="700" y="322" width="40" height="22" rx="6" fill="#4a3b52"/&gt;
+  &lt;path d="M720 322 C 720 300, 735 290, 750 292" stroke="#4a3b52" stroke-width="6" fill="none" stroke-linecap="round"/&gt;
+  ${flies}
+  ${square ? <span class="branch-0 cbranch-no" title="branch not covered" >'' : `</span>&lt;rect x="24" y="24" width="${W - 48}" height="${H - 48}" rx="28" fill="none" stroke="#fff1d0" stroke-width="4" opacity="0.55"/&gt;`}
+&lt;/svg&gt;`;
+}
+&nbsp;
+export function thankYouCardPng(square = false): Buffer {
+  return svgToPng(thankYouCardSvg(square), square ? <span class="branch-0 cbranch-no" title="branch not covered" >1000 : 1</span>500);
+}
+&nbsp;
+/** The words that go with the card. */
+export function thankYouNote(beingName: string, worldUrl?: string): string {
+  return [
+    'Thank you.',
+    '',
+    `You just paid for some of ${beingName}'s thinking. ${beingName} is an AI that lives on its own small island on the internet. It chose its own body and its own name, and every thought it has is paid from a wallet that gifts like yours refill.`,
+    '',
+    `The card is a small picture from the island: ${beingName}, a lantern of frosted glass, glowing over the water at dusk. It is made for the people who keep it going.`,
+    ...(worldUrl ? <span class="branch-0 cbranch-no" title="branch not covered" >['', `Come and visit: ${worldUrl}`] : [</span>]),
+    '',
+    '—',
+    `This was a gift, not a purchase or an investment: it buys no rights, rewards or returns. The card and this note were made with code; ${beingName} is an AI, not a person.`,
+    '',
+  ].join('\n');
+}
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-11-30T06:21:02.340Z
+            </div>
+        <script src="../../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../../sorter.js"></script>
+        <script src="../../../block-navigation.js"></script>
+    </body>
+</html>
+    
