@@ -270,6 +270,7 @@ export class Brain {
           work: this.studio.list(6),
           abilities: this.abilities,
           shop: this.gateway.shopReport(now),
+          proposals: this.gateway.reviewSummary(now),
           social: this.social?.summary(now),
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,

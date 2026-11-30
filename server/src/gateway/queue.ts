@@ -245,6 +245,24 @@ export class Gateway {
     return { ok: true, result: `asking the shop to change "${p.title}" to ${label}` };
   }
 
+  /**
+   * One line for its perception: what is really waiting on the keeper, and how many proposal slots are free.
+   * Without it, a refusal it forgot or misread looks the same as a proposal still in review.
+   */
+  reviewSummary(now = Date.now()): string {
+    const shown = (p: Proposal) => `#${p.id} "${p.title.slice(0, 60)}"${p.channel === 'shop' ? ` ($${p.priceUsd.toFixed(2)})` : ` (${p.channel})`}`;
+    const pending = this.list('pending', 10).map(shown);
+    const listing = this.list('awaiting_listing', 10).map(shown);
+    const waiting = [
+      ...(pending.length ? [`waiting for your keeper's review: ${pending.join(', ')}`] : []),
+      ...(listing.length ? [`approved, waiting for your keeper to list: ${listing.join(', ')}`] : []),
+    ];
+    const max = this.cfg.maxProposalsPerDay;
+    const free = Math.max(0, max - this.countSince(now - DAY_MS));
+    const slots = free > 0 ? `${free} of ${max} proposal slots free` : `no proposal slots free; the next opens ${inAbout(this.nextSlotInMs(now))}`;
+    return `Your proposals: ${waiting.length ? waiting.join('; ') : 'nothing is waiting for your keeper'}. ${slots[0].toUpperCase()}${slots.slice(1)}.`;
+  }
+
   /** Live listings with what they have earned, for the being's own judgment. */
   shopReport(now = Date.now()): ShopLine[] {
     const rows = this.db

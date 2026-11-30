@@ -117,6 +117,8 @@ export interface PerceptionInput {
   mentionText?: (id: number) => string | undefined;
   /** One line about its social accounts (see SocialGateway.summary). */
   social?: string;
+  /** What is waiting on the keeper and its free proposal slots (see Gateway.reviewSummary). */
+  proposals?: string;
 }
 
 /** "now", "within the hour", "in about 3h". */
@@ -213,6 +215,7 @@ export function perception(p: PerceptionInput): string {
         '. Use check_shop for details.',
     );
   }
+  if (p.proposals) lines.push(p.proposals);
   if (p.social) lines.push(p.social);
   if (p.beliefs.length) lines.push(`What you have come to believe about yourself and your world:\n${p.beliefs.map((b) => `- ${b}`).join('\n')}`);
   if (p.memories.length) {

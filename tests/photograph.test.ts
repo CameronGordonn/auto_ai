@@ -81,8 +81,10 @@ describe('photographs', () => {
       memories: [],
       beliefs: [],
       work: studio.list(5),
+      proposals: 'Your proposals: nothing is waiting for your keeper. 3 of 3 proposal slots free.',
     });
     expect(text).toMatch(/- #\d+ photograph "Morning at the jars"/);
+    expect(text).toContain('Your proposals: nothing is waiting for your keeper.');
     expect(text).toMatch(/- #\d+ artwork "Rings"/);
   });
 

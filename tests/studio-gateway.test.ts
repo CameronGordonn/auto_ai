@@ -160,6 +160,31 @@ describe('gateway queue', () => {
     expect(propose('Five', t0 + 24 * H + 1).ok).toBe(true); // the oldest has aged out of the rolling day
   });
 
+  it('tells the being what is really waiting on the keeper, and its free slots', async () => {
+    const { gateway, studio } = setup({ shop: { publish: async () => ({ url: null, note: 'list it' }) } });
+    const H = 3600_000;
+    const t0 = Date.UTC(2026, 10, 25, 20);
+    expect(gateway.reviewSummary(t0)).toBe('Your proposals: nothing is waiting for your keeper. 3 of 3 proposal slots free.');
+
+    const work = (title: string) => studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+    for (const [i, title] of ['One', 'Two', 'Three'].entries())
+      gateway.propose({ artifactId: work(title).id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, t0 + i * H);
+    const [first] = gateway.list('pending').slice(-1);
+    await gateway.approve(first.id, '', t0 + 3 * H);
+    const second = gateway.list('pending').find((p) => p.title === 'Two')!;
+    gateway.reject(second.id, 'not this one', t0 + 3 * H);
+
+    const s = gateway.reviewSummary(t0 + 3 * H);
+    expect(s).toMatch(/waiting for your keeper's review: #3 "Three" \(\$2\.00\)/);
+    expect(s).toMatch(/approved, waiting for your keeper to list: #1 "One"/);
+    expect(s).not.toMatch(/Two/); // a rejection is no longer waiting
+    expect(s).toMatch(/No proposal slots free; the next opens in about 21h\.$/);
+    // A refused proposal never shows up as waiting.
+    expect(gateway.propose({ artifactId: work('Four').id, channel: 'shop', title: 'Four', description: 'A short poem about dusk.', priceUsd: 2 }, t0 + 3 * H).ok).toBe(false);
+    expect(gateway.reviewSummary(t0 + 3 * H)).not.toMatch(/Four/);
+    expect(gateway.reviewSummary(t0 + 25 * H)).toMatch(/1 of 3 proposal slots free/);
+  });
+
   it('a refusal for other reasons says nothing about slots', () => {
     const { gateway, art } = setup();
     const r = gateway.propose({ artifactId: art.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0.5 });
