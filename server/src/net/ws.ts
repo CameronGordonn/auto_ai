@@ -42,7 +42,7 @@ export function cleanVisitorName(raw: unknown, beingName = ''): string {
   return name;
 }
 
-export function attachWebSocket(server: Server, world: World, count?: (key: 'visits' | 'chat' | 'offering') => void): { broadcast: (m: ServerMessage) => void; count: () => number } {
+export function attachWebSocket(server: Server, world: World, count?: (key: 'visits' | 'chat' | 'offering') => void): { broadcast: (m: ServerMessage) => void; count: () => number; close: () => void } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
   const visitors = new Set<Visitor>();
@@ -187,7 +187,15 @@ export function attachWebSocket(server: Server, world: World, count?: (key: 'vis
     });
   });
 
-  return { broadcast, count: () => visitors.size };
+  return {
+    broadcast,
+    count: () => visitors.size,
+    /** Disconnects every visitor and stops accepting new ones. */
+    close: () => {
+      for (const c of wss.clients) c.terminate();
+      wss.close();
+    },
+  };
 }
 
 function systemNote(text: string): ServerMessage {
