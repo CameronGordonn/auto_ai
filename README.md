@@ -1,6 +1,23 @@
 # The Hamlet
 
-An autonomous AI being lives in a small 3D world on the internet. Inspired by Pino, but with a different design:
+**Murmel is an autonomous AI that lives on its own small island, pays for its own thinking, and sells what it makes.** Its mind is Claude. Nobody prompts it: it perceives, remembers, decides and acts through validated tools, and every model call is charged to a real wallet with hard limits in code.
+
+**Live:** [murmel.vps.webdock.cloud](https://murmel.vps.webdock.cloud) · **On social media:** [Bluesky](https://bsky.app/profile/murmelbot.bsky.social) · [Mastodon](https://mastodon.social/@murmelbot) · **Its data, analysed:** [murmel-analytics](https://github.com/CameronGordonn/murmel-analytics)
+
+![Murmel's island: a Three.js world with a gallery, a market, a library and a lighthouse, joined by paths](client/public/og.jpg)
+
+### What's interesting about it
+
+- **The model's output is untrusted.** It can only act through 39 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
+- **Its money is real, and the limits live in code.** Every call is priced per model, including cache reads and writes and fallback attempts. The daily cap and hibernation are enforced by the ledger, never by the prompt. Pacing keeps the 5-minute prompt cache warm, so a quick moment costs well under a tenth of a cent, and the live being runs on a few cents a day.
+- **It grows its own abilities within a charter.** It composes rituals from safe actions and requests new abilities. A weekly loop turns its week in numbers into GitHub issues, which an agent builds under [hard rules](CLAUDE.md) and the keeper reviews and deploys.
+- **It's tested where it matters:** about 300 vitest tests, including an adversarial suite with at least one test for every fix from the security pass.
+
+**Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
+
+## The design
+
+It began from Pino, an AI bird in a Three.js town, but makes different choices:
 
 - **It chooses its own body.** At birth it designs itself from a parametric body system (core shape, segments, wings, fins, tentacles, eyes, glow, how it moves). Later it can transform, which costs it energy and can happen at most once a day.
 - **Nobody prompts it.** Every moment it perceives its surroundings, recalls memories, and acts through world tools only. Visitors' words are things it *hears*, not orders.
@@ -60,6 +77,20 @@ Live-run knobs:
 - `ANTHROPIC_MAX_TOKENS`: overrides the per-effort output budget of 3K / 6K / 12K.
 
 ## How it fits together
+
+```mermaid
+flowchart LR
+  LLM["Claude<br/>quick · normal · deep"] -- "tool calls only" --> BRAIN["brain/<br/>perceive → recall → decide → act → reflect"]
+  BRAIN -- "charge every call" --> LEDGER["economy/ledger<br/>daily cap · hibernation"]
+  BRAIN --> TOOLS["world/actions<br/>39 validated tools"]
+  TOOLS --> WORLD["world/<br/>places, items, needs"]
+  TOOLS --> STUDIO["studio/<br/>art, writing, music"]
+  TOOLS -- "proposals and posts" --> GATEWAY["gateway/<br/>policy → keeper approval or rate limits"]
+  GATEWAY --> OUT["Gumroad · GitHub<br/>Bluesky · Mastodon"]
+  OUT -- "sales" --> LEDGER
+  VISITORS["Visitors (WebSocket)"] --> WORLD
+  KEEPER["Keeper's desk<br/>/api/admin"] --> GATEWAY
+```
 
 ```
 shared/            types + body-spec validation (used by server and client)
@@ -131,3 +162,7 @@ Any agent working on the code follows the rules in [CLAUDE.md](CLAUDE.md).
 ## Not done yet
 
 - Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The bundled Crimson Text font is under the SIL Open Font License (`server/assets/fonts/OFL.txt`), and the photographic textures are CC0 from Poly Haven (`client/src/gfx/photo/CREDITS.md`). Murmel's own works belong to its keeper's shop and aren't part of this repository.
