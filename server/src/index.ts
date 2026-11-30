@@ -166,6 +166,8 @@ if (sales) {
 
 console.log(`[server] brain: quick=${router.specs.quick} normal=${router.specs.normal} deep=${router.specs.deep}`);
 console.log(`[server] wallet: $${ledger.balance().toFixed(2)} (daily cap $${ledger.cfg.dailyCapUsd})`);
+// Its days, the daily cap, day and night and the Sunday look-back follow local time: say which.
+console.log(`[server] time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${process.env.TZ ? '' : ' (TZ not set: using the machine\'s zone)'}`);
 // Wallet watch: low balance, hibernation, and the monthly top-up reminder (each at most once a day).
 const DAY_MS = 86400_000;
 const walletWatch = () => {

@@ -23,6 +23,9 @@ FROM node:20-bookworm-slim
 # Which commit is running (deploy/deploy.sh passes it), shown in /api/review.
 ARG GIT_COMMIT=unknown
 ENV NODE_ENV=production PORT=8787 DB_PATH=/app/data/world.db STATIC_DIR=/app/dist GIT_COMMIT=$GIT_COMMIT
+# The island's time zone. Its days, the daily cap's reset, day and night, and the Sunday look-back all follow it.
+# A container otherwise runs on UTC. Override with TZ in .env (keep it in step with .env.example).
+ENV TZ=America/Los_Angeles
 WORKDIR /app
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/build ./build
