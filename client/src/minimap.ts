@@ -43,7 +43,10 @@ export class MiniMap {
       if (h) this.setExpanded(false);
     });
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), this.setExpanded(!this.expanded));
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.setExpanded(!this.expanded);
+      }
     });
   }
 

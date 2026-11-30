@@ -174,8 +174,13 @@ $('welcome').addEventListener('keydown', (e) => {
   const f = [...$('welcome').querySelectorAll<HTMLElement>('button, summary, a[href]')].filter((el) => el.offsetParent !== null);
   if (!f.length) return;
   const [first, last] = [f[0], f[f.length - 1]];
-  if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus());
-  else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus());
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 });
 
 // Phones: the panel is a bottom sheet that can be pulled taller.
@@ -474,8 +479,8 @@ interface SocialPost {
 
 /** Its own social accounts and posts: follow links (Support popover, welcome card) and the Posts tab. */
 async function loadFollowLinks() {
-  let accounts: Array<{ platform: string; handle: string; url: string }> = [];
-  let posts: SocialPost[] = [];
+  let accounts: Array<{ platform: string; handle: string; url: string }>;
+  let posts: SocialPost[];
   try {
     const d = await (await fetch('/api/social')).json();
     accounts = d.accounts ?? [];
@@ -726,7 +731,10 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
     if (activeTab === 'journal') void loadJournal();
     if (activeTab === 'beliefs') void loadBeliefs();
-    if (activeTab === 'studio') (void loadStudio(), report('studio_open'));
+    if (activeTab === 'studio') {
+      void loadStudio();
+      report('studio_open');
+    }
     if (activeTab === 'abilities') void loadAbilities();
     if (activeTab === 'posts') void loadFollowLinks();
   }),

@@ -73,7 +73,7 @@ export class MockProvider implements LLMProvider {
   async decide(req: DecideRequest): Promise<Decision> {
     const toolNames = new Set(req.tools.map((t) => t.name));
     const calls: ToolCall[] = [];
-    let thought = '';
+    let thought: string;
 
     if (toolNames.has('be_born')) {
       thought = 'I am... something. Let me decide what.';

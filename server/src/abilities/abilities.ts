@@ -124,7 +124,7 @@ export class AbilityBook {
     if (recent >= MAX_ABILITY_PROPOSALS_PER_DAY) errs.push(`at most ${MAX_ABILITY_PROPOSALS_PER_DAY} ability proposals a day`);
 
     let params: string[] = [];
-    let steps: RitualStep[] = [];
+    const steps: RitualStep[] = [];
     if (kind === 'ritual') {
       params = Array.isArray(input.params) ? input.params.map((p) => String(p)) : [];
       if (params.length > 3 || params.some((p) => !PARAM.test(p))) errs.push('params: up to 3 short lowercase names');

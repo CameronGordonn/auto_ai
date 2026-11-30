@@ -26,6 +26,7 @@ export interface FeedInfo {
 }
 
 // Characters XML 1.0 does not allow at all.
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
 const INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 export const xml = (s: string) =>
   s.replace(INVALID, '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);

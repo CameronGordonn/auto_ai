@@ -39,7 +39,9 @@ export class GumroadClient {
         signal: AbortSignal.timeout(30_000),
       });
     } catch (e) {
-      // Network errors can echo the request URL, which carries the token on GETs.
+      // Network errors can echo the request URL, which carries the token on GETs, so the original error is
+      // deliberately not attached as `cause`: only the redacted message leaves here.
+      // eslint-disable-next-line preserve-caught-error
       throw new Error(this.redact(`gumroad ${method} ${path} failed: ${String((e as Error)?.message ?? e)}`));
     }
     const json = (await res.json().catch(() => ({}))) as Json;
