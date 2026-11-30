@@ -3,21 +3,21 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
-import { isViaSource } from '../../shared/via';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
 import { fadeUp } from './gfx/textures';
 import { helloText } from './hello';
-import { walletHtml, type WalletView } from './runway-words';
-import type { PublicRunway } from '../../shared/runway';
 import { MiniMap } from './minimap';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+import { host } from './panel/host';
+import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
+import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
+import { KEEPER_DEVICE, report } from './ui/clicks';
+import { $, esc, fmtTime, safeUrl, toast } from './ui/dom';
 
 /** Per-browser preferences. Storage can be blocked (private windows), so every access is guarded. */
 const pref = {
@@ -333,8 +333,6 @@ function placeName(id: string | undefined) {
 }
 
 // ---------- UI ----------
-const fmtTime = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 function renderAgent(a: AgentState) {
   $('unborn').hidden = a.mode !== 'unborn';
@@ -422,360 +420,6 @@ function addEvent(e: WorldEvent) {
 /** Only replay music for events that arrive live, not the backlog in a snapshot. */
 let live = false;
 
-async function loadWallet() {
-  try {
-    const { status, runway } = (await (await fetch('/api/wallet')).json()) as { status: WalletView; runway?: PublicRunway };
-    // The server's runway, so the page and the being's own numbers can't disagree. Links are checked again here.
-    const r = runway ? { ...runway, supportUrl: safeUrl(runway.supportUrl ?? '') ?? null } : undefined;
-    $('wallet').innerHTML = walletHtml(status, r, agent?.identity.name || 'it');
-  } catch {
-    /* server restarting */
-  }
-}
-
-interface DigestView {
-  day: string;
-  sentences: string[];
-  quote: string | null;
-  today: boolean;
-  prev: string;
-  next: string | null;
-}
-let digestDay: string | null = null; // null = today
-
-/** "Today on the island": a short summary of a day, built from its records. */
-async function digestCard(): Promise<string> {
-  try {
-    const r = await fetch(`/api/digest${digestDay ? `?day=${encodeURIComponent(digestDay)}` : ''}`);
-    if (!r.ok) return '';
-    const d: DigestView = await r.json();
-    const label = d.today
-      ? 'Today on the island'
-      : new Date(`${d.day}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-    return `<div class="digest"><div class="digest-head"><button type="button" data-day="${esc(d.prev)}" title="Day before">‹</button><b>${esc(label)}</b>${d.next ? `<button type="button" data-day="${esc(d.next)}" title="Next day">›</button>` : '<span></span>'}</div>${d.sentences.map((s) => `<p>${esc(s)}</p>`).join('')}${d.quote ? `<blockquote>${esc(d.quote)}</blockquote>` : ''}</div>`;
-  } catch {
-    return '';
-  }
-}
-
-async function loadJournal() {
-  const [entries, card] = await Promise.all([
-    (await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>,
-    digestCard(),
-  ]);
-  $('journal').innerHTML =
-    card +
-    '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>' +
-    (entries.length
-      ? entries
-          .reverse()
-          .map((e) => `<div class="entry"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</div>`)
-          .join('')
-      : '<p class="ev">Nothing written yet. It writes in its journal when it stops to look back on its day.</p>');
-}
-$('journal').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest('.digest-head button[data-day]') as HTMLButtonElement | null;
-  if (!b) return;
-  const today = new Date();
-  const t = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  digestDay = b.dataset.day === t ? null : b.dataset.day!;
-  void loadJournal();
-});
-
-interface WorkSummary {
-  id: number;
-  kind: 'art' | 'code' | 'writing' | 'music';
-  source?: string;
-  title: string;
-  statement: string;
-  status: string;
-  exhibitSlot: number | null;
-}
-
-interface Listing {
-  id: number;
-  kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
-  channel: string;
-  title: string;
-  priceUsd: number | null;
-  payWhatYouWant?: boolean;
-  url: string | null;
-  artifactId: number | null;
-  artifactIds?: number[] | null;
-}
-let listings: Listing[] = [];
-const safeUrl = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
-const priceText = (l: Listing) =>
-  l.kind === 'tip_jar'
-    ? 'any amount'
-    : l.kind === 'membership'
-      ? `$${l.priceUsd ?? '?'} a month`
-      : l.payWhatYouWant
-        ? `$${l.priceUsd ?? 0} or more`
-        : `$${l.priceUsd ?? '?'}`;
-
-/** What's for sale, for the Support popover and the Studio's Buy links. */
-interface SocialPost {
-  at: number;
-  text: string;
-  artifactId: number | null;
-  links: Array<{ platform: string; url: string }>;
-}
-
-/** Its own social accounts and posts: follow links (Support popover, welcome card) and the Posts tab. */
-async function loadFollowLinks() {
-  let accounts: Array<{ platform: string; handle: string; url: string }>;
-  let posts: SocialPost[];
-  try {
-    const d = await (await fetch('/api/social')).json();
-    accounts = d.accounts ?? [];
-    posts = d.posts ?? [];
-  } catch {
-    return;
-  }
-  const links = accounts.filter((a) => safeUrl(a.url));
-  const anchors = (cls = '') =>
-    links
-      .map(
-        (a) =>
-          `<a${cls ? ` class="${cls}"` : ''} href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me" title="@${esc(a.handle)}">${esc(a.platform)}</a>`,
-      )
-      .join(cls ? ' ' : ', ');
-  const name = agent?.identity.name || 'it';
-  $('follow-links').hidden = false;
-  $('follow-links').innerHTML =
-    `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>.`;
-  $('welcome-follow').hidden = !links.length;
-  $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
-  const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
-  $('posts').innerHTML =
-    `<div class="follow-row">${links.length ? `Follow ${esc(name)} ${anchors('follow-btn')}` : ''}<a class="follow-btn" href="/feed.xml" target="_blank" rel="noopener" title="Journal, works and posts as an RSS feed">RSS</a></div>` +
-    (posts.length
-      ? posts
-          .map(
-            (p) =>
-              `<div class="ev social-post"><time>${when(p.at)}</time>${esc(p.text)}` +
-              (p.artifactId !== null ? `<img class="post-art" loading="lazy" alt="" src="/api/artifacts/${p.artifactId}/art.svg" />` : '') +
-              `<div class="post-links">${p.links
-                .filter((l) => safeUrl(l.url))
-                .map((l) => `<a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener">on ${esc(l.platform)}</a>`)
-                .join(', ')}</div></div>`,
-          )
-          .join('')
-      : `<p class="ev">${links.length ? 'Nothing posted yet.' : 'It has no social accounts yet.'}</p>`);
-  // A work that isn't art has no picture: drop the empty image.
-  $('posts')
-    .querySelectorAll<HTMLImageElement>('img.post-art')
-    .forEach((img) => img.addEventListener('error', () => img.remove(), { once: true }));
-}
-
-async function loadListings() {
-  try {
-    const all: Listing[] = await (await fetch('/api/releases')).json();
-    listings = all.filter((l) => l.channel === 'shop' && safeUrl(l.url));
-  } catch {
-    return;
-  }
-  const tip = listings.find((l) => l.kind === 'tip_jar');
-  const support = listings.filter((l) => l.kind === 'membership');
-  const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
-  const row = (l: Listing) =>
-    `<li><a href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">${esc(l.title)}</a><span class="price">${esc(priceText(l))}</span></li>`;
-  const donate = $('donate') as HTMLAnchorElement;
-  donate.hidden = !tip;
-  if (tip) {
-    donate.href = safeUrl(tip.url)!;
-    donate.textContent = `Leave a tip${(tip.priceUsd ?? 0) > 1 ? ` of $${tip.priceUsd} or more` : ''}`;
-  }
-  $('support-list').innerHTML = [...support, ...things.slice(-8).reverse()].map(row).join('');
-  const first = safeUrl(listings[0]?.url ?? null);
-  $('shop-link').hidden = !first;
-  if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
-  await loadFollowLinks();
-  if (activeTab === 'studio') refreshStudio();
-}
-const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));
-const buyLink = (id: number) => {
-  const l = listingFor(id);
-  return l
-    ? ` <a class="buy" href="${esc(safeUrl(l.url)!)}" target="_blank" rel="noopener" data-click="buy:${l.id}">Buy it for ${esc(priceText(l))}</a>`
-    : '';
-};
-
-async function loadStudio() {
-  let works: WorkSummary[];
-  try {
-    works = await (await fetch('/api/artifacts')).json();
-  } catch {
-    return;
-  }
-  const slots: Array<string | null> = [null, null, null];
-  for (const w of works)
-    if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
-  world?.setExhibits(slots);
-  const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
-  const rest = featured ? works.filter((w) => w !== featured) : works;
-  if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
-  const name = esc(agent?.identity.name || 'it');
-  $('studio').innerHTML = works.length
-    ? (featured ? plate(featured) : '') +
-      (featured && rest.length ? `<p class="rest-head">Everything else <span class="being-name">${name}</span> has made</p>` : '') +
-      `<div class="works">${rest
-        .map((w) =>
-          w.kind === 'art'
-            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
-        )
-        .join('')}</div>`
-    : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
-}
-
-const WORK_WORDS: Record<string, string> = {
-  poem: 'A poem',
-  story: 'A story',
-  letter: 'A letter',
-  essay: 'An essay',
-  lyrics: 'Lyrics',
-  journal_zine: 'A zine',
-};
-/** "A poem", "A drawing", "Music": what a work is, to start a sentence. */
-const workWord = (w: WorkSummary) =>
-  w.kind === 'art' ? 'A drawing' : w.kind === 'music' ? 'Music' : w.kind === 'code' ? 'Code' : (WORK_WORDS[w.source ?? ''] ?? 'Writing');
-
-/** A shared work, shown whole at the top of the Studio for whoever followed its link. */
-function plate(w: WorkSummary): string {
-  const name = esc(agent?.identity.name || 'it');
-  const body =
-    w.kind === 'music'
-      ? '<button class="play">Play</button>'
-      : w.kind === 'writing'
-        ? openWriting.has(w.id)
-          ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>`
-          : '<button class="read">Read</button>'
-        : '';
-  return (
-    `<article class="plate" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">` +
-    (w.kind === 'art' ? `<img alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" />` : '') +
-    `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="being-name">${name}</span>, ${workStatus(w)}.</p>` +
-    (w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '') +
-    body +
-    `<p class="plate-actions">${buyLink(w.id)}${SHARE_BUTTON}</p></article>`
-  );
-}
-
-/** This browser has signed in to the keeper's desk: its visits and clicks aren't counted. */
-const KEEPER_DEVICE = (() => {
-  try {
-    return localStorage.getItem('keeper') === '1';
-  } catch {
-    return false;
-  }
-})();
-
-// Arrived by a tagged link (?via=bluesky, hn, launch… see shared/via.ts): count it once, then tidy the address
-// so a reload or a copied link doesn't count again. Counted here, not on the server, so link-preview bots don't count.
-{
-  const params = new URLSearchParams(location.search);
-  const via = params.get('via');
-  if (via) {
-    if (isViaSource(via)) report(`via:${via}`);
-    params.delete('via');
-    const rest = params.toString();
-    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  }
-}
-
-/** Arrived through a work's share page (/work/<id>): that work is shown whole at the top of the Studio. */
-const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
-const sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
-/** The work shown whole, kept across studio refreshes. */
-const highlighted: number | null = sharedWork;
-const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
-/** Where a work stands, in plain words. */
-function workStatus(w: WorkSummary): string {
-  const s = listingFor(w.id)
-    ? 'for sale'
-    : ((
-        { draft: 'not shared yet', proposed: 'waiting to be released', released: 'released', rejected: 'kept private' } as Record<
-          string,
-          string
-        >
-      )[w.status] ?? w.status);
-  return esc(s) + (w.exhibitSlot !== null ? ', on the gallery wall' : '');
-}
-
-/** Count a click on the server (per day, never who). Never blocks the click. */
-function report(key: string) {
-  if (KEEPER_DEVICE) return;
-  try {
-    navigator.sendBeacon?.(`/api/click?k=${encodeURIComponent(key)}`);
-  } catch {
-    /* counting is best-effort */
-  }
-}
-document.addEventListener('click', (e) => {
-  const a = (e.target as HTMLElement).closest<HTMLElement>('[data-click]');
-  if (a?.dataset.click) report(a.dataset.click);
-});
-
-/** Writing the visitor has opened stays open when the studio list refreshes. */
-const openWriting = new Map<number, string>();
-
-$('studio').addEventListener('click', async (ev) => {
-  const btn = (ev.target as HTMLElement).closest('button');
-  const card = btn?.closest<HTMLElement>('[data-id]');
-  if (!btn || !card) return;
-  const id = card.dataset.id;
-  if (btn.classList.contains('share')) return void shareWork(Number(id), card.dataset.title ?? '');
-  if (btn.classList.contains('play') || btn.classList.contains('read')) report(`work_open:${id}`);
-  if (btn.classList.contains('play')) {
-    await enableAudio();
-    syncSoundButton();
-    playScore(await (await fetch(`/api/artifacts/${id}/score`)).json());
-  } else if (btn.classList.contains('read')) {
-    const text = await openText(Number(id));
-    const box = document.createElement('blockquote');
-    box.textContent = text;
-    btn.replaceWith(box);
-  }
-});
-
-/** Fetch a piece of writing and keep it open across studio refreshes. */
-async function openText(id: number): Promise<string> {
-  const w = await (await fetch(`/api/artifacts/${id}/text`)).json();
-  openWriting.set(id, w.text ?? '');
-  return w.text ?? '';
-}
-
-async function shareWork(id: number, title: string) {
-  const url = `${location.origin}/work/${id}?via=share`;
-  try {
-    if (navigator.share) return await navigator.share({ title, url });
-    await navigator.clipboard.writeText(url);
-    toast('Link copied. Anyone who opens it sees this work.');
-  } catch (e) {
-    if ((e as Error)?.name !== 'AbortError') toast(url); // no clipboard: show the link to copy by hand
-  }
-}
-
-async function loadAbilities() {
-  try {
-    const [{ charter }, list] = await Promise.all([(await fetch('/api/charter')).json(), (await fetch('/api/abilities')).json()]);
-    const rows = (
-      list as Array<{ name: string; kind: string; description: string; why: string; status: string; note: string; uses: number }>
-    )
-      .map(
-        (a) =>
-          `<div class="ability ev"><b>${esc(a.name)}</b> <span class="status">${esc(a.kind)}, ${esc(a.status)}${a.kind === 'ritual' ? `, used ${a.uses} time${a.uses === 1 ? '' : 's'}` : ''}</span><br>${esc(a.description)}<br><em>Why: ${esc(a.why)}</em>${a.note ? `<br>Keeper: ${esc(a.note)}` : ''}</div>`,
-      )
-      .join('');
-    $('abilities').innerHTML =
-      `<p class="hint">Abilities it chose for itself. Rituals combine things it can already do; requests ask for something new to be built.</p>${rows || '<p class="ev">It has not asked for anything yet.</p>'}<details><summary>Its charter</summary><pre class="charter">${esc(charter)}</pre></details>`;
-  } catch {
-    /* server restarting */
-  }
-}
-
 const soundBtn = $<HTMLButtonElement>('sound');
 function syncSoundButton() {
   soundBtn.textContent = audioReady() ? 'Sound: on' : 'Sound: off. Turn it on to hear its music';
@@ -785,19 +429,6 @@ soundBtn.addEventListener('click', async () => {
   await enableAudio();
   syncSoundButton();
 });
-
-let studioTimer: ReturnType<typeof setTimeout> | undefined;
-function refreshStudio() {
-  clearTimeout(studioTimer);
-  studioTimer = setTimeout(loadStudio, 400);
-}
-
-async function loadBeliefs() {
-  const { beliefs } = await (await fetch('/api/mind')).json();
-  $('beliefs').innerHTML = beliefs.length
-    ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>`
-    : '<p class="ev">It has not reflected yet. Beliefs appear once it has looked back on a few days.</p>';
-}
 
 let activeTab = 'feed';
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
@@ -825,16 +456,16 @@ function openStudio() {
   document.querySelector<HTMLButtonElement>('#tabs button[data-tab="studio"]')?.click();
 }
 
+// The panel's pages ask the island page only these things (panel/host.ts).
+Object.assign(host, {
+  beingName: () => agent?.identity.name || 'it',
+  setExhibits: (slots: Array<string | null>) => world?.setExhibits(slots),
+  activeTab: () => activeTab,
+  soundChanged: syncSoundButton,
+});
+
 // A work's share page opens the Studio, where that work is waiting.
 if (sharedWork !== null) openStudio();
-
-function toast(text: string) {
-  const t = document.createElement('div');
-  t.className = 'toast';
-  t.textContent = text;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
-}
 
 // ---------- network ----------
 let ws: WebSocket | null = null;

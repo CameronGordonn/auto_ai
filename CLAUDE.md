@@ -15,7 +15,7 @@ It is live at https://murmel.vps.webdock.cloud. The README explains the design; 
 - `server/src/studio/`: works, plus export to files (PNG/SVG, typeset PDF, WAV, covers).
 - `server/src/app.ts`: `createApp()` wires everything together; `index.ts` checks the settings and starts it.
 - `server/src/routes/`: HTTP routes as tables. `public.ts` is read-only. `admin.ts` holds the keeper's routes under `/api/admin/`, which `app.ts` runs only after the `ADMIN_TOKEN` check.
-- `client/`: the website (`index.html`, `src/main.ts`) and the keeper's desk (`admin.html`, `src/admin.ts`).
+- `client/`: the website and the keeper's desk (`admin.html`, `src/admin.ts`). In the website, `src/main.ts` runs the 3D island, the camera and the live connection. The panel's pages live in `src/panel/` (`studio.ts`, and `pages.ts` for the journal, wallet, posts, abilities and beliefs); they ask `main.ts` only what `panel/host.ts` lists.
 - `tests/`: vitest.
 
 ## Checks (all must pass before a pull request)
