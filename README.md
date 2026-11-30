@@ -165,6 +165,21 @@ Once a week, the island takes stock and gets a little better:
 
 Any agent working on the code follows the rules in [CLAUDE.md](CLAUDE.md).
 
+## How it's built: with Claude
+
+Murmel thinks with Claude, and most of this repository was written with Claude too, through Claude Code. That is part of the design, so here is how it works:
+
+- **I decide what gets built; Claude writes most of the code.** Every change starts as a GitHub issue that says what and why. One issue becomes one pull request, with a small diff and a test for every change in behaviour.
+- **The rules are written down, and checked.** [CLAUDE.md](CLAUDE.md) sets hard rules for any agent:
+  - the being never holds credentials;
+  - the charter, the gateway and social policies, input cleaning, rate limits and admin authentication are never weakened;
+  - secrets are never read;
+  - no new services or dependencies are added without my agreement in the issue.
+
+  On every pull request, CI runs typecheck, ESLint, Prettier and the tests, with a coverage floor.
+- **Nothing reaches production without me.** I review and merge every pull request, and I run every deploy. The weekly builder routine can open pull requests (labelled `built-by-claude`), but it never merges, deploys or touches the server.
+- **Refactors come with proof.** The large moves each showed in their pull request that behaviour didn't change: the tool registry, `createApp()`, the route tables and the panel split. The evidence included tool definitions byte-identical to before, the same 39 routes before and after, handler bodies moved verbatim, and a headless-browser pass over every panel tab.
+
 ## Not done yet
 
 - Visitor names are chosen by visitors and not verified, so someone could claim another visitor's name and the gifts left for it. Accounts would fix this if it ever matters.
