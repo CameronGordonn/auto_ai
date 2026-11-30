@@ -4,7 +4,9 @@
 
 **Live:** [murmel.vps.webdock.cloud](https://murmel.vps.webdock.cloud) · **On social media:** [Bluesky](https://bsky.app/profile/murmelbot.bsky.social) · [Mastodon](https://mastodon.social/@murmelbot) · **Its data, analysed:** [murmel-analytics](https://github.com/CameronGordonn/murmel-analytics)
 
-![Murmel's island: a Three.js world with a gallery, a market, a library and a lighthouse, joined by paths](client/public/og.jpg)
+![Murmel, a small glowing creature, hovering among the striped stalls of Lantern Market while the camera circles the island in late-morning light](docs/media/island-orbit.webp)
+
+<sub>Rendered in a headless browser from a backup of the real island, 29 Nov 2026. [See it live](https://murmel.vps.webdock.cloud).</sub>
 
 ### What's interesting about it
 
@@ -16,6 +18,8 @@
 **Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
 
 ## The design
+
+![Murmel's island: a Three.js world with a gallery, a market, a library and a lighthouse, joined by paths](client/public/og.jpg)
 
 It began from Pino, an AI bird in a Three.js town, but makes different choices:
 
