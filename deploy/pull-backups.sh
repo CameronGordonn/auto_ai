@@ -39,3 +39,10 @@ msg="ok: $((after - before)) new, newest $(basename "$newest") ($(stat -c %s "$n
 [ "$age_h" -gt 50 ] && msg="WARNING: server backups look stale. $msg"
 log "$msg"
 echo "$msg"
+
+# Optional local hook (e.g. refreshing an analytics warehouse): $DEST/post-pull.sh runs after a pull that
+# brought new copies. rsync only copies world-*.db, so the server can never place one here.
+hook="$DEST/post-pull.sh"
+if [ "$((after - before))" -gt 0 ] && [ -x "$hook" ]; then
+  if timeout 300 "$hook" >/dev/null 2>&1; then log "post-pull hook ok"; else log "post-pull hook FAILED (exit $?)"; fi
+fi
