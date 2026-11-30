@@ -1,15 +1,14 @@
 // The island's server, assembled: world, brain, wallet, gateway, social accounts, HTTP routes and WebSocket.
 // createApp() only builds it; start() runs it and stop() shuts it down, so a test can run a whole server in-process.
-// index.ts checks the settings and starts it. Public routes are read-only; keeper routes need ADMIN_TOKEN.
+// index.ts checks the settings and starts it. The routes live in routes/: public ones are read-only, and
+// keeper ones run only after the ADMIN_TOKEN check below.
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
-import { CHARTER } from './abilities/charter.js';
 import { Brain, brainOptionsFromEnv } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
 import { configFromEnv, Ledger } from './economy/ledger.js';
-import { feeEstimateFromEnv, publicRunway } from './economy/shop-economics.js';
 import { GitHubPublisher, ManualShopPublisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv } from './gateway/policy.js';
@@ -18,19 +17,16 @@ import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } f
 import { Router } from './llm/router.js';
 import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
-import { adminTokenMatches, bearer, ClientError, readJsonBody, sendJson } from './net/http.js';
+import { adminTokenMatches, bearer, ClientError, sendJson } from './net/http.js';
+import { adminRoutes } from './routes/admin.js';
+import { publicRoutes } from './routes/public.js';
+import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
-import { cleanInput } from './safety/text.js';
 import { Alerts } from './notify/alerts.js';
-import { coverPng } from './studio/cover.js';
-import { fontBytes } from './studio/fonts.js';
-import { Metrics, isClickKey } from './world/metrics.js';
+import { Metrics } from './world/metrics.js';
 import { buildReview, weekInNumbers } from './world/review.js';
-import { buildFeed, buildFeedPage, FEED_PAGE_CSP, titleFrom, type FeedInfo, type FeedItem } from './net/feed.js';
-import { buildDigest, dayBounds, dayOf } from './world/digest.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
-import { thankYouCardPng } from './studio/thankyou.js';
 import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
@@ -235,14 +231,10 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
   };
 
   const json = (res: ServerResponse, status: number, body: unknown) => sendJson(res, status, body);
-  const readBody = (req: IncomingMessage) => readJsonBody(req);
 
   // Abuse limits (per client IP; see TRUST_PROXY in net/limits.ts).
   const apiLimiter = new RateLimiter(envNumber(env, 'API_RATE_PER_MIN', 240), 60_000);
-  const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
-  const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
   const adminFailures = new RateLimiter(10, 15 * 60_000); // wrong admin tokens per IP before a lockout
-  const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
 
   // The week in numbers (public-safe aggregates), for the weekly review routine and the being's look-back.
   const VERSION = (env.GIT_COMMIT ?? 'unknown').slice(0, 12);
@@ -267,7 +259,6 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       days,
       now,
     );
-  let reviewCache: { key: string; at: number; body: unknown } | null = null;
   brain.weekInNumbers = () => weekInNumbers(review(7));
 
   function isAdmin(req: IncomingMessage, ip: string): boolean | 'locked' {
@@ -277,80 +268,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
     return false;
   }
 
-  const pngCache = new Map<number, Buffer>();
-
-  // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
-  // The same entries make the journal page (/journal, and /feed.xml when a browser opens it).
-  let feedCache: { at: number; info: FeedInfo; items: FeedItem[]; xml?: string; page?: string } | null = null;
-  function feedXml(now = Date.now()): string {
-    const f = feedEntries(now);
-    return (f.xml ??= buildFeed(f.info, f.items));
-  }
-  function feedPage(now = Date.now()): string {
-    const f = feedEntries(now);
-    return (f.page ??= buildFeedPage(f.info, f.items));
-  }
-  function feedEntries(now: number): NonNullable<typeof feedCache> {
-    if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache;
-    const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
-    const name = world.agent.identity.name || 'The being';
-    const items: FeedItem[] = [
-      ...memory.journal(30).map((j) => ({
-        id: `journal-${j.at}`,
-        at: j.at,
-        title: `Journal: ${titleFrom(j.text)}`,
-        link: `${base}/?via=rss`,
-        text: j.text,
-        kind: 'journal' as const,
-      })),
-      ...studio
-        .list(60)
-        .filter((a) => a.status === 'released')
-        .map((a) => ({
-          id: `work-${a.id}`,
-          at: a.at,
-          title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
-          link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
-          text: a.statement,
-          ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
-          kind: 'work' as const,
-        })),
-      ...social.publicPosts(20).map((p) => ({
-        id: `post-${p.at}`,
-        at: p.at,
-        title: `Posted: ${titleFrom(p.text)}`,
-        link: p.links[0]?.url ?? `${base}/`,
-        text: p.text,
-        kind: 'post' as const,
-      })),
-    ];
-    // A digest for each of the last 7 finished days, dated at the end of that day.
-    for (let i = 1; i <= 7; i++) {
-      const day = dayOf(now - i * 86400_000);
-      const d = buildDigest(db, day, name);
-      const b = dayBounds(day);
-      if (d && b && d.counts.events > 0)
-        items.push({
-          id: `digest-${day}`,
-          at: b.to - 1,
-          title: `On the island, ${day}`,
-          link: `${base}/?via=rss`,
-          text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '),
-          pageText: d.sentences.join(' '),
-          kind: 'digest',
-        });
-    }
-    const info: FeedInfo = {
-      title: `${name}, a being that lives on its own`,
-      link: `${base}/`,
-      description: `What ${name}, an AI living on its own small island, writes, makes and posts.`,
-      self: `${base}/feed.xml`,
-      name,
-    };
-    return (feedCache = { at: now, info, items });
-  }
-  const thankYouPngs: Array<Buffer | undefined> = [];
-  const publicArtifact = ({ content: _c, source: _s, ...rest }: ReturnType<Studio['list']>[number]) => rest;
+  const publicTable = publicRoutes({ db, world, memory, ledger, studio, metrics, gateway, abilities, brain, social, publicUrl, review });
+  const adminTable = adminRoutes({
+    world,
+    memory,
+    ledger,
+    studio,
+    gateway,
+    abilities,
+    social,
+    alerts,
+    gumroad,
+    sales,
+    deskUrl,
+    beingName,
+    tell,
+  });
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -359,265 +292,18 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
     let admin = false;
     try {
       if (path.startsWith('/api/') && !apiLimiter.hit(ip)) return json(res, 429, { error: 'slow down' });
-      if (req.method === 'POST' && path === '/api/click') {
-        // A browser reporting a click (Buy, Donate, read/play). Counted per day, never who.
-        const key = url.searchParams.get('k');
-        if (isClickKey(key) && clickLimiter.hit(ip)) metrics.bump(key);
-        res.writeHead(204);
-        return res.end();
-      }
-      // ----- public, read-only -----
-      if (req.method === 'GET') {
-        if (path === '/api/journal') return json(res, 200, memory.journal(50));
-        const font = path.match(/^\/fonts\/crimson-(regular|italic)\.ttf$/);
-        if (font) {
-          // Its own typeface (Crimson Text, SIL OFL), served from the island for the journal page.
-          const body = fontBytes(font[1] as 'regular' | 'italic');
-          res.writeHead(200, {
-            'content-type': 'font/ttf',
-            'content-length': body.length,
-            'cache-control': 'public, max-age=604800',
-            'x-content-type-options': 'nosniff',
-          });
-          return res.end(body);
-        }
-        if (path === '/api/review') {
-          const days = Math.max(1, Math.min(31, Number(url.searchParams.get('days') ?? 7) || 7));
-          const key = String(days);
-          if (!reviewCache || reviewCache.key !== key || Date.now() - reviewCache.at > 10 * 60_000)
-            reviewCache = { key, at: Date.now(), body: review(days) };
-          res.setHeader('cache-control', 'public, max-age=600');
-          return json(res, 200, reviewCache.body);
-        }
-        if (path === '/feed.xml' || path === '/journal') {
-          // A browser opening it directly (feed readers don't send Sec-Fetch-Dest) gets the readable journal page.
-          const page = path === '/journal' || req.headers['sec-fetch-dest'] === 'document';
-          res.writeHead(200, {
-            'content-type': page ? 'text/html; charset=utf-8' : 'application/rss+xml; charset=utf-8',
-            'cache-control': 'public, max-age=600',
-            'x-content-type-options': 'nosniff',
-            ...(path === '/feed.xml' ? { vary: 'Sec-Fetch-Dest' } : {}),
-            ...(page ? { 'content-security-policy': FEED_PAGE_CSP } : {}),
-          });
-          return res.end(page ? feedPage() : feedXml());
-        }
-        if (path === '/api/digest') {
-          const today = dayOf(Date.now());
-          const day = url.searchParams.get('day') ?? today;
-          if (!dayBounds(day) || day > today) return json(res, 400, { error: 'day must be a date (YYYY-MM-DD), today or earlier' });
-          const prev = dayOf(dayBounds(day)!.from - 12 * 3600_000);
-          const next = day < today ? dayOf(dayBounds(day)!.to + 12 * 3600_000) : null;
-          return json(res, 200, { ...buildDigest(db, day, world.agent.identity.name || 'It'), today: day === today, prev, next });
-        }
-        if (path === '/api/wallet') {
-          const now = Date.now();
-          const status = ledger.status(now);
-          // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
-          const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), gateway.supportLink(), now);
-          return json(res, 200, { status, runway, recent: ledger.recent(30) });
-        }
-        if (path === '/api/mind') return json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity });
-        if (path === '/api/artifacts') return json(res, 200, studio.list(60).map(publicArtifact));
-        if (path === '/api/releases')
-          return json(
-            res,
-            200,
-            gateway.list('published').map(({ externalId: _e, ...p }) => p),
-          );
-        if (path === '/api/charter') return json(res, 200, { charter: CHARTER });
-        if (path === '/api/abilities') return json(res, 200, abilities.list(100));
-        if (path === '/api/thank-you-card.png' || path === '/api/thank-you-card-square.png') {
-          const square = path.includes('square');
-          const png = (thankYouPngs[square ? 1 : 0] ??= thankYouCardPng(square));
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
-          return res.end(png);
-        }
-        if (path === '/api/social') return json(res, 200, { accounts: social.publicAccounts(), posts: social.publicPosts() });
-        if (path === '/api/visitors') return json(res, 200, { present: world.present.size, known: world.visitors.size });
-        let m = path.match(/^\/api\/artifacts\/(\d+)\/art\.svg$/);
-        if (m) {
-          const a = studio.get(Number(m[1]));
-          if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
-          // SVG is generated by our own renderer, but serve it locked down anyway.
-          res.writeHead(200, {
-            'content-type': 'image/svg+xml',
-            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
-            'x-content-type-options': 'nosniff',
-          });
-          return res.end(a.content);
-        }
-        m = path.match(/^\/api\/artifacts\/(\d+)\/art\.png$/);
-        if (m) {
-          const a = studio.get(Number(m[1]));
-          if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
-          // Rendering costs CPU, so keep a small cache (artworks never change once made).
-          let png = pngCache.get(a.id);
-          if (!png) {
-            if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
-            png = svgToPng(a.content, 1200);
-            pngCache.set(a.id, png);
-            if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
-          }
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
-          return res.end(png);
-        }
-        m = path.match(/^\/api\/artifacts\/(\d+)\/cover(-square)?\.png$/);
-        if (m) {
-          // The generated cover of a writing or music work (store listings fetch it by URL).
-          const a = studio.get(Number(m[1]));
-          if (!a || (a.kind !== 'writing' && a.kind !== 'music') || a.status === 'draft') return json(res, 404, { error: 'not found' });
-          const key = -(a.id * 2 + (m[2] ? 1 : 0)); // negative keys: covers share the art cache
-          let png = pngCache.get(key);
-          if (!png) {
-            if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
-            png = coverPng(a, world.agent.identity.name || 'the being', !!m[2], m[2] ? 800 : 1200);
-            pngCache.set(key, png);
-            if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
-          }
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
-          return res.end(png);
-        }
-        m = path.match(/^\/api\/artifacts\/(\d+)\/(text|score)$/);
-        if (m) {
-          const a = studio.get(Number(m[1]));
-          if (!a || a.kind !== (m[2] === 'text' ? 'writing' : 'music')) return json(res, 404, { error: 'not found' });
-          return json(
-            res,
-            200,
-            m[2] === 'text' ? { title: a.title, form: a.source, text: a.content, statement: a.statement } : JSON.parse(a.content),
-          );
-        }
-        m = path.match(/^\/api\/artifacts\/(\d+)\/files$/);
-        if (m) {
-          const a = studio.get(Number(m[1]));
-          if (!a || a.kind !== 'code') return json(res, 404, { error: 'not found' });
-          return json(res, 200, JSON.parse(a.content));
-        }
-      }
+      // ----- public, read-only (routes/public.ts) -----
+      const pub = findRoute(publicTable, req.method, path);
+      if (pub) return await pub.route.handle({ req, res, url, path, ip, m: pub.m });
 
-      // ----- keeper (admin) -----
+      // ----- keeper (routes/admin.ts): every route under /api/admin/ needs the token -----
       if (path.startsWith('/api/admin/')) {
         const auth = isAdmin(req, ip);
         if (auth === 'locked') return json(res, 429, { error: 'too many failed attempts; try again later' });
         if (!auth) return json(res, 401, { error: 'unauthorized' });
         admin = true;
-        if (req.method === 'GET' && path === '/api/admin/proposals') return json(res, 200, gateway.list(undefined, 100));
-        if (req.method === 'GET' && path === '/api/admin/abilities') return json(res, 200, abilities.list(100));
-        if (req.method === 'POST' && path === '/api/admin/sales/poll')
-          return json(res, 200, { handled: sales ? await sales.poll() : 0, configured: !!sales });
-        const am = path.match(/^\/api\/admin\/abilities\/(\d+)\/(approve|decline|built|retire)$/);
-        if (req.method === 'POST' && am) {
-          const body = await readBody(req);
-          return json(
-            res,
-            200,
-            abilities.decide(Number(am[1]), am[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)),
-          );
-        }
-        // Money into the wallet: the keeper's monthly support (default), or income the store could not report.
-        if (req.method === 'POST' && path === '/api/admin/credit') {
-          const body = await readBody(req);
-          const amount = Number(body.amount);
-          if (!(amount > 0 && amount <= 500)) return json(res, 400, { error: 'amount must be between 0 and 500' });
-          const kind = body.kind === 'income' ? 'income' : 'support';
-          const note =
-            String(body.note ?? '')
-              .trim()
-              .slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
-          if (kind === 'support') ledger.support(amount, note);
-          else ledger.credit(amount, note);
-          const who = world.agent.identity.name || 'The being';
-          world.emit({
-            type: 'system',
-            actor: 'world',
-            text:
-              kind === 'support'
-                ? `${who}'s keeper topped up its wallet with $${amount.toFixed(2)} (${note}).`
-                : `${who} received $${amount.toFixed(2)} (${note}).`,
-          });
-          memory.add(
-            'event',
-            kind === 'support'
-              ? `My keeper topped up my wallet with $${amount.toFixed(2)}: ${note}`
-              : `I received $${amount.toFixed(2)}: ${note}`,
-            7,
-          );
-          return json(res, 200, { balance: ledger.balance() });
-        }
-        // The keeper speaks to the being (and can wake it). Like anything it hears, it decides what to do with it.
-        if (req.method === 'POST' && path === '/api/admin/tell') {
-          const body = await readBody(req);
-          const text = cleanInput(body.text, 600);
-          if (text.length < 2) return json(res, 400, { error: 'say something' });
-          const a = world.agent;
-          const woke = body.wake === true && a.mode === 'sleeping';
-          if (woke) a.sleepUntil = 0; // wakes on the next tick
-          tell(`Your keeper says: "${text}"`, 7);
-          return json(res, 200, { delivered: true, woke, mode: a.mode });
-        }
-        if (req.method === 'GET' && path === '/api/admin/wallet')
-          return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
-        // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
-        if (req.method === 'POST' && path === '/api/admin/support') {
-          const body = await readBody(req);
-          const r = gateway.proposeSupport(
-            {
-              kind: String(body.kind ?? 'tip_jar'),
-              title: String(body.title ?? ''),
-              description: String(body.description ?? ''),
-              priceUsd: Number(body.price_usd ?? 1),
-            },
-            Date.now(),
-            { byKeeper: true },
-          );
-          if (!r.ok || r.id === undefined) return json(res, 400, { error: r.result });
-          return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
-        }
-        if (req.method === 'GET' && path === '/api/admin/social') return json(res, 200, { ...social.status(), posts: social.recent(60) });
-        if (req.method === 'GET' && path === '/api/admin/alerts') return json(res, 200, { enabled: alerts.enabled });
-        if (req.method === 'POST' && path === '/api/admin/alerts/test') {
-          const sent = await alerts.send(`test-${Date.now()}`, 'Test alert', `Alerts from ${beingName()}'s island work.`, {
-            click: deskUrl,
-          });
-          return json(res, 200, { enabled: alerts.enabled, sent });
-        }
-        if (req.method === 'GET' && path === '/api/admin/social/mentions')
-          return json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) });
-        if (req.method === 'POST' && path === '/api/admin/social/mute') {
-          const body = await readBody(req);
-          return json(res, 200, { muted: social.setMuted(String(body.handle ?? ''), body.muted !== false) });
-        }
-        if (req.method === 'POST' && path === '/api/admin/social/pause') {
-          const body = await readBody(req);
-          social.setPaused(body.paused === true);
-          return json(res, 200, social.status());
-        }
-        const sp = path.match(/^\/api\/admin\/social\/posts\/(\d+)\/delete$/);
-        if (req.method === 'POST' && sp) {
-          const body = await readBody(req);
-          return json(res, 200, await social.remove(Number(sp[1]), String(body.note ?? '').slice(0, 300)));
-        }
-        const img = path.match(/^\/api\/admin\/proposals\/(\d+)\/images$/);
-        if (req.method === 'POST' && img) {
-          // Add the art's preview as cover + thumbnail to an existing Gumroad listing (e.g. one made before this existed).
-          const p = gateway.get(Number(img[1]));
-          if (!p || p.channel !== 'shop' || !p.externalId) throw new ClientError('not a shop listing with a store id', 400);
-          if (!gumroad) throw new ClientError('Gumroad is not configured', 400);
-          const works = p.artifactIds.map((i) => studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
-          return json(res, 200, { added: await gumroad.setImages(p.externalId, works, world.agent.identity.name || 'the being') });
-        }
-        const m = path.match(/^\/api\/admin\/proposals\/(\d+)\/(approve|reject|listed)$/);
-        if (req.method === 'POST' && m) {
-          const id = Number(m[1]);
-          const body = await readBody(req);
-          if (m[2] === 'approve') return json(res, 200, await gateway.approve(id, String(body.note ?? '').slice(0, 500)));
-          if (m[2] === 'reject') return json(res, 200, gateway.reject(id, String(body.note ?? '').slice(0, 500)));
-          return json(
-            res,
-            200,
-            gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined),
-          );
-        }
+        const route = findRoute(adminTable, req.method, path);
+        if (route) return await route.route.handle({ req, res, url, path, ip, m: route.m });
       }
       if (statics.handle(req, res, path)) return;
       json(res, 404, { error: 'not found' });

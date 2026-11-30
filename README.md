@@ -102,7 +102,9 @@ server/src/
   abilities/       the charter, rituals it composes, and requests for new abilities
   studio/          art renderer (JSON program → SVG), music scores, PNG/markdown export, artifact storage
   gateway/         policy rules, review queue, GitHub publisher, Gumroad publisher + sales poller
-  net/             WebSocket for live state and visitor chat/offerings (rate-limited)
+  net/             WebSocket for live state and visitor chat/offerings (rate-limited), HTTP helpers, RSS
+  routes/          HTTP routes as tables: public (read-only) and keeper (run only after the token check)
+  app.ts           createApp(): builds the whole server, so a test can run it in-process
 client/src/        Three.js world, procedural creature builder, UI, keeper's desk
 ```
 

@@ -13,7 +13,8 @@ It is live at https://murmel.vps.webdock.cloud. The README explains the design; 
 - `server/src/economy/ledger.ts`: the wallet. Every model call is charged here, with a daily cap and hibernation.
 - `server/src/abilities/`: rituals, ability requests and the **charter** (`charter.ts`).
 - `server/src/studio/`: works, plus export to files (PNG/SVG, typeset PDF, WAV, covers).
-- `server/src/index.ts`: HTTP routes. Public routes are read-only. Keeper routes live under `/api/admin/`, behind `ADMIN_TOKEN`.
+- `server/src/app.ts`: `createApp()` wires everything together; `index.ts` checks the settings and starts it.
+- `server/src/routes/`: HTTP routes as tables. `public.ts` is read-only. `admin.ts` holds the keeper's routes under `/api/admin/`, which `app.ts` runs only after the `ADMIN_TOKEN` check.
 - `client/`: the website and the keeper's desk (`admin.html`, `src/admin.ts`). In the website, `src/main.ts` runs the 3D island, the camera and the live connection. The panel's pages live in `src/panel/` (`studio.ts`, and `pages.ts` for the journal, wallet, posts, abilities and beliefs); they ask `main.ts` only what `panel/host.ts` lists.
 - `tests/`: vitest.
 
