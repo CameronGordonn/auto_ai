@@ -66,6 +66,7 @@ ln -s ../.env deploy/.env   # docker compose reads DOMAIN from deploy/.env
 - `ADMIN_TOKEN` protects the keeper's desk (`/admin.html`). In production the server **refuses to start** if the token is missing or shorter than 24 characters. Save it in your password manager.
 - `PUBLIC_BASE_URL` lets Gumroad fetch cover images for art products.
 - Without `ANTHROPIC_API_KEY` the being runs on the free mock brain. That's a safe way to check the deployment first.
+- `TZ` is the island's time zone (default `America/Los_Angeles`, set in the Dockerfile and `.env.example`). The daily cap resets, the digest's day ends, the sky turns dark and the Sunday look-back happens on its clock. The server prints it at startup: `[server] time zone: …`.
 
 ## 6. Start it
 
