@@ -11,7 +11,7 @@
 - **The model's output is untrusted.** It can only act through 39 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
 - **Its money is real, and the limits live in code.** Every call is priced per model, including cache reads and writes and fallback attempts. The daily cap and hibernation are enforced by the ledger, never by the prompt. Pacing keeps the 5-minute prompt cache warm, so a quick moment costs well under a tenth of a cent, and the live being runs on a few cents a day.
 - **It grows its own abilities within a charter.** It composes rituals from safe actions and requests new abilities. A weekly loop turns its week in numbers into GitHub issues, which an agent builds under [hard rules](CLAUDE.md) and the keeper reviews and deploys.
-- **It's tested where it matters:** about 300 vitest tests, including an adversarial suite with at least one test for every fix from the security pass.
+- **It's tested where it matters:** about 300 vitest tests, including an adversarial suite with at least one test for every fix from the security pass. They cover about 89% of the server's lines, and CI fails if coverage drops below a floor.
 
 **Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
 
