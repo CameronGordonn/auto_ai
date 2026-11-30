@@ -134,6 +134,38 @@ describe('gateway queue', () => {
     expect((await gateway.approve(p.id)).status).toBe('failed');
     expect(studio.get(art.id)!.status).toBe('draft');
   });
+
+  it('says when the next proposal slot opens, on the last slot and on a refusal', () => {
+    const { gateway, studio } = setup();
+    const H = 3600_000;
+    const t0 = Date.UTC(2026, 10, 25, 20);
+    const work = (title: string) => studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+    const propose = (title: string, at: number) =>
+      gateway.propose({ artifactId: work(title).id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, at);
+
+    const first = propose('One', t0);
+    expect(first.ok).toBe(true);
+    expect(first.result).not.toMatch(/slot/);
+    expect(propose('Two', t0 + H).result).not.toMatch(/slot/);
+    const third = propose('Three', t0 + 2 * H);
+    expect(third.ok).toBe(true);
+    expect(third.result).toMatch(/last proposal slot for now; the next opens in about 22h/);
+
+    const refused = propose('Four', t0 + 3 * H);
+    expect(refused.ok).toBe(false);
+    expect(refused.result).toMatch(/at most 3 proposals per day \(your next proposal slot opens in about 21h\)/);
+    const support = gateway.proposeSupport({ kind: 'tip_jar', title: 'Keep the lantern lit', description: 'A small tip.', priceUsd: 1 }, t0 + 23.5 * H);
+    expect(support.result).toMatch(/opens within the hour/);
+
+    expect(propose('Five', t0 + 24 * H + 1).ok).toBe(true); // the oldest has aged out of the rolling day
+  });
+
+  it('a refusal for other reasons says nothing about slots', () => {
+    const { gateway, art } = setup();
+    const r = gateway.propose({ artifactId: art.id, channel: 'shop', title: 'Sun Bloom', description: 'A bloom of warm light.', priceUsd: 0.5 });
+    expect(r.ok).toBe(false);
+    expect(r.result).not.toMatch(/slot/);
+  });
 });
 
 describe('github publisher', () => {

@@ -31,6 +31,12 @@ export interface ShopLine {
 }
 
 export const REPRICE_COOLDOWN_MS = 24 * 3600_000;
+const DAY_MS = 86400_000;
+
+/** "within the hour", "in about 5h". */
+function inAbout(ms: number): string {
+  return ms < 3600_000 ? 'within the hour' : `in about ${Math.round(ms / 3600_000)}h`;
+}
 
 /** One schema for store sales, shared by the gateway's reports and the store's sales poller. */
 export function ensureStoreSales(db: DB): void {
@@ -128,11 +134,31 @@ export class Gateway {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM proposals WHERE at >= ?').get(at) as { n: number }).n;
   }
 
+  /** The daily limit is a rolling 24 hours, so a slot frees up when the oldest proposal in it ages out. */
+  private nextSlotInMs(now: number): number {
+    const recent = (this.db.prepare('SELECT at FROM proposals WHERE at >= ? ORDER BY at ASC').all(now - DAY_MS) as Array<{ at: number }>).map((r) => r.at);
+    const over = recent.length - this.cfg.maxProposalsPerDay;
+    return over < 0 ? 0 : Math.max(0, recent[over] + DAY_MS - now);
+  }
+
+  /** A refusal, saying when the next slot opens if the daily limit was one of the reasons. */
+  private refused(errs: string[], now: number): { ok: false; result: string } {
+    const full = this.countSince(now - DAY_MS) >= this.cfg.maxProposalsPerDay;
+    const slot = full ? ` (your next proposal slot opens ${inAbout(this.nextSlotInMs(now))})` : '';
+    return { ok: false, result: `the gateway refused: ${errs.join('; ')}${slot}` };
+  }
+
+  /** Added to a successful proposal that used the last slot, so it can plan the next one. */
+  private lastSlotNote(now: number): string {
+    if (this.countSince(now - DAY_MS) < this.cfg.maxProposalsPerDay) return '';
+    return `. That was your last proposal slot for now; the next opens ${inAbout(this.nextSlotInMs(now))}`;
+  }
+
   /** Called by the being's propose_release action. */
   propose(input: ProposalInput, now = Date.now()): { ok: boolean; result: string } {
     const artifact = this.studio.get(input.artifactId);
-    const errs = checkProposal(input, artifact, this.cfg, this.countSince(now - 86400_000));
-    if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
+    const errs = checkProposal(input, artifact, this.cfg, this.countSince(now - DAY_MS));
+    if (errs.length) return this.refused(errs, now);
     const channel = input.channel as Channel;
     const info = this.db
       .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -156,18 +182,19 @@ export class Gateway {
       const p = this.get(id);
       if (p) this.onPending?.(p);
     }
+    const last = quiet ? '' : this.lastSlotNote(now);
     if (autoApprove) {
       void this.approve(id, 'auto-approved', now).catch((e) => console.error('[gateway] auto-approve failed', e));
-      return { ok: true, result: `proposal #${id} passed the gateway and is being released`, id };
+      return { ok: true, result: `proposal #${id} passed the gateway and is being released${last}`, id };
     }
-    return { ok: true, result: `proposal #${id} is waiting for review by your keeper`, id };
+    return { ok: true, result: `proposal #${id} is waiting for review by your keeper${last}`, id };
   }
 
   /** A collection of finished works sold as one download. The works themselves keep their status. */
   proposeBundle(input: BundleInput, now = Date.now()): { ok: boolean; result: string } {
     const ids = Array.isArray(input.artifactIds) ? input.artifactIds.map(Number) : [];
-    const errs = checkBundle({ ...input, artifactIds: ids }, ids.map((i) => this.studio.get(i)), this.cfg, this.countSince(now - 86400_000));
-    if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
+    const errs = checkBundle({ ...input, artifactIds: ids }, ids.map((i) => this.studio.get(i)), this.cfg, this.countSince(now - DAY_MS));
+    if (errs.length) return this.refused(errs, now);
     const info = this.db
       .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
       .run(now, 'shop', input.title.trim(), input.description.trim() + disclosure(this.beingName()), input.priceUsd, 'pending', 'bundle', JSON.stringify(ids));
@@ -179,8 +206,8 @@ export class Gateway {
     const open = this.db
       .prepare("SELECT 1 FROM proposals WHERE kind = ? AND status IN ('pending', 'awaiting_listing', 'published')")
       .get(String(input.kind));
-    const errs = checkSupport(input, this.cfg, this.countSince(now - 86400_000), !!open);
-    if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
+    const errs = checkSupport(input, this.cfg, this.countSince(now - DAY_MS), !!open);
+    if (errs.length) return this.refused(errs, now);
     const info = this.db
       .prepare('INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)')
       .run(now, 'shop', input.title.trim(), input.description.trim() + supportNote(this.beingName()), input.priceUsd, 'pending', input.kind, '[]');
