@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSentence, listing, offerLine, platformName, waitingLine } from '../client/src/desk-words';
+import { asSentence, listing, momentsLine, offerLine, platformName, waitingLine } from '../client/src/desk-words';
 
 describe("the keeper's desk in words", () => {
   it('says plainly when nothing is waiting', () => {
@@ -39,5 +39,15 @@ describe("the keeper's desk in words", () => {
     expect(asSentence('listed on Gumroad')).toBe('Listed on Gumroad.');
     expect(asSentence('Wait until there are three.')).toBe('Wait until there are three.');
     expect(asSentence('  ')).toBe('');
+  });
+
+  it('sums up the last day of moments, naming the tool that fails most', () => {
+    expect(momentsLine({ moments: 0, calls: 0, failedCalls: 0, topFailing: null, costUsd: 0 })).toBe('No moments in the last 24 hours.');
+    expect(momentsLine({ moments: 1, calls: 2, failedCalls: 0, topFailing: null, costUsd: 0.004 })).toBe(
+      'In the last 24 hours: one moment and two tool calls, none failed. Thinking cost $0.004.',
+    );
+    expect(
+      momentsLine({ moments: 14, calls: 30, failedCalls: 3, topFailing: { name: 'write_journal', failures: 2 }, costUsd: 0.031 }),
+    ).toBe('In the last 24 hours: 14 moments and 30 tool calls, 3 failed (10%), most often write_journal (2 times). Thinking cost $0.031.');
   });
 });

@@ -14,6 +14,7 @@ import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyT
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { birthSystemPrompt, perception, shopSummary, systemPrompt } from './prompt.js';
+import { traceCall, type TraceCall, type TraceKind, type Traces } from './traces.js';
 import { envNumber } from '../settings.js';
 
 export interface Decider {
@@ -105,6 +106,8 @@ export class Brain {
   metrics?: Metrics;
   /** The week in numbers, for its Sunday-evening look-back (set by the server). */
   weekInNumbers?: () => string;
+  /** The keeper's trace of each moment and reflection (set by the server; never public). */
+  traces?: Traces;
   private busy = false;
   private nextThinkAt = 0;
   private lastThoughtAt = 0;
@@ -194,7 +197,7 @@ export class Brain {
     }
   }
 
-  private async call(req: DecideRequest, now: number): Promise<Decision> {
+  private async call(req: DecideRequest, now: number): Promise<Decision & { costUsd: number }> {
     const d = await this.decider.decide(req);
     const cost = this.ledger.charge(d.usage, now, req.mode);
     if (process.env.LOG_COSTS) {
@@ -202,7 +205,29 @@ export class Brain {
         `[brain] ${req.mode} ${d.usage.model} in=${d.usage.inputTokens} cr=${d.usage.cacheReadTokens} cw=${d.usage.cacheWriteTokens} out=${d.usage.outputTokens} stop=${d.stopReason ?? '?'} $${cost.toFixed(5)}`,
       );
     }
-    return d;
+    return { ...d, costUsd: cost };
+  }
+
+  /** Writes the keeper's trace of one model call. Tracing must never stop the being from thinking. */
+  private trace(kind: TraceKind, mode: string, d: Decision & { costUsd: number }, calls: TraceCall[], now: number): void {
+    if (!this.traces) return;
+    try {
+      this.traces.record({
+        at: now,
+        kind,
+        mode,
+        model: d.usage.model,
+        inputTokens: d.usage.inputTokens,
+        outputTokens: d.usage.outputTokens,
+        cacheReadTokens: d.usage.cacheReadTokens,
+        cacheWriteTokens: d.usage.cacheWriteTokens,
+        costUsd: d.costUsd,
+        thought: d.thought ?? '',
+        calls,
+      });
+    } catch (e) {
+      console.error('[brain] could not write a trace', e);
+    }
   }
 
   private async birth(now: number): Promise<void> {
@@ -320,6 +345,7 @@ export class Brain {
     }
 
     this.lastResults = [];
+    const traced: TraceCall[] = [];
     let sleepMinutes = 0;
     const tally = (this.state.tally ??= emptyTally());
     countMoment(
@@ -342,9 +368,11 @@ export class Brain {
         call,
       );
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
+      traced.push(traceCall(call.name, call.input, r.ok, r.result));
       countDone(tally, call.name, r.ok);
       if (call.name === 'sleep_for' && r.ok) sleepMinutes = Math.round((this.world.agent.sleepUntil - now) / 60_000);
     }
+    this.trace('moment', mode, d, traced, now);
     // Idle backoff: 1×, 2×, 4×… the base interval while nothing comes from outside, capped.
     const gap = Math.min(this.opts.idleMaxIntervalMs, this.opts.thinkIntervalMs * 2 ** Math.max(0, this.quietStreak - 1));
     this.nextThinkAt = now + Math.max(this.opts.thinkIntervalMs, gap);
@@ -425,6 +453,13 @@ export class Brain {
       now,
     );
     const call = d.calls.find((c) => c.name === 'reflect');
+    this.trace(
+      'reflection',
+      choice.mode,
+      d,
+      call ? [traceCall('reflect', call.input, true, '')] : [traceCall('reflect', {}, false, 'it did not call reflect')],
+      now,
+    );
     const done = this.state.tally?.done ?? 0;
     this.state.lastReflectionAt = now;
     if (call) {

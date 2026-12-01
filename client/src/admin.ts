@@ -1,5 +1,5 @@
 // The keeper's desk: review the being's release proposals and record income.
-import { asSentence, count, listing, offerLine, platformName, usd, waitingLine } from './desk-words';
+import { asSentence, count, listing, momentsLine, offerLine, platformName, smallUsd, usd, waitingLine } from './desk-words';
 interface Proposal {
   id: number;
   at: number;
@@ -191,6 +191,7 @@ async function render() {
   await renderSocial();
   await renderMentions();
   await renderAlerts();
+  await renderMoments();
   $('history').innerHTML =
     all
       .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
@@ -443,6 +444,61 @@ document.addEventListener('click', async (e) => {
     alert((err as Error).message);
     btn.disabled = false;
   }
+});
+
+interface MomentCall {
+  name: string;
+  args: string;
+  ok: boolean;
+  result: string;
+}
+interface Moment {
+  id: number;
+  at: number;
+  kind: 'moment' | 'reflection';
+  mode: string;
+  model: string;
+  costUsd: number;
+  thought: string;
+  calls: MomentCall[];
+}
+type MomentSummary = Parameters<typeof momentsLine>[0];
+
+/** Each moment: its thought, a chip per tool call (red when it failed), and what the failures said. */
+async function renderMoments() {
+  const failedOnly = $<HTMLInputElement>('moments-failed').checked;
+  const r = await api<{ summary: MomentSummary; moments: Moment[] }>(`/api/admin/moments?limit=60${failedOnly ? '&failedOnly=1' : ''}`);
+  $('moments-summary').textContent = momentsLine(r.summary);
+  $('moments').innerHTML = r.moments.length
+    ? r.moments
+        .map((m) => {
+          const chips = m.calls
+            .map(
+              (c) => `<span class="chip${c.ok ? '' : ' fail'}" title="${esc(c.result || (c.ok ? 'ok' : 'failed'))}">${esc(c.name)}</span>`,
+            )
+            .join(' ');
+          const failures = m.calls
+            .filter((c) => !c.ok)
+            .map((c) => `<p class="fail-line">${esc(c.name)} failed: ${esc(c.result)}</p>`)
+            .join('');
+          const detail = m.calls.length
+            ? `<details><summary>Arguments and results</summary><pre>${m.calls.map((c) => `${esc(c.name)} ${esc(c.args)}\n  → ${c.ok ? '' : 'failed: '}${esc(c.result)}`).join('\n')}</pre></details>`
+            : '';
+          return (
+            `<div class="post"><p class="meta">${m.kind === 'reflection' ? 'A reflection' : 'A moment'}, ${when(m.at)}, ${esc(m.mode)} on ${esc(m.model)}, ${smallUsd(m.costUsd)}.</p>` +
+            (m.thought ? `<p class="text">${esc(m.thought)}</p>` : '') +
+            (chips ? `<div class="row">${chips}</div>` : '<p class="meta">No tool calls.</p>') +
+            failures +
+            detail +
+            '</div>'
+          );
+        })
+        .join('')
+    : `<p class="meta">${failedOnly ? 'No failed calls in the last 14 days.' : 'No moments recorded yet.'}</p>`;
+}
+
+$('moments-failed').addEventListener('change', () => {
+  renderMoments().catch((err) => alert((err as Error).message));
 });
 
 $('poll-sales').addEventListener('click', async () => {
