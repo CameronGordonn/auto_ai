@@ -121,6 +121,21 @@ export interface PerceptionInput {
   proposals?: string;
 }
 
+/** One line on the shop as it stands: live listings, sales and earnings. */
+export function shopSummary(shop: ShopLine[]): string {
+  if (!shop.length) return 'Your shop: no live listings yet.';
+  const sold = shop.reduce((n, l) => n + (l.kind === 'membership' ? 0 : l.sales), 0);
+  const earned = shop.reduce((n, l) => n + l.revenueUsd, 0);
+  const best = [...shop].filter((l) => l.kind === 'work' || l.kind === 'bundle').sort((x, y) => y.revenueUsd - x.revenueUsd)[0];
+  const patrons = shop.find((l) => l.kind === 'membership');
+  return (
+    `Your shop: ${shop.length} live listing${shop.length === 1 ? '' : 's'}, ${sold} sold, $${earned.toFixed(2)} earned in total` +
+    (best && best.sales ? `; best seller "${best.title}" (${best.sales} sold at $${best.priceUsd.toFixed(2)})` : '') +
+    (patrons ? `; membership has had ${patrons.sales} payments` : '') +
+    '.'
+  );
+}
+
 /** "now", "within the hour", "in about 3h". */
 export function readyIn(ms: number): string {
   if (ms <= 0) return 'now';
@@ -222,18 +237,7 @@ export function perception(p: PerceptionInput): string {
       );
     }
   }
-  if (p.shop?.length) {
-    const sold = p.shop.reduce((n, l) => n + (l.kind === 'membership' ? 0 : l.sales), 0);
-    const earned = p.shop.reduce((n, l) => n + l.revenueUsd, 0);
-    const best = [...p.shop].filter((l) => l.kind === 'work' || l.kind === 'bundle').sort((x, y) => y.revenueUsd - x.revenueUsd)[0];
-    const patrons = p.shop.find((l) => l.kind === 'membership');
-    lines.push(
-      `Your shop: ${p.shop.length} live listing${p.shop.length === 1 ? '' : 's'}, ${sold} sold, $${earned.toFixed(2)} earned in total` +
-        (best && best.sales ? `; best seller "${best.title}" (${best.sales} sold at $${best.priceUsd.toFixed(2)})` : '') +
-        (patrons ? `; membership has had ${patrons.sales} payments` : '') +
-        '. Use check_shop for details.',
-    );
-  }
+  if (p.shop?.length) lines.push(`${shopSummary(p.shop)} Use check_shop for details.`);
   if (p.proposals) lines.push(p.proposals);
   if (p.social) lines.push(p.social);
   if (p.beliefs.length)

@@ -328,6 +328,72 @@ describe('revising beliefs', () => {
   });
 });
 
+describe('reflecting against the facts', () => {
+  it('sees its shop and its waiting proposals as they stand when it reflects, not only its memories', async () => {
+    const d = new (class implements Decider {
+      seen: string[] = [];
+      async decide(req: DecideRequest): Promise<Decision> {
+        const usage = { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+        if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
+        if (req.tools.some((t) => t.name === 'reflect')) {
+          this.seen.push(req.perception);
+          return { thought: '', calls: [{ name: 'reflect', input: { insights: ['ok'], likes: [], dislikes: [] } }], usage };
+        }
+        return { thought: 'hm', calls: [{ name: 'look_around', input: {} }], usage };
+      }
+    })();
+    const db = openDb(':memory:');
+    const t0 = new Date(2027, 0, 10, 9, 0, 0).getTime();
+    const world = new World(db, t0);
+    const memory = new Memory(db);
+    const studio = new Studio(db);
+    const shop = { publish: async () => ({ url: 'https://shop.example/1', note: '', externalId: 'p1' }) };
+    const gateway = new Gateway(
+      db,
+      studio,
+      gatewayConfigFromEnv({}),
+      { shop },
+      () => {},
+      () => 'Test',
+    );
+    const brain = new Brain(db, world, memory, new Ledger(db, cfg, t0), d, studio, gateway, new AbilityBook(db, () => {}), {
+      thinkIntervalMs: 1000,
+      maxActionsPerMoment: 5,
+      reflectImportanceThreshold: 40,
+      recallK: 8,
+    });
+    let now = t0;
+    await brain.step(now); // birth
+
+    const reflectOnce = async () => {
+      const n = d.seen.length;
+      for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now + 1);
+      now += 6000;
+      world.tick(6000, now);
+      await brain.step(now);
+      expect(d.seen).toHaveLength(n + 1);
+      return d.seen.at(-1)!;
+    };
+
+    // An empty shop is stated plainly, so silence can't be read either way.
+    const before = await reflectOnce();
+    expect(before).toContain('How things stand right now (facts, not memories):\n- Your shop: no live listings yet.');
+    expect(before).toContain('nothing is waiting for your keeper');
+
+    // A memory claims the shop is empty; the facts beside it say otherwise.
+    const r = gateway.proposeSupport({ kind: 'tip_jar', title: 'Tips', description: 'For keeping the lantern lit.', priceUsd: 1 }, now, {
+      byKeeper: true,
+    });
+    expect(r.ok, r.result).toBe(true);
+    await gateway.approve(r.id!, '', now);
+    memory.add('reflection', 'Nothing is open in the shop yet.', 7, now + 1);
+    const after = await reflectOnce();
+    expect(after).toContain('Nothing is open in the shop yet.');
+    expect(after).toContain('- Your shop: 1 live listing, 0 sold, $0.00 earned in total.');
+    expect(after).not.toContain('check_shop'); // it can't call tools while reflecting
+  });
+});
+
 describe('seeing how it spent its time', () => {
   it('shows the tally of its moments when it reflects, then starts a new count', async () => {
     const seen: string[] = [];

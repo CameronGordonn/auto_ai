@@ -13,7 +13,7 @@ import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
 import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyText, type Tally } from './tally.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
-import { birthSystemPrompt, perception, systemPrompt } from './prompt.js';
+import { birthSystemPrompt, perception, shopSummary, systemPrompt } from './prompt.js';
 import { envNumber } from '../settings.js';
 
 export interface Decider {
@@ -415,6 +415,8 @@ export class Brain {
             ? `\n\nWhat you believed until now, by number:\n${this.state.beliefs.map((b, i) => `${i + 1}. ${b}`).join('\n')}`
             : '') +
           (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
+          // Facts as they stand now, so memories that disagree can be checked against something real.
+          `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}` +
           (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
         tools: [REFLECT_TOOL],
