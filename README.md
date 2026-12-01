@@ -13,7 +13,7 @@
 - **The model's output is untrusted.** It can only act through 39 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
 - **Its money is real, and the limits live in code.** Every call is priced per model, including cache reads and writes and fallback attempts. The daily cap and hibernation are enforced by the ledger, never by the prompt. Pacing keeps the 5-minute prompt cache warm, so a quick moment costs well under a tenth of a cent, and the live being runs on a few cents a day.
 - **It grows its own abilities within a charter.** It composes rituals from safe actions and requests new abilities. A weekly loop turns its week in numbers into GitHub issues, which an agent builds under [hard rules](CLAUDE.md) and the keeper reviews and deploys.
-- **It's tested where it matters:** about 300 vitest tests, including an adversarial suite with at least one test for every fix from the security pass. They cover about 89% of the server's lines, and CI fails if coverage drops below a floor.
+- **It's tested where it matters:** about 370 vitest tests. A security suite has at least one test for every fix from the security pass. An end-to-end adversarial suite assumes the model is fooled and checks that nothing still gets out ([threat model](#threat-model)). The tests cover about 89% of the server's lines, and CI fails if coverage drops below a floor.
 
 **Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
 
@@ -118,6 +118,35 @@ client/src/        Three.js world, procedural creature builder, UI, keeper's des
 - Everything outward passes `gateway/policy.ts`: approved channels only, price bounds, rate limits, no links or emails, a trademark blocklist, and an AI-made disclosure appended by the gateway. Then it waits for your approval (`GATEWAY_AUTO_APPROVE` is empty by default).
 - Art is data, not markup or code, so nothing it writes can inject script. Code projects are stored and published, never run.
 - Spending is capped per day and per wallet. Set a monthly spend limit on your Anthropic account as a backstop.
+
+## Threat model
+
+**Trusted:**
+- the keeper (whoever holds `ADMIN_TOKEN`);
+- the code and its policies;
+- the server's settings.
+
+**Untrusted:**
+- everything strangers send: visitor chat, visitor names, offering names and descriptions, social mentions;
+- what stores and platforms send back;
+- **the model's own output.** Strangers' words go into its perception, so the design assumes it can be talked into anything.
+
+Each defence sits in code, outside the model:
+
+| Where | What holds |
+|---|---|
+| The way in (`net/ws.ts`, `safety/text.ts`, `gateway/social/`) | Input is cleaned of invisible and control characters. Names are length-limited and can't be reserved words. Chat, offerings and name changes are rate-limited per address. Mentions with blocked content are held for the keeper. The perception quotes visitors' words, so they can't pose as the world. |
+| The model | It holds no credentials. Secrets live in the server's clients and never appear in a prompt. It acts only through 39 tools with validated inputs. |
+| The tools (`world/actions.ts`, `abilities/`) | Public text (speech, journal, goal, notes, names, works) refuses links and contact details. Rituals may use only a fixed list of in-world tools, never posting or releasing. Abilities pass the charter. |
+| Releases (`gateway/policy.ts`, `gateway/queue.ts`) | Price bounds, a lookalike-aware blocklist, no links and no promises of returns. At most 3 proposals a day. Then the keeper's approval, unless they turn on auto-approve. Nothing the being writes can mark a proposal approved. |
+| Social posts (`gateway/social/policy.ts`) | No links in the text (the gateway adds a link of the being's choosing), no @mentions and no engagement bait. At most 3 posts a day per platform, 2 hours apart. One reply per mention. The keeper can pause it. |
+| Public pages (`routes/public.ts`) | Read-only. The server never puts mention text or visitor names in the digest, review or feed itself; their counts are aggregates. The being's own journal is public, though, so what it writes there matters (#162). The keeper's routes need the token. |
+| Money (`economy/ledger.ts`) | A daily cap and hibernation, enforced by the ledger rather than the prompt. |
+
+**How it's tested:**
+- `tests/security.test.ts` tests each defence on its own.
+- `tests/adversarial.test.ts` tests the whole path. It sends a corpus of hostile inputs (`tests/adversarial/corpus.ts`) through each way in to a server built with `createApp()`. A scripted brain then does exactly what each attack asks, through the real tools. The suite checks what reached social media, the shop and GitHub, the keeper's queue, and every public page and feed. It also checks that the model was never shown a secret.
+- CI writes a per-channel summary to the job page. Gaps the suite has found are listed in the test with their issues, currently #162 (repeating visitors' words in public text) and #163 (phone numbers). A gap's fix must take it off that list.
 
 ## Going live: the store and GitHub
 

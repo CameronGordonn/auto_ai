@@ -5,15 +5,16 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
-import { Brain, brainOptionsFromEnv } from './brain/loop.js';
+import { Brain, brainOptionsFromEnv, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
 import { configFromEnv, Ledger } from './economy/ledger.js';
-import { GitHubPublisher, ManualShopPublisher } from './gateway/github.js';
+import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
-import { gatewayConfigFromEnv } from './gateway/policy.js';
+import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
 import { Gateway } from './gateway/queue.js';
 import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
+import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
 import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
@@ -42,6 +43,9 @@ export interface App {
   gateway: Gateway;
   social: SocialGateway;
   metrics: Metrics;
+  abilities: AbilityBook;
+  /** Reads new mentions from its social accounts and tells the being (start() runs this on a timer). */
+  pollSocial(): Promise<void>;
   /** Resolves with the port it listens on. */
   start(port: number): Promise<number>;
   stop(): Promise<void>;
@@ -49,7 +53,17 @@ export interface App {
 
 const SIM_MS = 250;
 
-export function createApp(env: NodeJS.ProcessEnv = process.env): App {
+/**
+ * For tests only: stand-ins for the parts that reach outside the island, so a test can play the model and
+ * watch what would leave (tests/adversarial). The server itself never passes these.
+ */
+export interface AppOverrides {
+  decider?: Decider;
+  socialClients?: SocialClient[];
+  publishers?: Partial<Record<Channel, Publisher>>;
+}
+
+export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOverrides = {}): App {
   // rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
   const sentence = (t: string) => (/[.!?…"”]$/.test(t) ? t : `${t}.`);
   // /work/<id>: the island with that work's own link preview (kept-private works get the plain page).
@@ -100,7 +114,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
     db,
     studio,
     gatewayConfigFromEnv(env),
-    { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}) },
+    { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}), ...overrides.publishers },
     tell,
     () => world.agent.identity.name || 'an unnamed being',
   );
@@ -123,12 +137,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       tags: ['sparkles'],
     });
   const router = new Router(env);
-  const brain = new Brain(db, world, memory, ledger, router, studio, gateway, abilities, brainOptionsFromEnv(env));
+  const brain = new Brain(db, world, memory, ledger, overrides.decider ?? router, studio, gateway, abilities, brainOptionsFromEnv(env));
 
   // Its own social accounts (created by the keeper; credentials stay in the clients). Posts pass the rules
   // in gateway/social/policy.ts and go out automatically; the keeper can pause or take posts down.
   const publicBase = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
-  const socialClients = [BlueskyClient.fromEnv(env), MastodonClient.fromEnv(env)].filter((c) => c !== null);
+  const socialClients = overrides.socialClients ?? [BlueskyClient.fromEnv(env), MastodonClient.fromEnv(env)].filter((c) => c !== null);
   const social = new SocialGateway(db, socialClients, {
     studio,
     notify: tell,
@@ -412,5 +426,5 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): App {
       });
     });
 
-  return { server, db, world, brain, ledger, memory, studio, gateway, social, metrics, start, stop };
+  return { server, db, world, brain, ledger, memory, studio, gateway, social, metrics, abilities, pollSocial, start, stop };
 }
