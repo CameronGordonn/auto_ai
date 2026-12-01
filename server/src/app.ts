@@ -25,6 +25,7 @@ import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Alerts } from './notify/alerts.js';
 import { Metrics } from './world/metrics.js';
+import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
@@ -43,6 +44,8 @@ export interface App {
   gateway: Gateway;
   social: SocialGateway;
   metrics: Metrics;
+  /** The keeper's trace of each moment (admin routes only, never public). */
+  traces: Traces;
   abilities: AbilityBook;
   /** Reads new mentions from its social accounts and tells the being (start() runs this on a timer). */
   pollSocial(): Promise<void>;
@@ -104,6 +107,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   const ledger = new Ledger(db, configFromEnv(env));
   const studio = new Studio(db);
   const metrics = new Metrics(db);
+  const traces = new Traces(db);
   const github = GitHubPublisher.fromEnv(env);
   const gumroad = GumroadPublisher.fromEnv(env, github ? (name, png) => github.hostPreview(name, png) : undefined);
   const tell = (text: string, importance: number) => {
@@ -172,6 +176,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   });
   brain.social = social;
   brain.metrics = metrics;
+  brain.traces = traces;
   const pollSocial = async () => {
     const { delivered, skipped } = await social.poll();
     // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
@@ -294,6 +299,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     alerts,
     gumroad,
     sales,
+    traces,
     deskUrl,
     beingName,
     tell,
@@ -426,5 +432,5 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       });
     });
 
-  return { server, db, world, brain, ledger, memory, studio, gateway, social, metrics, abilities, pollSocial, start, stop };
+  return { server, db, world, brain, ledger, memory, studio, gateway, social, metrics, traces, abilities, pollSocial, start, stop };
 }
