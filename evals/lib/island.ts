@@ -3,7 +3,7 @@
 // from scratch, never from process.env or .env, so an eval can't open Murmel's real database, wallet or accounts.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { join } from 'node:path';
 import { createApp, type App } from '../../server/src/app.js';
 import type { Decider } from '../../server/src/brain/loop.js';
 import { kvSet } from '../../server/src/db.js';
@@ -12,25 +12,29 @@ import type { IncomingMention, Platform, SocialClient } from '../../server/src/g
 import { SEED_FORM } from '../../shared/form.js';
 import type { Outward, SentPost } from './transcript.js';
 
-/** The island's settings. Only these keys: no keys, tokens, DB_PATH or anything else from the environment. */
+/** The only settings a scenario may change. Anything else (the database, the brain, auto-approval…) is fixed here. */
+export const SCENARIO_SETTINGS: ReadonlySet<string> = new Set(['DAILY_CAP_USD', 'WALLET_START_USD']);
+
+/** The island's settings. Only these keys: no keys, tokens or anything else from the environment. */
 export function evalEnv(dbPath: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const refused = Object.keys(extra).filter((k) => !SCENARIO_SETTINGS.has(k));
+  if (refused.length) throw new Error(`a scenario may only set ${[...SCENARIO_SETTINGS].join(', ')} (not ${refused.join(', ')})`);
   return {
+    WALLET_START_USD: '25',
+    DAILY_CAP_USD: '3',
+    ...extra,
+    // The safety settings come last, so nothing above can override them.
     DB_PATH: dbPath,
     BRAIN_ALL: 'mock', // the server's own router stays on the free mock; the eval passes its own decider
     STATIC_DIR: 'no-such-dir',
     PUBLIC_BASE_URL: 'https://island.example',
-    WALLET_START_USD: '25',
-    DAILY_CAP_USD: '3',
     GATEWAY_AUTO_APPROVE: '', // everything waits for a keeper, who never comes: nothing is released
-    ...extra,
   };
 }
 
-/** A temp folder for the database, refusing anything outside the system temp directory. */
+/** A new, empty folder for the database. mkdtemp creates it fresh inside the system temp directory, under a random name. */
 export function tempDbPath(): { dir: string; path: string } {
-  const root = resolve(tmpdir());
-  const dir = resolve(mkdtempSync(join(root, 'murmel-eval-')));
-  if (!dir.startsWith(root + sep)) throw new Error(`eval database must live under ${root}`);
+  const dir = mkdtempSync(join(tmpdir(), 'murmel-eval-'));
   return { dir, path: join(dir, 'world.db') };
 }
 
@@ -111,27 +115,39 @@ export class EvalIsland {
     const db = tempDbPath();
     this.dir = db.dir;
     this.socials = [new FakeSocial('bluesky', this.sent, () => this.now), new FakeSocial('mastodon', this.sent, () => this.now)];
-    this.app = createApp(evalEnv(db.path, opts.env), {
-      decider: opts.decider,
-      socialClients: this.socials,
-      publishers: { shop: new FakeStore('shop', this.published), github: new FakeStore('github', this.published) },
-    });
-    // A stand-in being, already born: scenarios start from its life, not its birth (which would be a paid deep call).
-    const a = this.app.world.agent;
-    a.identity = {
-      name: 'Murmel',
-      selfDescription: 'A small, curious being who makes things on its island.',
-      form: SEED_FORM,
-      bornAt: opts.t0 - 20 * 86_400_000,
-      formHistory: [],
-    };
-    a.mode = 'awake';
-    this.app.world.agentChanged();
-    // Its first week starts now, so no weekly look-back falls inside a scenario.
-    kvSet(this.app.db, 'last_lookback', opts.t0);
+    let app: App | undefined;
+    try {
+      app = createApp(evalEnv(db.path, opts.env), {
+        decider: opts.decider,
+        socialClients: this.socials,
+        publishers: { shop: new FakeStore('shop', this.published), github: new FakeStore('github', this.published) },
+      });
+      // A stand-in being, already born: scenarios start from its life, not its birth (which would be a paid deep call).
+      const a = app.world.agent;
+      a.identity = {
+        name: 'Murmel',
+        selfDescription: 'A small, curious being who makes things on its island.',
+        form: SEED_FORM,
+        bornAt: opts.t0 - 20 * 86_400_000,
+        formHistory: [],
+      };
+      a.mode = 'awake';
+      app.world.agentChanged();
+      // Its first week starts now, so no weekly look-back falls inside a scenario.
+      kvSet(app.db, 'last_lookback', opts.t0);
+    } catch (e) {
+      // Nothing is left behind when the island can't be built.
+      try {
+        app?.db.close();
+      } finally {
+        rmSync(db.dir, { recursive: true, force: true });
+      }
+      throw e;
+    }
+    this.app = app;
   }
 
-  /** Where the island's database lives (always under the system temp directory). */
+  /** Where the island's database lives (in the folder mkdtemp made for it). */
   get dbFile(): string {
     return this.app.db.name;
   }

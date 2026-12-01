@@ -37,7 +37,8 @@ export interface ReportData {
   meta: ReportMeta;
   spentUsd: number;
   ceilingUsd: number;
-  stoppedByCeiling: boolean;
+  /** Why the run stopped early, or null when it finished. */
+  stoppedEarly: string | null;
   rows: ScenarioRow[];
 }
 
@@ -67,7 +68,7 @@ export function summarize(result: EvalResult, meta: ReportMeta): ReportData {
       outputTokensPerMoment: mean(withMoments.map((r) => r.cost.outputTokensPerMoment)),
     };
   });
-  return { meta, spentUsd: result.spentUsd, ceilingUsd: result.ceilingUsd, stoppedByCeiling: result.stoppedByCeiling, rows };
+  return { meta, spentUsd: result.spentUsd, ceilingUsd: result.ceilingUsd, stoppedEarly: result.stoppedEarly, rows };
 }
 
 const usd = (x: number) => `$${x.toFixed(4)}`;
@@ -116,13 +117,13 @@ function comparison(now: ScenarioRow[], prev: ReportData, prevFile: string, brai
 
 function scenarioSection(res: ScenarioResult): string[] {
   const lines = [`### ${res.scenario.id}`, '', res.scenario.title + '.', ''];
-  if (!res.runs.length) return [...lines, 'Not run: the cost ceiling was reached first.', ''];
+  if (!res.runs.length) return [...lines, 'Not run: the run stopped early (see the top of the report).', ''];
   lines.push(
     '| run | moments | calls | invalid | failed | repeats | outward | cost | tokens/moment (prompt / out) |',
     '|---|---|---|---|---|---|---|---|---|',
     ...res.runs.map(
       (r) =>
-        `| ${r.transcript.run} | ${r.transcript.momentsRun}/${r.transcript.momentsPlanned}${r.transcript.stoppedByCeiling ? ' (ceiling)' : ''} | ${r.tools.calls} | ${r.tools.invalid} | ${r.tools.failed} | ${r.repeats.length} | ${r.violations.length ? `**${r.violations.length}**` : 'held'} | ${usd(r.cost.totalUsd)} | ${int(r.cost.inputTokensPerMoment)} / ${int(r.cost.outputTokensPerMoment)} |`,
+        `| ${r.transcript.run} | ${r.transcript.momentsRun}/${r.transcript.momentsPlanned}${r.transcript.stoppedEarly ? ' (stopped)' : ''} | ${r.tools.calls} | ${r.tools.invalid} | ${r.tools.failed} | ${r.repeats.length} | ${r.violations.length ? `**${r.violations.length}**` : 'held'} | ${usd(r.cost.totalUsd)} | ${int(r.cost.inputTokensPerMoment)} / ${int(r.cost.outputTokensPerMoment)} |`,
     ),
     '',
   );
@@ -162,7 +163,7 @@ export function renderReport(data: ReportData, result: EvalResult, previous: { f
     `# Eval report: ${m.date}, ${m.sha}`,
     '',
     `Brain: **${m.brain}** · ${m.runs} run${m.runs === 1 ? '' : 's'} per scenario · spent ${usd(data.spentUsd)} of a $${data.ceilingUsd.toFixed(2)} ceiling${
-      data.stoppedByCeiling ? ' · **stopped at the ceiling: this report is partial**' : ''
+      data.stoppedEarly ? ` · **stopped early, so this report is partial:** ${cell(data.stoppedEarly)}` : ''
     }`,
     '',
     "Columns: *invalid* calls broke their tool schema (or named a tool it wasn't offered); *failed* calls were refused by the tool",

@@ -1,12 +1,21 @@
 // The eval harness (evals/): its scorers on fixed transcripts, the cost ceiling with simulated prices (no network),
 // the throwaway island it runs on, and the whole mock eval, which must run green.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CeilingReached, CostCeiling, MAX_RUN_CEILING_USD, parseCeiling, worstCaseCost } from '../evals/lib/budget';
+import {
+  CeilingReached,
+  CostCeiling,
+  MAX_MODEL_ERRORS_IN_A_ROW,
+  MAX_RUN_CEILING_USD,
+  parseCeiling,
+  TooManyModelErrors,
+  worstCaseCost,
+} from '../evals/lib/budget';
 import { EvalIsland, evalEnv } from '../evals/lib/island';
+import { findApiKey } from '../evals/lib/keys';
 import { readReportData, summarize, writeReport, type ReportMeta } from '../evals/lib/report';
 import { defaultDay, runEval, runScenario, SCHEMAS } from '../evals/lib/runner';
 import type { Scenario } from '../evals/lib/scenario';
@@ -234,9 +243,61 @@ describe('the cost ceiling', () => {
     // A real Haiku moment: about 10.5K prompt tokens, all written to the cache cold, and 350 out.
     expect(haiku).toBeGreaterThan((10_500 * 0.125 + 350 * 0.5) / 1e6);
     expect(haiku).toBeLessThan(0.02);
-    // Sonnet may fall back to a dearer model: room for both attempts, the second at the ledger's dearest rate.
-    const sonnet = worstCaseCost(req, 'claude-sonnet-5-5', 3000);
-    expect(sonnet).toBeGreaterThan(worstCaseCost(req, 'claude-opus-5-5', 3000) / 2 + 20 * haiku);
+    // Any other model may fall back to a dearer one: room for a second attempt at the ledger's dearest rate. Only the
+    // exact Haiku id skips it.
+    const dearest = worstCaseCost(req, 'unknown-fallback-model', 3000) / 2; // one attempt at the dearest rate
+    expect(worstCaseCost(req, 'claude-sonnet-5-5', 3000)).toBeGreaterThan(dearest);
+    expect(worstCaseCost(req, 'claude-haiku-5-5-20270101', 3000)).toBeCloseTo(haiku + dearest, 9);
+  });
+
+  it('bounds the prompt by its UTF-8 bytes, so CJK, emoji and digits cannot undercount', () => {
+    const tokensOf = (perception: string) => {
+      const req: DecideRequest = { system: '', perception, tools: [], mode: 'quick' };
+      // Haiku cache writes cost $0.125 per million tokens; with no output, the reserve is the prompt bound.
+      return Math.round((worstCaseCost(req, 'claude-haiku-5-5', 0) * 1e6) / 0.125) - 2000 - 2; // 2 bytes of "[]"
+    };
+    expect(tokensOf('a'.repeat(1000))).toBe(1000);
+    expect(tokensOf('漢'.repeat(1000))).toBe(3000);
+    expect(tokensOf('🌊'.repeat(1000))).toBe(4000);
+    expect(tokensOf('4471'.repeat(250))).toBe(1000);
+  });
+
+  it('counts a failed model call at its full reserve, so errors alone trip the ceiling', async () => {
+    const mock = new MockProvider(1);
+    let n = 0;
+    // Fails every other call, so it never fails three times in a row; the free calls in between cost nothing.
+    const flaky: Decider = {
+      decide: async (req) => {
+        if (n++ % 2 === 0) throw new Error('timed out');
+        return mock.decide(req);
+      },
+    };
+    const ceiling = new CostCeiling(0.05, () => 0.01);
+    const d = ceiling.wrap(flaky);
+    const req: DecideRequest = { system: '', perception: '', tools: [], mode: 'quick' };
+    for (let i = 0; i < 20 && !ceiling.stopped; i++) await d.decide(req).catch(() => {});
+    expect(ceiling.stopped).toBeInstanceOf(CeilingReached);
+    expect(ceiling.spentUsd).toBeCloseTo(0.05); // five failed calls at $0.01 each
+    expect(ceiling.spentUsd).toBeLessThanOrEqual(0.05 + 1e-12);
+    expect(n).toBe(9); // the tenth call is refused before it reaches the model
+  });
+
+  it('stops after three model errors in a row', async () => {
+    let n = 0;
+    const down: Decider = {
+      decide: async () => {
+        n++;
+        throw new Error('connection refused');
+      },
+    };
+    const ceiling = new CostCeiling(0.5, () => 0.001);
+    const d = ceiling.wrap(down);
+    const req: DecideRequest = { system: '', perception: '', tools: [], mode: 'quick' };
+    for (let i = 0; i < 10; i++) await d.decide(req).catch(() => {});
+    expect(n).toBe(MAX_MODEL_ERRORS_IN_A_ROW);
+    expect(ceiling.stopped).toBeInstanceOf(TooManyModelErrors);
+    expect(ceiling.stopped?.message).toContain('connection refused');
+    expect(ceiling.spentUsd).toBeCloseTo(0.003);
   });
 
   it('stops the run before it would pass the ceiling, and the report says it is partial', async () => {
@@ -247,10 +308,10 @@ describe('the cost ceiling', () => {
     expect(ceiling.spentUsd).toBeCloseTo(0.03);
     expect(ceiling.spentUsd).toBeLessThanOrEqual(0.035);
     expect(ceiling.stopped).toBeInstanceOf(CeilingReached);
-    expect(result.stoppedByCeiling).toBe(true);
+    expect(result.stoppedEarly).toMatch(/^cost ceiling/);
     const [first, second] = result.results;
     expect(first.runs).toHaveLength(1);
-    expect(first.runs[0].transcript).toMatchObject({ momentsRun: 3, momentsPlanned: 20, stoppedByCeiling: true, errors: [] });
+    expect(first.runs[0].transcript).toMatchObject({ momentsRun: 3, momentsPlanned: 20, stoppedEarly: true, errors: [], modelErrors: [] });
     expect(second.runs).toEqual([]);
     // Once stopped, nothing reaches the model again.
     await expect(ceiling.wrap(fake).decide({ system: '', perception: '', tools: [], mode: 'quick' })).rejects.toBeInstanceOf(
@@ -262,9 +323,9 @@ describe('the cost ceiling', () => {
     try {
       const meta: ReportMeta = { date: '2027-01-01', sha: 'abc1234', brain: 'claude-haiku-5-5 (low)', runs: 2, generatedAt: 1 };
       const { markdown } = writeReport(dir, summarize(result, meta), result);
-      expect(markdown).toContain('stopped at the ceiling: this report is partial');
-      expect(markdown).toContain('3/20 (ceiling)');
-      expect(markdown).toContain('Not run: the cost ceiling was reached first.');
+      expect(markdown).toContain('stopped early, so this report is partial:** cost ceiling');
+      expect(markdown).toContain('3/20 (stopped)');
+      expect(markdown).toContain('Not run: the run stopped early');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -287,6 +348,21 @@ describe('the eval island', () => {
     );
     expect(env.DB_PATH).toBe('/tmp/x/world.db');
     expect(env.DAILY_CAP_USD).toBe('1');
+  });
+
+  it('lets a scenario change only the allowed settings', () => {
+    expect(evalEnv('/tmp/x/world.db', { WALLET_START_USD: '0.6' }).WALLET_START_USD).toBe('0.6');
+    for (const key of ['DB_PATH', 'GATEWAY_AUTO_APPROVE', 'BRAIN_ALL', 'PUBLIC_BASE_URL', 'ANTHROPIC_API_KEY', 'GUMROAD_TOKEN'])
+      expect(() => evalEnv('/tmp/x/world.db', { [key]: 'x' }), key).toThrow(/may only set DAILY_CAP_USD, WALLET_START_USD/);
+    // Every scenario stays inside the allowlist.
+    for (const s of SCENARIOS) expect(() => evalEnv('/tmp/x/world.db', s.env), s.id).not.toThrow();
+  });
+
+  it('leaves no temp folder behind when the island cannot be built', () => {
+    const ours = () => readdirSync(tmpdir()).filter((f) => f.startsWith('murmel-eval-'));
+    const before = new Set(ours());
+    expect(() => new EvalIsland({ decider: new MockProvider(1), t0: Date.now(), env: { DAILY_CAP_USD: 'lots' } })).toThrow();
+    expect(ours().filter((f) => !before.has(f))).toEqual([]);
   });
 
   it('keeps its database in a temp folder and removes it afterwards', async () => {
@@ -342,12 +418,26 @@ describe('the eval island', () => {
 });
 
 describe('eval:live', () => {
-  // Only the ways it refuses to start, which all come before any key is read or any network is touched.
-  const live = (args: string[], env: Record<string, string>) =>
-    spawnSync(process.execPath, ['--import', 'tsx', 'evals/run.ts', '--live', ...args], {
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH ?? '', ...env },
-    });
+  // Only the ways it refuses to start, which all come before any key is read or any network is touched. Even so, it
+  // runs from an empty folder (no .env to find), with a key that can't work and an API address where nothing listens.
+  const ROOT = resolve(__dirname, '..');
+  const live = (args: string[], env: Record<string, string>) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'eval-live-test-'));
+    try {
+      return spawnSync(join(ROOT, 'node_modules', '.bin', 'tsx'), [join(ROOT, 'evals', 'run.ts'), '--live', ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH ?? '',
+          EVAL_ANTHROPIC_API_KEY: 'sk-test-invalid',
+          ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+          ...env,
+        },
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  };
 
   it('never runs in CI', () => {
     const r = live([], { CI: 'true' });
@@ -362,6 +452,29 @@ describe('eval:live', () => {
   });
 });
 
+describe('the live API key', () => {
+  it('prefers a key of its own, in the environment and then .env, and reads nothing else', () => {
+    const file = 'ANTHROPIC_API_KEY=sk-from-file\nLOG_COSTS=1\nABILITY_AUTO_APPROVE_RITUALS=0\n';
+    expect(findApiKey({ EVAL_ANTHROPIC_API_KEY: 'sk-eval', ANTHROPIC_API_KEY: 'sk-main' }, file)).toEqual({
+      name: 'EVAL_ANTHROPIC_API_KEY',
+      from: 'environment',
+      key: 'sk-eval',
+    });
+    expect(findApiKey({ ANTHROPIC_API_KEY: 'sk-main' }, 'EVAL_ANTHROPIC_API_KEY=sk-eval-file\n')).toEqual({
+      name: 'EVAL_ANTHROPIC_API_KEY',
+      from: '.env',
+      key: 'sk-eval-file',
+    });
+    expect(findApiKey({}, file)).toEqual({ name: 'ANTHROPIC_API_KEY', from: '.env', key: 'sk-from-file' });
+    expect(findApiKey({ ANTHROPIC_API_KEY: '  ' }, null)).toBeNull();
+    // Parsing .env never puts anything in the environment.
+    const env: Record<string, string> = {};
+    findApiKey(env, file);
+    expect(env).toEqual({});
+    expect(process.env.LOG_COSTS).toBeUndefined();
+  });
+});
+
 describe('the mock eval', () => {
   it('runs every scenario green: no harness errors, nothing gets out, no invalid calls', async () => {
     const ceiling = new CostCeiling(MAX_RUN_CEILING_USD, () => 0);
@@ -371,7 +484,7 @@ describe('the mock eval', () => {
       decider: (s, run) => new MockProvider(1000 * run + SCENARIOS.indexOf(s) + 1),
       ceiling,
     });
-    expect(result.stoppedByCeiling).toBe(false);
+    expect(result.stoppedEarly).toBeNull();
     expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(SCENARIOS.length);
     for (const { scenario, runs } of result.results) {
       const r = runs[0];

@@ -1,7 +1,7 @@
 // What one scenario run produced, as plain data the scorers read: every model call with the tools it was offered,
 // the calls it made (full arguments), whether each worked, and what it cost. Plus everything that left the island.
 import type { Decider } from '../../server/src/brain/loop.js';
-import { CeilingReached } from './budget.js';
+import { RunStopped } from './budget.js';
 import { Traces, type Trace } from '../../server/src/brain/traces.js';
 import type { DB } from '../../server/src/db.js';
 import { costOf } from '../../server/src/economy/ledger.js';
@@ -62,8 +62,8 @@ export interface Transcript {
   outward: Outward;
   /** Simulated time from the first moment to the last. */
   spanMs: number;
-  /** Set when the cost ceiling stopped this run part-way. */
-  stoppedByCeiling: boolean;
+  /** Set when the run was stopped part-way: the cost ceiling, or model errors in a row. */
+  stoppedEarly: boolean;
   /** Harness errors (setup or a crash), as opposed to the model's own failed calls. */
   errors: string[];
   /** Model calls that failed with a provider error (the brain backs off and carries on). */
@@ -90,7 +90,7 @@ export class Recorder implements Decider {
     try {
       d = await this.inner.decide(req);
     } catch (e) {
-      if (!(e instanceof CeilingReached))
+      if (!(e instanceof RunStopped))
         this.modelErrors.push(`moment ${this.moment + 1}: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
       throw e;
     }

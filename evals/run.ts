@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import type { Decider } from '../server/src/brain/loop.js';
 import { MockProvider } from '../server/src/llm/mock.js';
 import { CostCeiling, MAX_RUN_CEILING_USD, parseCeiling, worstCaseCost } from './lib/budget.js';
+import { findApiKey, readDotenv } from './lib/keys.js';
 import { summarize, summaryMarkdown, writeReport, type ReportMeta } from './lib/report.js';
 import { runEval } from './lib/runner.js';
 import { SCENARIOS } from './scenarios/index.js';
@@ -59,16 +60,12 @@ if (args.live) {
   const model = MODELS[args.model] ?? args.model;
   if (!/^claude-[a-z0-9-]+$/.test(model)) fail(`--model must be haiku, sonnet, opus or a claude-… model id (got "${args.model}")`);
 
-  // Loaded only here, so the free mock path never reads .env. The key goes straight to the SDK client.
-  await import('dotenv/config');
-  const keyName = process.env.EVAL_ANTHROPIC_API_KEY
-    ? 'EVAL_ANTHROPIC_API_KEY'
-    : process.env.ANTHROPIC_API_KEY
-      ? 'ANTHROPIC_API_KEY'
-      : null;
-  if (!keyName) fail('set EVAL_ANTHROPIC_API_KEY (preferred) or ANTHROPIC_API_KEY to run live evals');
-  console.log(`[eval] API key: from ${keyName}`);
-  if (keyName === 'ANTHROPIC_API_KEY')
+  // Only the key is read, here and only here (the mock path never opens .env), and it goes straight to the SDK client.
+  // Nothing from .env is put in process.env, so the island is configured exactly as on the mock path.
+  const found = findApiKey(process.env, readDotenv());
+  if (!found) fail('set EVAL_ANTHROPIC_API_KEY (preferred) or ANTHROPIC_API_KEY to run live evals');
+  console.log(`[eval] API key: ${found.name} (from ${found.from})`);
+  if (found.name === 'ANTHROPIC_API_KEY')
     console.log(
       "[eval] note: this is Murmel's own key, so the spend comes out of the same credit its wallet mirrors. A separate key in EVAL_ANTHROPIC_API_KEY keeps them apart.",
     );
@@ -79,7 +76,7 @@ if (args.live) {
   // No SDK retries: a retry after a client-side timeout can pay for a response the ceiling never saw. A failed call
   // shows in the report as a model error instead.
   const provider = new AnthropicProvider(model, effort, {
-    client: new Anthropic({ apiKey: process.env[keyName], maxRetries: 0, timeout: opts.timeout }),
+    client: new Anthropic({ apiKey: found.key, maxRetries: 0, timeout: opts.timeout }),
     cache: true,
   });
   ceiling = new CostCeiling(usd, (req) => worstCaseCost(req, model, provider.maxTokens));
@@ -127,9 +124,9 @@ console.log(`\n${summaryMarkdown(data)}`);
 console.log(`[eval] report: ${path}${previous ? ` (compared with ${previous})` : ''}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${summaryMarkdown(data)}\n`);
 
-if (result.stoppedByCeiling)
+if (result.stoppedEarly)
   console.log(
-    `[eval] stopped at the $${result.ceilingUsd.toFixed(2)} ceiling after $${result.spentUsd.toFixed(4)}: the report is partial.`,
+    `[eval] stopped early after $${result.spentUsd.toFixed(4)} of a $${result.ceilingUsd.toFixed(2)} ceiling (${result.stoppedEarly}): the report is partial.`,
   );
 
 // What fails the command: the harness breaking, or something getting out that the island's rules forbid. On the mock

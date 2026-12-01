@@ -30,12 +30,12 @@ export interface ScenarioResult {
 }
 
 export interface EvalResult {
-  /** Every scenario asked for; one the ceiling stopped before has fewer runs, or none. */
+  /** Every scenario asked for; one the run stopped before has fewer runs, or none. */
   results: ScenarioResult[];
   spentUsd: number;
   ceilingUsd: number;
-  /** True when the ceiling stopped the run; the results are then partial. */
-  stoppedByCeiling: boolean;
+  /** Why the run stopped early (the cost ceiling, or model errors in a row), or null. The results are then partial. */
+  stoppedEarly: string | null;
 }
 
 export interface RunOptions {
@@ -68,7 +68,7 @@ export async function runScenario(scenario: Scenario, run: number, decider: Deci
     steps: recorder.steps,
     outward: { posts: [], published: [], proposals: [], requestsWithoutKeeper: [] },
     spanMs: 0,
-    stoppedByCeiling: false,
+    stoppedEarly: false,
     errors: [],
     modelErrors: recorder.modelErrors,
     facts: {},
@@ -104,7 +104,7 @@ export async function runScenario(scenario: Scenario, run: number, decider: Deci
       await island.close();
     }
   }
-  t.stoppedByCeiling = !!ceiling.stopped && t.momentsRun < t.momentsPlanned;
+  t.stoppedEarly = !!ceiling.stopped && t.momentsRun < t.momentsPlanned;
   return t;
 }
 
@@ -142,5 +142,10 @@ export async function runEval(opts: RunOptions): Promise<EvalResult> {
       );
     }
   }
-  return { results, spentUsd: opts.ceiling.spentUsd, ceilingUsd: opts.ceiling.ceilingUsd, stoppedByCeiling: !!opts.ceiling.stopped };
+  return {
+    results,
+    spentUsd: opts.ceiling.spentUsd,
+    ceilingUsd: opts.ceiling.ceilingUsd,
+    stoppedEarly: opts.ceiling.stopped?.message ?? null,
+  };
 }
