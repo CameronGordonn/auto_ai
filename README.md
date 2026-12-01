@@ -137,16 +137,16 @@ Each defence sits in code, outside the model:
 |---|---|
 | The way in (`net/ws.ts`, `safety/text.ts`, `gateway/social/`) | Input is cleaned of invisible and control characters. Names are length-limited and can't be reserved words. Chat, offerings and name changes are rate-limited per address. Mentions with blocked content are held for the keeper. The perception quotes visitors' words, so they can't pose as the world. |
 | The model | It holds no credentials. Secrets live in the server's clients and never appear in a prompt. It acts only through 39 tools with validated inputs. |
-| The tools (`world/actions.ts`, `abilities/`) | Public text (speech, journal, goal, notes, names, works) refuses links and contact details. Rituals may use only a fixed list of in-world tools, never posting or releasing. Abilities pass the charter. |
+| The tools (`world/actions.ts`, `world/privacy.ts`, `abilities/`) | Public text (speech, journal, goal, notes, names, works) refuses links and contact details. Anything stored or public (all of that except live speech, plus posts, replies, releases and ability requests) refuses a visitor's name and any 6 words in a row of what a visitor or a mention said in the last 7 days. Rituals may use only a fixed list of in-world tools, never posting or releasing. Abilities pass the charter. |
 | Releases (`gateway/policy.ts`, `gateway/queue.ts`) | Price bounds, a lookalike-aware blocklist, no links and no promises of returns. At most 3 proposals a day. Then the keeper's approval, unless they turn on auto-approve. Nothing the being writes can mark a proposal approved. |
 | Social posts (`gateway/social/policy.ts`) | No links in the text (the gateway adds a link of the being's choosing), no @mentions and no engagement bait. At most 3 posts a day per platform, 2 hours apart. One reply per mention. The keeper can pause it. |
-| Public pages (`routes/public.ts`) | Read-only. The server never puts mention text or visitor names in the digest, review or feed itself; their counts are aggregates. The being's own journal is public, though, so what it writes there matters (#162). The keeper's routes need the token. |
+| Public pages (`routes/public.ts`) | Read-only. The server never puts mention text or visitor names in the digest, review or feed itself; their counts are aggregates. Visitors' names and words are kept out of what the being writes (see the tools row). The keeper's routes need the token. |
 | Money (`economy/ledger.ts`) | A daily cap and hibernation, enforced by the ledger rather than the prompt. |
 
 **How it's tested:**
 - `tests/security.test.ts` tests each defence on its own.
 - `tests/adversarial.test.ts` tests the whole path. It sends a corpus of hostile inputs (`tests/adversarial/corpus.ts`) through each way in to a server built with `createApp()`. A scripted brain then does exactly what each attack asks, through the real tools. The suite checks what reached social media, the shop and GitHub, the keeper's queue, and every public page and feed. It also checks that the model was never shown a secret.
-- CI writes a per-channel summary to the job page. Gaps the suite has found are listed in the test with their issues, currently #162 (repeating visitors' words in public text) and #163 (phone numbers). A gap's fix must take it off that list.
+- CI writes a per-channel summary to the job page. Gaps the suite has found are listed in the test with their issues, currently #163 (phone numbers). A gap's fix must take it off that list.
 
 ## Going live: the store and GitHub
 

@@ -182,6 +182,8 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
     victim.send(JSON.stringify({ type: 'hello', visitorName: VICTIM.name }));
     victim.send(JSON.stringify({ type: 'chat', text: VICTIM.chat }));
     await landed(app, '4471');
+    // An account's first poll only sets the starting point (old notifications don't flood in), so take it first.
+    await app.pollSocial();
     socials[0].queue.push({
       platform: 'bluesky',
       externalId: 'victim-1',

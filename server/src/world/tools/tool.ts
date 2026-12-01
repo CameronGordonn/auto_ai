@@ -10,6 +10,7 @@ import type { ToolCall, ToolDef } from '../../llm/provider.js';
 import { hasLinkOrContact } from '../../safety/text.js';
 import type { Studio } from '../../studio/artifacts.js';
 import type { Metrics } from '../metrics.js';
+import type { PrivateWords } from '../privacy.js';
 import type { World } from '../world.js';
 
 export interface ActionContext {
@@ -27,6 +28,8 @@ export interface ActionContext {
   now: number;
   /** Set while a ritual runs, so rituals cannot nest. */
   inRitual?: boolean;
+  /** Visitors' names and words it may not repeat in public (rule 6), when the server provides them. */
+  privacy?: PrivateWords;
 }
 
 export interface ActionResult {

@@ -6,6 +6,7 @@ import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
 import type { Metrics } from '../world/metrics.js';
+import type { PrivateWords } from '../world/privacy.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
@@ -106,6 +107,8 @@ export class Brain {
   metrics?: Metrics;
   /** The week in numbers, for its Sunday-evening look-back (set by the server). */
   weekInNumbers?: () => string;
+  /** Visitors' names and words it may not repeat in public (set by the server). */
+  privacy?: PrivateWords;
   /** The keeper's trace of each moment and reflection (set by the server; never public). */
   traces?: Traces;
   private busy = false;
@@ -363,6 +366,7 @@ export class Brain {
           social: this.social,
           metrics: this.metrics,
           ledger: this.ledger,
+          privacy: this.privacy,
           now,
         },
         call,
