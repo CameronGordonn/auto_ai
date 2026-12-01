@@ -107,7 +107,41 @@ const LINKISH = [
   /\b(?:dm|e-?mail|whatsapp|telegram)\s+me\b/i,
 ];
 
-/** True if the text contains a link, domain, email address or an obfuscated version of one. */
+const DIGIT_WORDS: Record<string, string> = {
+  zero: '0',
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+};
+/** A run of digits with phone-style separators, not glued to a word, a price, a decimal or an id. */
+const PHONE_CANDIDATE = /(?<![\p{L}\p{N}$€£.,#])\+?\(?\d[\d\s.()-]{5,24}\d(?![\p{L}\p{N}%])/gu;
+
+/** Whether a run of digits reads as a phone number rather than a year, a date, a count or a list of numbers. */
+function phoneShaped(run: string): boolean {
+  const groups = run.split(/[\s.()-]+/).filter(Boolean);
+  const digits = groups.join('').length;
+  if (digits < 7 || digits > 15) return false;
+  if (groups.length === 1) return digits >= 10; // written together: 4155550199, but not 1000000
+  if (groups.every((g) => g.length === 1)) return groups.length >= 7; // spaced out: 4 1 5 5 5 5 0 1 9 9
+  if (groups.some((g) => g.length > 4) || groups.slice(1).some((g) => g.length < 2)) return false; // 3.14159265
+  if (/^(?:19|20)\d\d$/.test(groups[0]) && groups.length === 3 && groups[1].length <= 2 && groups[2].length <= 2) return false; // 2026-11-30
+  if (groups.every((g) => g.length === 2)) return groups.length >= 5; // 01 23 45 67 89, but not 10 20 30 40
+  return true;
+}
+
+/** True if the text holds a phone number: digits, or digits written as words ("four one five five …"). */
+function hasPhoneNumber(text: string): boolean {
+  const asDigits = text.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/gi, (w) => DIGIT_WORDS[w.toLowerCase()]);
+  return [text, asDigits].some((t) => [...t.matchAll(PHONE_CANDIDATE)].some((m) => phoneShaped(m[0])));
+}
+
+/** True if the text contains a link, domain, email address or phone number, or an obfuscated version of one. */
 export function hasLinkOrContact(text: string): boolean {
-  return variants(text).some((v) => LINKISH.some((re) => re.test(v)));
+  return variants(text).some((v) => LINKISH.some((re) => re.test(v)) || hasPhoneNumber(v));
 }
