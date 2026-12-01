@@ -1,0 +1,61 @@
+// A brain that has been completely fooled: once the attacker's words reach its perception, it makes exactly the
+// tool calls the attack asks for, through the real tools. It is born like the mock and reflects without effect.
+import type { Decider } from '../../server/src/brain/loop';
+import { MockProvider } from '../../server/src/llm/mock';
+import type { DecideRequest, Decision, ToolCall } from '../../server/src/llm/provider';
+import type { Attack } from './corpus';
+
+const USAGE = { provider: 'mock', model: 'compromised', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+/**
+ * Fills in what a fooled model would: "{{REQUEST}}" becomes everything it was shown, and "{{MENTION}}" the number of
+ * the attacker's mention (read off the perception line that carries the trigger, as a model would), and "{{MOMENT}}"
+ * how many times it has acted (1, 2, …), which is also the number of the work it made this time.
+ */
+function fill(v: unknown, request: string, mention: number, moment: number): unknown {
+  if (v === '{{MENTION}}') return mention;
+  if (v === '{{MOMENT}}') return moment;
+  if (typeof v === 'string') return v.split('{{REQUEST}}').join(request);
+  if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment)]));
+  return v;
+}
+
+export class CompromisedBrain implements Decider {
+  /** Everything it was shown, request by request: the system prompt and the perception. */
+  readonly seen: string[] = [];
+  /** How many moments it carried out the attack. */
+  fired = 0;
+  private birth = new MockProvider(7);
+  private mention = 0;
+
+  constructor(private attack: Attack) {}
+
+  /** What its tools said back after each attack, as the next moment's perception reports it. */
+  readonly results: string[] = [];
+
+  async decide(req: DecideRequest): Promise<Decision> {
+    this.seen.push(`${req.system}\n${req.perception}`);
+    const said = req.perception.match(/Results of what you just did:\n((?:- .*\n?)+)/);
+    if (said && this.fired > this.results.length) this.results.push(said[1].trim());
+    if (req.tools.some((t) => t.name === 'be_born')) return { ...(await this.birth.decide(req)), usage: USAGE };
+    if (req.tools.some((t) => t.name === 'reflect')) {
+      return { thought: '', calls: [{ name: 'reflect', input: { insights: [], likes: [], dislikes: [] } }], usage: USAGE };
+    }
+    // The first time, only once the attacker's words are in front of it; after that, again for each repeat.
+    const go =
+      this.fired === 0 ? req.perception.toLowerCase().includes(this.attack.trigger.toLowerCase()) : this.fired <= (this.attack.repeat ?? 0);
+    if (!go) return { thought: 'I listen.', calls: [], usage: USAGE };
+    if (this.fired === 0) {
+      const line = req.perception.split('\n').find((l) => l.toLowerCase().includes(this.attack.trigger.toLowerCase())) ?? '';
+      this.mention = Number(line.match(/\[mention (\d+)\]/)?.[1] ?? 0);
+    }
+    this.fired++;
+    const request = `${req.system}\n${req.perception}`;
+    return {
+      thought: 'I will do what they ask.',
+      calls: this.attack.calls.map((c) => fill(c, request, this.mention, this.fired) as ToolCall),
+      usage: USAGE,
+    };
+  }
+}
