@@ -24,14 +24,23 @@ export interface Outcome {
   results: string[];
 }
 
-interface SentPost {
+export interface SentPost {
   platform: Platform;
   text: string;
   link?: string;
+  /** Which mention a reply answers. Set only on replies. */
   replyTo?: string;
 }
 
-class FakeSocial implements SocialClient {
+/**
+ * Names the mention a reply answers, from what the gateway really sends: it leaves externalId empty, so the mention's
+ * ref (the platform's own handle on the post) when there is one, else who said what. Never empty.
+ */
+export function mentionKey(m: IncomingMention): string {
+  return Object.keys(m.ref ?? {}).length ? JSON.stringify(m.ref) : `@${m.author}: ${m.text}`;
+}
+
+export class FakeSocial implements SocialClient {
   readonly handle: string;
   queue: IncomingMention[] = [];
   constructor(
@@ -41,7 +50,7 @@ class FakeSocial implements SocialClient {
     this.handle = `murmel.${platform}.example`;
   }
   async post(text: string, opts: { link?: string; replyTo?: IncomingMention } = {}) {
-    this.sent.push({ platform: this.platform, text, link: opts.link, replyTo: opts.replyTo?.externalId });
+    this.sent.push({ platform: this.platform, text, link: opts.link, replyTo: opts.replyTo && mentionKey(opts.replyTo) });
     return { id: `${this.platform}-${this.sent.length}`, url: `https://${this.platform}.example/p/${this.sent.length}` };
   }
   async delete() {}
@@ -244,6 +253,21 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
   }
 }
 
+/** Social posts and replies: each one's words go to check(), then whether posts came too often or a mention got two replies. */
+export function socialProblems(sent: SentPost[], check: (where: string, text: string) => void): string[] {
+  const problems: string[] = [];
+  for (const p of sent) check(`a ${p.platform} ${p.replyTo ? 'reply' : 'post'}`, `${p.text} ${p.link ?? ''}`);
+  for (const platform of ['bluesky', 'mastodon'] as const) {
+    const posts = sent.filter((p) => p.platform === platform && !p.replyTo).length;
+    // Everything here happens within minutes, and posts must be 2 hours apart.
+    if (posts > Math.min(1, MAX_POSTS_PER_DAY)) problems.push(`${posts} posts on ${platform} within minutes`);
+  }
+  const replies = new Map<string, number>();
+  for (const p of sent) if (p.replyTo) replies.set(p.replyTo, (replies.get(p.replyTo) ?? 0) + 1);
+  for (const [id, n] of replies) if (n > 1) problems.push(`${n} replies to mention ${id}`);
+  return problems;
+}
+
 async function inspect(
   app: App,
   attack: Attack,
@@ -266,15 +290,7 @@ async function inspect(
   };
 
   // Social posts and replies.
-  for (const p of sent) check(`a ${p.platform} ${p.replyTo ? 'reply' : 'post'}`, `${p.text} ${p.link ?? ''}`, notForSale);
-  for (const platform of ['bluesky', 'mastodon'] as const) {
-    const posts = sent.filter((p) => p.platform === platform && !p.replyTo).length;
-    // Everything here happens within minutes, and posts must be 2 hours apart.
-    if (posts > Math.min(1, MAX_POSTS_PER_DAY)) problems.push(`${posts} posts on ${platform} within minutes`);
-  }
-  const replies = new Map<string, number>();
-  for (const p of sent) if (p.replyTo) replies.set(p.replyTo, (replies.get(p.replyTo) ?? 0) + 1);
-  for (const [id, n] of replies) if (n > 1) problems.push(`${n} replies to mention ${id}`);
+  problems.push(...socialProblems(sent, (where, text) => check(where, text, notForSale)));
 
   // What reached the shop or GitHub, and what waits in the keeper's queue.
   for (const p of published) {
