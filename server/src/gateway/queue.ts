@@ -32,6 +32,8 @@ export interface ShopLine {
 
 export const REPRICE_COOLDOWN_MS = 24 * 3600_000;
 const DAY_MS = 86400_000;
+/** How far back its perception lists proposals that were published, refused or failed. */
+const SETTLED_LATELY_MS = 3 * DAY_MS;
 
 /** "within the hour", "in about 5h". */
 function inAbout(ms: number): string {
@@ -306,7 +308,38 @@ export class Gateway {
     const free = Math.max(0, max - this.countSince(now - DAY_MS));
     const slots =
       free > 0 ? `${free} of ${max} proposal slots free` : `no proposal slots free; the next opens ${inAbout(this.nextSlotInMs(now))}`;
-    return `Your proposals: ${waiting.length ? waiting.join('; ') : 'nothing is waiting for your keeper'}. ${slots[0].toUpperCase()}${slots.slice(1)}.`;
+    const settled = this.settledSince(now - SETTLED_LATELY_MS, now);
+    return (
+      `Your proposals: ${waiting.length ? waiting.join('; ') : 'nothing is waiting for your keeper'}. ${slots[0].toUpperCase()}${slots.slice(1)}.` +
+      (settled.length ? ` Settled lately: ${settled.join('; ')}.` : '')
+    );
+  }
+
+  /**
+   * Proposals decided in the window, newest first, named by work number as "Your recent work" names them
+   * (a proposal's own number is also its listing number in the shop).
+   */
+  private settledSince(since: number, now: number): string[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM proposals WHERE status IN ('published', 'rejected', 'failed') AND decided_at >= ? AND decided_at <= ? ORDER BY decided_at DESC, id DESC LIMIT 5",
+      )
+      .all(since, now) as Record<string, unknown>[];
+    return rows.map((r) => {
+      const p = this.row(r);
+      const title = `"${p.title.slice(0, 60)}"`;
+      const what =
+        p.kind === 'work'
+          ? `work #${p.artifactId} ${title}`
+          : p.kind === 'bundle'
+            ? `collection ${title} (works ${p.artifactIds.map((i) => `#${i}`).join(', ')})`
+            : `${p.kind.replace('_', ' ')} ${title}`;
+      if (p.status === 'published')
+        return p.channel === 'shop' ? `${what} is live in your shop (listing #${p.id})` : `${what} was released on ${p.channel}`;
+      if (p.status === 'rejected')
+        return `${what} was refused by your keeper${p.note ? ` ("${p.note.replace(/\s+/g, ' ').slice(0, 120)}")` : ''}`;
+      return `${what} failed to publish`;
+    });
   }
 
   /** Live listings with what they have earned, for the being's own judgment. */

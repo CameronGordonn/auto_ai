@@ -192,7 +192,10 @@ export function perception(p: PerceptionInput): string {
     `Visitors here now: ${[...world.present.keys()].length ? [...world.present.keys()].map((k) => world.visitor(k)?.name ?? k).join(', ') : 'nobody'}.`,
     `Food on the island (when each source next gives food):\n${foodLines(world, now)}`,
     `Your body: energy ${pct(a.needs.energy)}, satiety ${pct(a.needs.satiety)}, mood ${moodWord(a.needs.mood)}.`,
-    `Your goal: ${a.goal || '(none yet)'}`,
+    `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
+    // Next to the goal, so a goal about the shop or the queue is read against how they stand now.
+    ...(p.shop?.length ? [`${shopSummary(p.shop)} Use check_shop for details.`] : []),
+    ...(p.proposals ? [p.proposals] : []),
     `Wallet: $${wallet.balance.toFixed(2)}. Spent today $${wallet.spentToday.toFixed(3)} of a $${wallet.dailyCap.toFixed(2)} daily limit. Runway: ${daysLeft}. Income in the last 7 days: $${wallet.incomeLast7d.toFixed(2)}.`,
     `Thinking mode: ${a.thinkingMode} (about $${MODE_COST_HINT[a.thinkingMode]} per moment; quick ≈ $${MODE_COST_HINT.quick}, normal ≈ $${MODE_COST_HINT.normal}, deep ≈ $${MODE_COST_HINT.deep}).`,
   ];
@@ -237,8 +240,6 @@ export function perception(p: PerceptionInput): string {
       );
     }
   }
-  if (p.shop?.length) lines.push(`${shopSummary(p.shop)} Use check_shop for details.`);
-  if (p.proposals) lines.push(p.proposals);
   if (p.social) lines.push(p.social);
   if (p.beliefs.length)
     lines.push(`What you have come to believe about yourself and your world:\n${p.beliefs.map((b) => `- ${b}`).join('\n')}`);

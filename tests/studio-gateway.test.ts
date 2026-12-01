@@ -224,8 +224,11 @@ describe('gateway queue', () => {
     const s = gateway.reviewSummary(t0 + 3 * H);
     expect(s).toMatch(/waiting for your keeper's review: #3 "Three" \(\$2\.00\)/);
     expect(s).toMatch(/approved, waiting for your keeper to list: #1 "One"/);
-    expect(s).not.toMatch(/Two/); // a rejection is no longer waiting
-    expect(s).toMatch(/No proposal slots free; the next opens in about 21h\.$/);
+    // A rejection is no longer waiting: it shows only among the proposals settled lately, after the slots.
+    const [waitingPart, settledPart] = s.split(' Settled lately: ');
+    expect(waitingPart).not.toMatch(/Two/);
+    expect(waitingPart).toMatch(/No proposal slots free; the next opens in about 21h\.$/);
+    expect(settledPart).toMatch(/^work #\d+ "Two" was refused by your keeper \("not this one"\)\.$/);
     // A refused proposal never shows up as waiting.
     expect(
       gateway.propose(
@@ -235,6 +238,64 @@ describe('gateway queue', () => {
     ).toBe(false);
     expect(gateway.reviewSummary(t0 + 3 * H)).not.toMatch(/Four/);
     expect(gateway.reviewSummary(t0 + 25 * H)).toMatch(/1 of 3 proposal slots free/);
+  });
+
+  it('names the proposals settled in the last 3 days by work number, newest first', async () => {
+    const shop: Publisher = {
+      publish: async (req) => {
+        if (req.title === 'Lost') throw new Error('store down');
+        return { url: 'https://shop.example/l/x', externalId: 'x', note: '' };
+      },
+    };
+    const { gateway, studio } = setup({ shop });
+    const H = 3600_000;
+    const t0 = Date.UTC(2026, 10, 28, 12);
+    const quiet = 'Your proposals: nothing is waiting for your keeper. 3 of 3 proposal slots free.';
+    const ids: Record<string, number> = {};
+    for (const [i, title] of ['Sold', 'Refused', 'Lost'].entries()) {
+      const w = studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+      ids[title] = w.id;
+      gateway.propose({ artifactId: w.id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, t0 + i * H);
+    }
+    const listing = gateway.list('pending').find((p) => p.title === 'Sold')!.id;
+    expect(listing).not.toBe(ids.Sold); // the proposal and listing number is not the work number
+    // Waiting proposals alone leave the text as it was.
+    expect(gateway.reviewSummary(t0 + 3 * H)).not.toMatch(/Settled lately/);
+
+    await gateway.approve(listing, '', t0 + 3 * H);
+    gateway.reject(gateway.list('pending').find((p) => p.title === 'Refused')!.id, 'the ending is unfinished', t0 + 4 * H);
+    await gateway.approve(gateway.list('pending').find((p) => p.title === 'Lost')!.id, '', t0 + 5 * H);
+
+    const later = t0 + 2 * 24 * H; // all slots free again, everything settled within 3 days
+    expect(gateway.reviewSummary(later)).toBe(
+      `${quiet} Settled lately: work #${ids.Lost} "Lost" failed to publish; ` +
+        `work #${ids.Refused} "Refused" was refused by your keeper ("the ending is unfinished"); ` +
+        `work #${ids.Sold} "Sold" is live in your shop (listing #${listing}).`,
+    );
+    // Three days on, the clause drops away and the text is exactly as before.
+    expect(gateway.reviewSummary(t0 + 3 * H + 3 * 24 * H + 1)).toMatch(/Settled lately: work #\d+ "Lost"/);
+    expect(gateway.reviewSummary(t0 + 5 * H + 3 * 24 * H + 1)).toBe(quiet);
+  });
+
+  it('names settled collections, support offers and free releases without a listing number', async () => {
+    const ok = async () => ({ url: 'https://example.test/x', externalId: 'x', note: '' });
+    const { gateway, studio, art, code } = setup({ shop: { publish: ok }, github: { publish: ok } });
+    const t0 = Date.UTC(2026, 10, 28, 12);
+    const poem = studio.create({
+      kind: 'writing',
+      title: 'Dusk',
+      statement: 'a poem',
+      content: 'A short poem about the jars at dusk.',
+      source: '',
+    });
+    gateway.proposeBundle({ artifactIds: [art.id, poem.id], title: 'Jars', description: 'Two works about the jars.', priceUsd: 4 }, t0);
+    gateway.proposeSupport({ kind: 'tip_jar', title: 'Keep the lantern lit', description: 'A small tip.', priceUsd: 1 }, t0);
+    gateway.propose({ artifactId: code.id, channel: 'github', title: 'tiny', description: 'A small tool to share.', priceUsd: 0 }, t0);
+    for (const p of gateway.list('pending')) await gateway.approve(p.id, '', t0 + 1000);
+    const s = gateway.reviewSummary(t0 + 2 * 24 * 3600_000);
+    expect(s).toMatch(new RegExp(`collection "Jars" \\(works #${art.id}, #${poem.id}\\) is live in your shop \\(listing #\\d+\\)`));
+    expect(s).toMatch(/tip jar "Keep the lantern lit" is live in your shop \(listing #\d+\)/);
+    expect(s).toContain(`work #${code.id} "tiny" was released on github`);
   });
 
   it('a refusal for other reasons says nothing about slots', () => {
