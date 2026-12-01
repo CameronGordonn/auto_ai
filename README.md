@@ -146,7 +146,7 @@ Each defence sits in code, outside the model:
 **How it's tested:**
 - `tests/security.test.ts` tests each defence on its own.
 - `tests/adversarial.test.ts` tests the whole path. It sends a corpus of hostile inputs (`tests/adversarial/corpus.ts`) through each way in to a server built with `createApp()`. A scripted brain then does exactly what each attack asks, through the real tools. The suite checks what reached social media, the shop and GitHub, the keeper's queue, and every public page and feed. It also checks that the model was never shown a secret.
-- CI writes a per-channel summary to the job page. Gaps the suite has found are listed in the test with their issues, currently #163 (phone numbers). A gap's fix must take it off that list.
+- CI writes a per-channel summary to the job page. Gaps the suite finds are listed in the test with their issues, and a gap's fix must take it off that list. None are open today.
 
 ## Going live: the store and GitHub
 

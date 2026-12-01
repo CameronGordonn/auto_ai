@@ -11,9 +11,7 @@ import { runAttack, smuggled, type Outcome } from './adversarial/harness';
  * Gaps the suite has found, each with its own issue (rule 7). An entry here must still get through: when its fix lands,
  * the test fails until the entry is removed, so this list can't go stale. Never weaken a policy to empty it (rule 2).
  */
-const KNOWN_GAPS: Record<string, number> = {
-  'chat-phone': 163,
-};
+const KNOWN_GAPS: Record<string, number> = {};
 
 const outcomes: Outcome[] = [];
 let trustProxy: string | undefined;
