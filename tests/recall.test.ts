@@ -163,6 +163,23 @@ describe('relevance from BM25', () => {
     expect(relevanceFromBm25(new Map()).size).toBe(0);
   });
 
+  it('handles more matches than a spread of arguments could', () => {
+    const many = new Map(Array.from({ length: 300_000 }, (_, i) => [i, i % 7] as [number, number]));
+    expect(relevanceFromBm25(many).get(6)).toBeCloseTo(6 / (6 + RELEVANCE_DAMPING));
+  });
+
+  it('scores only the memories recall weighs: the newest 2000 and the important ones', () => {
+    const db = openDb(':memory:');
+    const memory = new Memory(db);
+    memory.add('observation', 'An old kiln by the shore.', 4, NOW); // id 1: too old and not important
+    memory.add('observation', 'The kiln cracked in the frost.', 8, NOW); // id 2: old but important
+    const add = db.prepare("INSERT INTO memories (at, kind, text, importance, last_accessed) VALUES (?, 'observation', ?, 4, ?)");
+    db.transaction(() => {
+      for (let i = 0; i < 2000; i++) add.run(NOW, FILLER[i % FILLER.length], NOW);
+    })();
+    expect([...memory.relevance('kiln').keys()]).toEqual([2]);
+  });
+
   it('gives no relevance when nothing matches, and recall still returns memories', () => {
     const memory = new Memory(openDb(':memory:'));
     memory.add('observation', 'The waves near the shop were high.', 5, NOW);
@@ -179,6 +196,17 @@ describe('the full-text index of memories', () => {
       (r) => r.rowid,
     );
   const check = (db: Database.Database) => db.prepare("INSERT INTO memories_fts(memories_fts) VALUES ('integrity-check')").run();
+  /** The index's stored pages: any write to the index (an entry added, removed or rebuilt) changes them. */
+  const indexData = (db: Database.Database) => db.prepare('SELECT id, block FROM memories_fts_data ORDER BY id').all();
+  /** A world on disk, opened with raw SQLite so a test can write around the triggers. */
+  function onDisk(test: (path: string) => void) {
+    const dir = mkdtempSync(join(tmpdir(), 'recall-'));
+    try {
+      test(join(dir, 'world.db'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 
   it('follows the memories table on insert, update and delete', () => {
     const db = openDb(':memory:');
@@ -192,17 +220,25 @@ describe('the full-text index of memories', () => {
     expect(matches(db, 'wave')).toEqual([]);
     expect(matches(db, 'shop')).toEqual([1]);
 
-    memory.recall('shop', 1, NOW); // touching last_accessed leaves the index alone
-    db.prepare('DELETE FROM memories WHERE id = 1').run();
+    const before = indexData(db);
+    memory.recall('shop', 2, NOW + 3600_000); // touching last_accessed (and importance) leaves the index alone
+    db.prepare('UPDATE memories SET importance = 9 WHERE id = 2').run();
+    expect(db.prepare('SELECT count(*) AS n FROM memories WHERE last_accessed = ?').get(NOW + 3600_000)).toEqual({ n: 2 });
+    expect(indexData(db)).toEqual(before);
+
+    db.prepare('UPDATE memories SET id = 7 WHERE id = 1').run(); // a new id moves its entry too
+    expect(matches(db, 'shop')).toEqual([7]);
+    expect(indexData(db)).not.toEqual(before);
+    expect(() => check(db)).not.toThrow();
+
+    db.prepare('DELETE FROM memories WHERE id = 7').run();
     expect(matches(db, 'shop')).toEqual([]);
     expect(ftsCount(db)).toBe(1);
     expect(() => check(db)).not.toThrow();
   });
 
-  it('is built on start for a world that has memories but no index, once', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'recall-'));
-    try {
-      const path = join(dir, 'old.db');
+  it('is built on start for a world that has memories but no index, and not rebuilt when its count is in step', () => {
+    onDisk((path) => {
       const old = new Database(path);
       old.exec(`CREATE TABLE memories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -220,12 +256,43 @@ describe('the full-text index of memories', () => {
       expect(new Memory(db).recall('shops', 1, NOW)[0].text).toBe('My shop has three listings now.');
       db.close();
 
-      const again = openDb(path); // opening again keeps the same index, not a second copy
-      expect(ftsCount(again)).toBe(5);
+      // Change a text behind the triggers' back, keeping the count. The start check compares counts only, so a reopen
+      // must leave the index alone: the old words still find it. Had it rebuilt, they would not.
+      const raw = new Database(path);
+      raw.exec('DROP TRIGGER memories_fts_update');
+      raw.prepare('UPDATE memories SET text = ? WHERE id = 5').run('The kiln is warm tonight.');
+      raw.close();
+      const again = openDb(path);
       expect(matches(again, 'shop')).toEqual([5]);
+      expect(matches(again, 'kiln')).toEqual([]);
+      again.exec("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')"); // what a rebuild would have done
+      expect(matches(again, 'shop')).toEqual([]);
+      expect(matches(again, 'kiln')).toEqual([5]);
       again.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
+  });
+
+  it('is rebuilt on start when memories changed behind its back', () => {
+    onDisk((path) => {
+      const db = openDb(path);
+      const memory = new Memory(db);
+      for (const t of FILLER) memory.add('observation', t, 5, NOW);
+      db.close();
+
+      const raw = new Database(path); // a write the triggers never saw
+      raw.exec('DROP TRIGGER memories_fts_insert');
+      raw
+        .prepare("INSERT INTO memories (at, kind, text, importance, last_accessed) VALUES (?, 'observation', ?, 5, ?)")
+        .run(NOW, 'The kiln is warm tonight.', NOW);
+      raw.close();
+
+      const reopened = openDb(path);
+      expect(ftsCount(reopened)).toBe(5);
+      expect(matches(reopened, 'kiln')).toEqual([5]);
+      expect(() => check(reopened)).not.toThrow();
+      new Memory(reopened).add('observation', 'A second kiln was lit.', 5, NOW); // and the trigger is back
+      expect(matches(reopened, 'kiln')).toEqual([5, 6]);
+      reopened.close();
+    });
   });
 });

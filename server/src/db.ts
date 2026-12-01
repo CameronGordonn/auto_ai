@@ -31,7 +31,7 @@ export function openDb(path: string): DB {
 
 /**
  * A full-text index of memories, so recall can match "waves" to "wave" and weigh rare words over common ones (#167).
- * It reads its text from `memories` and triggers keep it in step; only a change of text touches it, not each recall.
+ * It reads its text from `memories` and triggers keep it in step; only a change of id or text touches it, not each recall.
  * A world from before the index (or one whose index fell out of step) has it built from its memories on start.
  */
 function indexMemories(db: DB): void {
@@ -45,7 +45,7 @@ function indexMemories(db: DB): void {
     CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN
       INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
     END;
-    CREATE TRIGGER IF NOT EXISTS memories_fts_update AFTER UPDATE OF text ON memories BEGIN
+    CREATE TRIGGER IF NOT EXISTS memories_fts_update AFTER UPDATE OF id, text ON memories BEGIN
       INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
       INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
     END;
