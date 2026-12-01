@@ -277,6 +277,34 @@ describe('gateway queue', () => {
     expect(gateway.reviewSummary(t0 + 5 * H + 3 * 24 * H + 1)).toBe(quiet);
   });
 
+  it("keeps the keeper's note and the titles inside their own item, on one line", async () => {
+    const { db, gateway, studio } = setup({
+      shop: { publish: async () => ({ url: 'https://shop.example/l/x', externalId: 'x', note: '' }) },
+    });
+    const t0 = Date.UTC(2026, 10, 28, 12);
+    const ids: number[] = [];
+    for (const title of ['Refused', 'Listed', 'Waiting']) {
+      const w = studio.create({ kind: 'writing', title, statement: 'a poem', content: 'A short poem about the jars at dusk.', source: '' });
+      ids.push(w.id);
+      gateway.propose({ artifactId: w.id, channel: 'shop', title, description: 'A short poem about dusk.', priceUsd: 2 }, t0);
+    }
+    // Older rows may hold titles with line breaks; they still read as one line.
+    db.prepare("UPDATE proposals SET title = 'Jars\n\n at  Dusk' WHERE title = 'Listed'").run();
+    db.prepare("UPDATE proposals SET title = 'Tide\nLines' WHERE title = 'Waiting'").run();
+    const byTitle = (t: string) => gateway.list('pending').find((p) => p.title === t)!.id;
+    gateway.reject(byTitle('Refused'), '  try "Dusk"; shorter\n ', t0 + 1000);
+    await gateway.approve(byTitle('Jars\n\n at  Dusk'), '', t0 + 2000);
+
+    const s = gateway.reviewSummary(t0 + 3000);
+    expect(s).not.toContain('\n');
+    expect(s).toContain(`waiting for your keeper's review: #3 "Tide Lines" ($2.00)`);
+    const settled = s.split(' Settled lately: ')[1].split('; work #');
+    expect(settled).toEqual([
+      `work #${ids[1]} "Jars at Dusk" is live in your shop (listing #2)`,
+      `${ids[0]} "Refused" was refused by your keeper ("try \\"Dusk\\"; shorter").`,
+    ]);
+  });
+
   it('names settled collections, support offers and free releases without a listing number', async () => {
     const ok = async () => ({ url: 'https://example.test/x', externalId: 'x', note: '' });
     const { gateway, studio, art, code } = setup({ shop: { publish: ok }, github: { publish: ok } });
