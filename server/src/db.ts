@@ -25,7 +25,35 @@ export function openDb(path: string): DB {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL
     );
   `);
+  indexMemories(db);
   return db;
+}
+
+/**
+ * A full-text index of memories, so recall can match "waves" to "wave" and weigh rare words over common ones (#167).
+ * It reads its text from `memories` and triggers keep it in step; only a change of text touches it, not each recall.
+ * A world from before the index (or one whose index fell out of step) has it built from its memories on start.
+ */
+function indexMemories(db: DB): void {
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+      text, content='memories', content_rowid='id', tokenize='porter unicode61'
+    );
+    CREATE TRIGGER IF NOT EXISTS memories_fts_insert AFTER INSERT ON memories BEGIN
+      INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+    END;
+    CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN
+      INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+    CREATE TRIGGER IF NOT EXISTS memories_fts_update AFTER UPDATE OF text ON memories BEGIN
+      INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+      INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+    END;
+  `);
+  const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+  if (count('SELECT count(*) AS n FROM memories_fts_docsize') !== count('SELECT count(*) AS n FROM memories')) {
+    db.exec("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')");
+  }
 }
 
 export function kvGet<T>(db: DB, key: string): T | undefined {
