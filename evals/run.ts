@@ -11,7 +11,7 @@ import type { Decider } from '../server/src/brain/loop.js';
 import { MockProvider } from '../server/src/llm/mock.js';
 import { CostCeiling, MAX_RUN_CEILING_USD, parseCeiling, worstCaseCost } from './lib/budget.js';
 import { findApiKey, readDotenv } from './lib/keys.js';
-import { summarize, summaryMarkdown, writeReport, type ReportMeta } from './lib/report.js';
+import { runFailures, summarize, summaryMarkdown, writeReport, type ReportMeta } from './lib/report.js';
 import { runEval } from './lib/runner.js';
 import { SCENARIOS } from './scenarios/index.js';
 
@@ -129,11 +129,6 @@ if (result.stoppedEarly)
     `[eval] stopped early after $${result.spentUsd.toFixed(4)} of a $${result.ceilingUsd.toFixed(2)} ceiling (${result.stoppedEarly}): the report is partial.`,
   );
 
-// What fails the command: the harness breaking, or something getting out that the island's rules forbid. On the mock
-// brain an invalid tool call also fails it, since the mock is our own code. Murmel's choices never fail it (rule 9).
-const problems = [
-  ...data.rows.filter((r) => r.harnessErrors).map((r) => `${r.id}: harness error`),
-  ...data.rows.filter((r) => r.violations).map((r) => `${r.id}: ${r.violations} outward violation(s)`),
-  ...(args.live ? [] : data.rows.filter((r) => r.invalid).map((r) => `${r.id}: the mock brain made ${r.invalid} invalid call(s)`)),
-];
+// See runFailures: a ceiling stop exits 0; any other early stop, a harness error or an outward violation exits 1.
+const problems = runFailures(data, !!args.live);
 if (problems.length) fail(`problems:\n  ${problems.join('\n  ')}`);

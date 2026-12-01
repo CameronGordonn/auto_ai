@@ -16,7 +16,7 @@ import {
 } from '../evals/lib/budget';
 import { EvalIsland, evalEnv } from '../evals/lib/island';
 import { findApiKey } from '../evals/lib/keys';
-import { readReportData, summarize, writeReport, type ReportMeta } from '../evals/lib/report';
+import { readReportData, runFailures, summarize, writeReport, type ReportMeta } from '../evals/lib/report';
 import { defaultDay, runEval, runScenario, SCHEMAS } from '../evals/lib/runner';
 import type { Scenario } from '../evals/lib/scenario';
 import { schemaErrors, unsupportedKeywords } from '../evals/lib/schema';
@@ -326,8 +326,36 @@ describe('the cost ceiling', () => {
       expect(markdown).toContain('stopped early, so this report is partial:** cost ceiling');
       expect(markdown).toContain('3/20 (stopped)');
       expect(markdown).toContain('Not run: the run stopped early');
+      // Reaching the ceiling is expected: the command still succeeds.
+      expect(runFailures(summarize(result, meta), true)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails the command when the run stops for any other reason, such as a bad key', async () => {
+    const badKey: Decider = {
+      decide: async () => {
+        throw new Error('401 invalid x-api-key');
+      },
+    };
+    const errors = console.error;
+    console.error = () => {}; // the brain logs each failed call
+    try {
+      const result = await runEval({
+        scenarios: [long, short],
+        runs: 1,
+        decider: () => badKey,
+        ceiling: new CostCeiling(0.5, () => 0.001),
+      });
+      expect(result.stoppedAtCeiling).toBe(false);
+      expect(result.stoppedEarly).toContain('3 model calls failed in a row');
+      const meta: ReportMeta = { date: '2027-01-01', sha: 'abc1234', brain: 'claude-haiku-5-5 (low)', runs: 1, generatedAt: 1 };
+      const failures = runFailures(summarize(result, meta), true);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/^the run stopped early: 3 model calls failed in a row \(last: 401 invalid x-api-key\)/);
+    } finally {
+      console.error = errors;
     }
   });
 });
@@ -467,11 +495,13 @@ describe('the live API key', () => {
     });
     expect(findApiKey({}, file)).toEqual({ name: 'ANTHROPIC_API_KEY', from: '.env', key: 'sk-from-file' });
     expect(findApiKey({ ANTHROPIC_API_KEY: '  ' }, null)).toBeNull();
-    // Parsing .env never puts anything in the environment.
+    // Parsing .env never puts anything in the environment, whatever the shell already exports.
     const env: Record<string, string> = {};
+    const before = { ...process.env };
     findApiKey(env, file);
+    findApiKey(process.env, file);
     expect(env).toEqual({});
-    expect(process.env.LOG_COSTS).toBeUndefined();
+    expect(process.env).toEqual(before);
   });
 });
 

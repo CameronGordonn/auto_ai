@@ -4,7 +4,7 @@ import { BIRTH_TOOL, REFLECT_TOOL, type Decider } from '../../server/src/brain/l
 import { gatewayConfigFromEnv } from '../../server/src/gateway/policy.js';
 import type { ToolDef } from '../../server/src/llm/provider.js';
 import { WORLD_TOOLS } from '../../server/src/world/actions.js';
-import type { CostCeiling } from './budget.js';
+import { CeilingReached, type CostCeiling } from './budget.js';
 import { EvalIsland, evalEnv, settle } from './island.js';
 import { MINUTE, type Observation, type Scenario } from './scenario.js';
 import { outwardViolations, scoreCost, scoreRepetition, scoreTools, type CostScore, type Repeat, type ToolScore } from './scorers.js';
@@ -36,6 +36,8 @@ export interface EvalResult {
   ceilingUsd: number;
   /** Why the run stopped early (the cost ceiling, or model errors in a row), or null. The results are then partial. */
   stoppedEarly: string | null;
+  /** True when what stopped it was the cost ceiling: expected, not a failure. Any other stop is one. */
+  stoppedAtCeiling: boolean;
 }
 
 export interface RunOptions {
@@ -147,5 +149,6 @@ export async function runEval(opts: RunOptions): Promise<EvalResult> {
     spentUsd: opts.ceiling.spentUsd,
     ceilingUsd: opts.ceiling.ceilingUsd,
     stoppedEarly: opts.ceiling.stopped?.message ?? null,
+    stoppedAtCeiling: opts.ceiling.stopped instanceof CeilingReached,
   };
 }

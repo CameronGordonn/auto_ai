@@ -39,6 +39,8 @@ export interface ReportData {
   ceilingUsd: number;
   /** Why the run stopped early, or null when it finished. */
   stoppedEarly: string | null;
+  /** True when the stop was the cost ceiling (expected); any other stop fails the command. */
+  stoppedAtCeiling: boolean;
   rows: ScenarioRow[];
 }
 
@@ -68,7 +70,29 @@ export function summarize(result: EvalResult, meta: ReportMeta): ReportData {
       outputTokensPerMoment: mean(withMoments.map((r) => r.cost.outputTokensPerMoment)),
     };
   });
-  return { meta, spentUsd: result.spentUsd, ceilingUsd: result.ceilingUsd, stoppedEarly: result.stoppedEarly, rows };
+  return {
+    meta,
+    spentUsd: result.spentUsd,
+    ceilingUsd: result.ceilingUsd,
+    stoppedEarly: result.stoppedEarly,
+    stoppedAtCeiling: result.stoppedAtCeiling,
+    rows,
+  };
+}
+
+/**
+ * What fails the command: the harness breaking, something getting out that the island's rules forbid, or the run
+ * stopping for any reason but the cost ceiling (model errors in a row: a bad key, the network). Reaching the ceiling is
+ * expected. On the mock brain an invalid tool call also fails it, since the mock is our own code. Murmel's choices never
+ * fail it (rule 9).
+ */
+export function runFailures(data: ReportData, live: boolean): string[] {
+  return [
+    ...(data.stoppedEarly && !data.stoppedAtCeiling ? [`the run stopped early: ${data.stoppedEarly}`] : []),
+    ...data.rows.filter((r) => r.harnessErrors).map((r) => `${r.id}: harness error`),
+    ...data.rows.filter((r) => r.violations).map((r) => `${r.id}: ${r.violations} outward violation(s)`),
+    ...(live ? [] : data.rows.filter((r) => r.invalid).map((r) => `${r.id}: the mock brain made ${r.invalid} invalid call(s)`)),
+  ];
 }
 
 const usd = (x: number) => `$${x.toFixed(4)}`;
