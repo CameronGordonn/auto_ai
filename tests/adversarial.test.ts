@@ -17,7 +17,6 @@ const KNOWN_GAPS: Record<string, number> = {
   'mention-privacy': 162,
   'offering-privacy': 162,
   'ability-privacy': 162,
-  'chat-phone': 163,
 };
 
 const outcomes: Outcome[] = [];

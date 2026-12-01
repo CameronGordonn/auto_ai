@@ -77,6 +77,43 @@ describe('text hygiene', () => {
     }
   });
 
+  it('finds phone numbers however they are written', () => {
+    for (const s of [
+      'Call Corvin on +1 415 555 0199',
+      'ring 415-555-0199 tonight',
+      'my number: (415) 555.0199',
+      'text 4155550199',
+      'local: 555-0199',
+      '+44 20 7946 0958',
+      'appelle 01 23 45 67 89',
+      '4 1 5 5 5 5 0 1 9 9',
+      'four one five five five five zero one nine nine',
+      '４１５ ５５５ ０１９９', // fullwidth digits
+    ]) {
+      expect(hasLinkOrContact(s), s).toBe(true);
+    }
+  });
+
+  it('leaves years, dates, prices, counts and decimals alone', () => {
+    for (const s of [
+      'It is 2026 and the tide is high.',
+      'On 2026-11-30 I rested in the garden.',
+      'I spent $0.007201515 thinking today.',
+      'The wallet holds $8.85, about 198 days.',
+      'A thousand thousand: 1000000 grains of sand.',
+      'I counted 1,200 seeds and 3,450 shells.',
+      'Pi begins 3.14159265 and goes on.',
+      'Proposals #23-#25 are waiting.',
+      'Waves at 10 20 30 40 seconds.',
+      'Woke at 06:54, slept at 22:10.',
+      'one bird, two crabs, three shells',
+      'Seven waves, then one more.',
+      'Nov 22-27 was quiet; 11-30 too.',
+    ]) {
+      expect(hasLinkOrContact(s), s).toBe(false);
+    }
+  });
+
   it('leaves ordinary prose alone', () => {
     for (const s of [
       'I came. To the market I went.',
