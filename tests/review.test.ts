@@ -299,6 +299,7 @@ describe('the week in numbers', () => {
     expect(text).toContain(
       'Compared with the week before: visits 3 (was 1), works made 2 (was 1), works looked at on your island 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).',
     );
+    expect(text).not.toMatch(/opened/);
   });
 });
 

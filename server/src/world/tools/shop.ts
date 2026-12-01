@@ -2,7 +2,7 @@
 import { breakEven, breakEvenText, feeEstimateFromEnv, keptText } from '../../economy/shop-economics.js';
 import type { Studio } from '../../studio/artifacts.js';
 import { arrivals, arrivalsText } from '../metrics.js';
-import { lastDays } from '../review.js';
+import { lastDays, times } from '../review.js';
 import { okr, str, type Tool } from './tool.js';
 
 export const shopTools: Tool[] = [
@@ -169,7 +169,7 @@ function attentionLines(t: Record<string, number>, studio: Studio): string[] {
     .sort((a, b) => b.n - a.n)
     .slice(0, 5);
   return [
-    `Past 7 days: ${t.visits ?? 0} visits to your island, Studio looked at ${t.studio_open ?? 0} times, support button clicked ${t.donate ?? 0} times.`,
+    `Past 7 days: ${t.visits ?? 0} visits to your island, Studio looked at ${times(t.studio_open ?? 0)}, support button clicked ${times(t.donate ?? 0)}.`,
     opened.length
       ? `Works looked at on your island: ${opened.map((w) => `"${w.title}" ${w.n}`).join(', ')}.`
       : "No one looked at a work in your island's Studio this week (views on the store itself aren't counted).",

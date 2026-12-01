@@ -226,7 +226,8 @@ const worksWord = (k: string, n: number) =>
           ? 'piece of music'
           : 'pieces of music'
         : `${k} project${n === 1 ? '' : 's'}`;
-const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+/** "1 time", "3 times". */
+export const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 function runwayText(m: Review['money']): string {
