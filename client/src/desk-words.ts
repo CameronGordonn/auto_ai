@@ -11,6 +11,8 @@ export interface Offer {
 }
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
+/** Thinking costs are fractions of a cent: $0.004 rather than $0.00. */
+export const smallUsd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 export const count = (n: number, one: string, many: string) => `${NUMBER_WORDS[n] ?? n} ${n === 1 ? one : many}`;
 /** "a, b and c" */
@@ -57,3 +59,19 @@ export const asSentence = (s: string) => {
   const t = s.trim();
   return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '';
 };
+
+/** The last 24 hours of moments, for the top of the desk's Moments section. */
+export function momentsLine(s: {
+  moments: number;
+  calls: number;
+  failedCalls: number;
+  topFailing: { name: string; failures: number } | null;
+  costUsd: number;
+}): string {
+  if (!s.moments) return 'No moments in the last 24 hours.';
+  const failed = s.failedCalls
+    ? `${s.failedCalls} failed (${Math.round((100 * s.failedCalls) / Math.max(1, s.calls))}%)` +
+      (s.topFailing ? `, most often ${s.topFailing.name} (${s.topFailing.failures === 1 ? 'once' : `${s.topFailing.failures} times`})` : '')
+    : 'none failed';
+  return `In the last 24 hours: ${count(s.moments, 'moment', 'moments')} and ${count(s.calls, 'tool call', 'tool calls')}, ${failed}. Thinking cost ${smallUsd(s.costUsd)}.`;
+}

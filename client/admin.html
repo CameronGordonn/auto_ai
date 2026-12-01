@@ -28,7 +28,7 @@
       .item:last-child { border-bottom: 0; }
       .item h3 { margin: 0 0 2px; font-style: normal; font-size: 20px; line-height: 1.2; }
       .item img { width: 128px; height: 128px; display: block; background: var(--foam); }
-      .item pre, .files pre { max-height: 180px; overflow: auto; margin: 0; padding: 8px; background: var(--foam); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+      .item pre, .files pre, .post pre { max-height: 180px; overflow: auto; margin: 0; padding: 8px; background: var(--foam); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
       .files .file { font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
       .files .file:first-child { margin-top: 0; }
       .thumbs { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
@@ -56,6 +56,9 @@
       #history p { margin: 0 0 6px; font-size: 15px; }
       details > summary { cursor: pointer; color: var(--accent); font-size: 15px; margin-top: 10px; }
       label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 15px; color: var(--muted); }
+      .chip { display: inline-block; font-size: 13px; line-height: 1.3; padding: 1px 8px; border: 1px solid var(--edge); border-radius: 999px; }
+      .chip.fail { border-color: var(--warn); color: var(--warn); }
+      .post .fail-line { color: var(--warn); font-size: 15px; margin: 4px 0 0; }
       :root { --warn: #9c2f1f; }
       @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --warn: #f2a08c; } }
       :root[data-theme='dark'] { --warn: #f2a08c; }
@@ -120,6 +123,13 @@
           <p class="note-line">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
           <div id="social-muted" class="meta"></div>
           <div id="social-mentions"></div>
+        </section>
+        <section>
+          <h2>Moments</h2>
+          <p class="note-line">What it thought and which tools it called, newest first, kept for 14 days. Only you see this: it can quote visitors and mentions.</p>
+          <p id="moments-summary" class="meta"></p>
+          <label class="check"><input id="moments-failed" type="checkbox" /> Only moments where a tool call failed</label>
+          <div id="moments"></div>
         </section>
         <section><h2>History</h2><div id="history"></div></section>
       </div>

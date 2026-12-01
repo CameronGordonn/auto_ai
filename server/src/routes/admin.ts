@@ -2,6 +2,7 @@
 // so none of them checks auth itself. Money in, approvals, ability decisions and social controls all live here.
 import type { AbilityBook } from '../abilities/abilities.js';
 import type { Memory } from '../brain/memory.js';
+import type { Traces } from '../brain/traces.js';
 import type { Ledger } from '../economy/ledger.js';
 import type { GumroadPublisher, GumroadSales } from '../gateway/gumroad.js';
 import type { Gateway } from '../gateway/queue.js';
@@ -24,6 +25,8 @@ export interface AdminDeps {
   alerts: Alerts;
   gumroad: GumroadPublisher | null;
   sales: GumroadSales | null;
+  /** What it thought and tried, moment by moment. Keeper-only: it can quote visitors (rule 6). */
+  traces: Traces;
   /** The keeper's desk, linked from alerts (undefined without an https PUBLIC_BASE_URL). */
   deskUrl: string | undefined;
   beingName(): string;
@@ -42,6 +45,7 @@ export function adminRoutes({
   alerts,
   gumroad,
   sales,
+  traces,
   deskUrl,
   beingName,
   tell,
@@ -49,6 +53,19 @@ export function adminRoutes({
   return [
     { method: 'GET', path: '/api/admin/proposals', handle: ({ res }) => json(res, 200, gateway.list(undefined, 100)) },
     { method: 'GET', path: '/api/admin/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    {
+      // ?limit= (1 to 200, default 50) and ?failedOnly=1 for only the moments where a tool call failed.
+      method: 'GET',
+      path: '/api/admin/moments',
+      handle: ({ res, url }) =>
+        json(res, 200, {
+          summary: traces.summary(),
+          moments: traces.list({
+            limit: Number(url.searchParams.get('limit') ?? 50),
+            failedOnly: ['1', 'true'].includes(url.searchParams.get('failedOnly') ?? ''),
+          }),
+        }),
+    },
     {
       method: 'POST',
       path: '/api/admin/sales/poll',
