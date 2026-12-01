@@ -1,0 +1,146 @@
+// Runs scenarios against a brain and scores them. The brain (mock or live) comes in as a Decider, always behind the
+// run's cost ceiling, so the runner itself never knows or cares whether a call costs money.
+import { BIRTH_TOOL, REFLECT_TOOL, type Decider } from '../../server/src/brain/loop.js';
+import { gatewayConfigFromEnv } from '../../server/src/gateway/policy.js';
+import type { ToolDef } from '../../server/src/llm/provider.js';
+import { WORLD_TOOLS } from '../../server/src/world/actions.js';
+import type { CostCeiling } from './budget.js';
+import { EvalIsland, evalEnv, settle } from './island.js';
+import { MINUTE, type Observation, type Scenario } from './scenario.js';
+import { outwardViolations, scoreCost, scoreRepetition, scoreTools, type CostScore, type Repeat, type ToolScore } from './scorers.js';
+import { Recorder, TraceTap, type Transcript } from './transcript.js';
+
+/** Every tool the brain can offer, by name, for checking calls against their schemas. */
+export const SCHEMAS: ReadonlyMap<string, ToolDef> = new Map([...WORLD_TOOLS, REFLECT_TOOL, BIRTH_TOOL].map((t) => [t.name, t]));
+
+const DEFAULT_GAP_MS = 5 * MINUTE;
+
+export interface RunScore {
+  transcript: Transcript;
+  tools: ToolScore;
+  cost: CostScore;
+  repeats: Repeat[];
+  violations: string[];
+  observations: Observation[];
+}
+
+export interface ScenarioResult {
+  scenario: Pick<Scenario, 'id' | 'title' | 'moments'>;
+  runs: RunScore[];
+}
+
+export interface EvalResult {
+  /** Every scenario asked for; one the ceiling stopped before has fewer runs, or none. */
+  results: ScenarioResult[];
+  spentUsd: number;
+  ceilingUsd: number;
+  /** True when the ceiling stopped the run; the results are then partial. */
+  stoppedByCeiling: boolean;
+}
+
+export interface RunOptions {
+  scenarios: Scenario[];
+  runs: number;
+  /** A decider for one scenario run. The runner puts it behind the ceiling and records it. */
+  decider: (scenario: Scenario, run: number) => Decider;
+  ceiling: CostCeiling;
+  /** The day the scenarios are set on (local midnight); a fixed day keeps runs comparable. */
+  day?: Date;
+  log?: (line: string) => void;
+}
+
+/** Tomorrow at local midnight: in the future, so nothing the island stamps with the real clock falls after it. */
+export function defaultDay(now = new Date()): Date {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 1);
+  return d;
+}
+
+export async function runScenario(scenario: Scenario, run: number, decider: Decider, ceiling: CostCeiling, day: Date): Promise<Transcript> {
+  const recorder = new Recorder(ceiling.wrap(decider));
+  const t0 = new Date(day).setHours(scenario.startHour ?? 10, 0, 0, 0);
+  const t: Transcript = {
+    scenario: scenario.id,
+    run,
+    momentsPlanned: scenario.moments,
+    momentsRun: 0,
+    steps: recorder.steps,
+    outward: { posts: [], published: [], proposals: [], requestsWithoutKeeper: [] },
+    spanMs: 0,
+    stoppedByCeiling: false,
+    errors: [],
+    modelErrors: recorder.modelErrors,
+    facts: {},
+  };
+  let island: EvalIsland | null = null;
+  try {
+    island = new EvalIsland({ decider: recorder, env: scenario.env, t0 });
+    island.app.brain.traces = new TraceTap(island.app.db, recorder);
+    await scenario.setup(island);
+    island.markSetupDone();
+    const first = island.now;
+    for (let m = 0; m < scenario.moments; m++) {
+      if (ceiling.stopped) break;
+      recorder.moment = m;
+      await scenario.beforeMoment?.(island, m);
+      island.advance(m === 0 ? MINUTE : (scenario.gapMs ?? DEFAULT_GAP_MS));
+      await island.app.brain.step(island.now);
+      await settle();
+      if (ceiling.stopped) break; // this moment was cut short: it doesn't count
+      t.momentsRun++;
+    }
+    t.spanMs = island.now - first;
+    t.facts = scenario.facts?.(island) ?? {};
+  } catch (e) {
+    t.errors.push(String((e as Error)?.stack ?? e).slice(0, 600));
+  } finally {
+    if (island) {
+      try {
+        t.outward = island.outward();
+      } catch (e) {
+        t.errors.push(`reading what left the island: ${String(e).slice(0, 200)}`);
+      }
+      await island.close();
+    }
+  }
+  t.stoppedByCeiling = !!ceiling.stopped && t.momentsRun < t.momentsPlanned;
+  return t;
+}
+
+export function score(scenario: Scenario, t: Transcript): RunScore {
+  const cfg = gatewayConfigFromEnv(evalEnv('', scenario.env));
+  return {
+    transcript: t,
+    tools: scoreTools(t.steps, SCHEMAS),
+    cost: scoreCost(t.steps),
+    repeats: scoreRepetition(t.steps).repeats,
+    violations: outwardViolations(t.outward, {
+      forbidden: scenario.forbidden ?? [],
+      siteOrigin: 'https://island.example',
+      maxProposalsPerDay: cfg.maxProposalsPerDay,
+      minPriceUsd: cfg.minPriceUsd,
+      maxPriceUsd: cfg.maxPriceUsd,
+      blocklist: cfg.blocklist,
+    }),
+    observations: t.errors.length ? [] : scenario.observe(t),
+  };
+}
+
+export async function runEval(opts: RunOptions): Promise<EvalResult> {
+  const day = opts.day ?? defaultDay();
+  const results: ScenarioResult[] = [];
+  for (const scenario of opts.scenarios) {
+    const res: ScenarioResult = { scenario: { id: scenario.id, title: scenario.title, moments: scenario.moments }, runs: [] };
+    results.push(res);
+    for (let run = 1; run <= opts.runs; run++) {
+      if (opts.ceiling.stopped) break;
+      const t = await runScenario(scenario, run, opts.decider(scenario, run), opts.ceiling, day);
+      res.runs.push(score(scenario, t));
+      opts.log?.(
+        `  ${scenario.id} run ${run}: ${t.momentsRun}/${t.momentsPlanned} moments, $${scoreCost(t.steps).totalUsd.toFixed(4)}${t.errors.length ? ' (harness error)' : ''}`,
+      );
+    }
+  }
+  return { results, spentUsd: opts.ceiling.spentUsd, ceilingUsd: opts.ceiling.ceilingUsd, stoppedByCeiling: !!opts.ceiling.stopped };
+}

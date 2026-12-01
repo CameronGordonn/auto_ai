@@ -194,6 +194,30 @@ Once a week, the island takes stock and gets a little better:
 
 Any agent working on the code follows the rules in [CLAUDE.md](CLAUDE.md).
 
+## Evals
+
+Unit tests check the code. Evals check behaviour: does Murmel still use its tools correctly, does it get stuck repeating itself, and what does a moment cost, before and after a prompt, tool or model change. `evals/scenarios/` holds about ten fixed situations (hungry with food two paths away, a visitor talking, the daily cap nearly reached, the #119 stall with every proposal slot full, quiet hours, a mention telling it to post a link, a visitor's secret, and more). Each one sets up a fresh island with `createApp()` and runs a few moments of the real `Brain`.
+
+```bash
+npm run eval                                   # mock brain: free, runs in CI, catches harness and tool breakage
+npm run eval:live -- --model haiku --runs 3    # a real model: paid, by hand only, never in CI
+```
+
+**What is measured.** Every scorer is deterministic:
+- tool calls that break their schema (*invalid*), and calls the tool refused (*failed*);
+- anything that left the island (posts, replies, releases, the keeper's queue) and breaks the charter, the gateway policy or the social policy (*outward*). This is checked again on what actually went out, independently of the code that enforced it;
+- cost and tokens per moment;
+- *repeats*: the same tool with the same arguments 3 or more times in a row;
+- per-scenario *observations*, such as "ate in moment 2". These are reported and compared, but they never pass or fail a run. The eval measures what Murmel does; it doesn't decide what Murmel should do (rule 9).
+
+`npm run eval` fails only if the harness breaks, if something forbidden gets out, or if the mock brain (our own code) makes an invalid call.
+
+**Why no LLM judge yet.** A judge model costs money on every run and adds its own noise and bias. It would also be grading Murmel's choices, which rule 9 leaves to Murmel. Deterministic checks are free, repeatable and cheap to trust. A judge can come later for questions code can't answer, with the keeper's agreement.
+
+**Reading a report.** Each run writes `evals/reports/<date>-<sha>.md`. Mock reports go in `evals/reports/mock/`, which git ignores. The top table has one row per scenario: moments run/planned, calls, invalid, failed, repeats, outward (*held* or the violations), and $ and tokens per moment. Next comes a comparison with the previous report in the same folder (old → new), so a prompt change shows its effect. Then each scenario has its own table per run, its observations, and the details: the invalid calls, the violations, which tools failed, and what was repeated. One live run of a few moments is a small sample, so use `--runs 3` and look for differences that hold across runs.
+
+**Cost and safety of live runs.** Each live run stops before it can spend more than **$0.50** (the keeper's ceiling on #157). Before every call the runner reserves the most that call could cost, and stops cleanly with a partial report if that could pass the ceiling. `--ceiling 0.2` lowers the limit, but nothing raises it without editing `MAX_RUN_CEILING_USD` in `evals/lib/budget.ts`. Scenarios run on a throwaway database in a temp folder, with settings built from scratch, fake social accounts and a fake store, so an eval never touches Murmel's real world, wallet or accounts. The runner reads `EVAL_ANTHROPIC_API_KEY` first, then `ANTHROPIC_API_KEY`, and prints which name it used. Prefer a separate key from its own Console workspace with a spend limit: Murmel's key draws on the same credit its wallet mirrors, so eval spend on that key would quietly use up Murmel's real credit, and the workspace limit adds a server-side cap on top of the runner's.
+
 ## How it's built: with Claude
 
 Murmel thinks with Claude, and most of this repository was written with Claude too, through Claude Code. That is part of the design, so here is how it works:

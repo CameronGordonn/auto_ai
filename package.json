@@ -19,7 +19,9 @@
     "live:check": "tsx scripts/live-check.ts",
     "live:tools": "tsx scripts/validate-tools.ts",
     "live:watch": "tsx scripts/watch-spend.ts",
-    "live:dry": "tsx scripts/dry-run.ts"
+    "live:dry": "tsx scripts/dry-run.ts",
+    "eval": "tsx evals/run.ts",
+    "eval:live": "tsx evals/run.ts --live"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

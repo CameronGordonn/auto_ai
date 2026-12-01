@@ -32,4 +32,6 @@ jobs:
             const row = (k) => '| ' + k + ' | ' + t[k].pct + '% | ' + t[k].covered + ' / ' + t[k].total + ' |';
             console.log(['### Coverage (server and shared)', '', '| | covered | |', '|---|---|---|', ...['lines', 'statements', 'functions', 'branches'].map(row)].join('\\n'));
           " >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Evals on the mock brain (free; live evals are by hand only)
+        run: npm run eval
       # live:tools needs ANTHROPIC_API_KEY, and no secrets go to GitHub: it stays a local check (see CLAUDE.md).
