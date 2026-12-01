@@ -54,6 +54,21 @@ export const SOCIAL_TOOLS = new Set(TOOLS.filter((t) => t.social).map((t) => t.d
 /** The input fields of a publicText tool that visitors can see. */
 const PUBLIC_TEXT_FIELDS = ['text', 'title', 'statement', 'name', 'description', 'note', 'goal'];
 
+/**
+ * Where its words are stored or shown beyond the moment, so visitors' names and words may not be repeated (rule 6):
+ * every publicText field, except speech, which is live only; plus posts, replies, releases and ability requests.
+ */
+const PRIVATE_FIELDS: Record<string, readonly string[]> = {
+  say: [],
+  post_update: ['text'],
+  reply_to_mention: ['text'],
+  propose_release: ['title', 'description'],
+  propose_bundle: ['title', 'description'],
+  propose_support: ['title', 'description'],
+  propose_ability: ['name', 'description', 'why'],
+};
+const privateFields = (name: string, tool: Tool | undefined) => PRIVATE_FIELDS[name] ?? (tool?.publicText ? PUBLIC_TEXT_FIELDS : []);
+
 export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult {
   return ctx.world.withTool(call.name, () => runAction(ctx, call));
 }
@@ -72,6 +87,13 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
     for (const f of PUBLIC_TEXT_FIELDS) {
       const v = input[f];
       if (typeof v === 'string' && NO_LINKS.test(v)) return fail('no links, web addresses or contact details in the world');
+    }
+  }
+  if (ctx.privacy) {
+    for (const f of privateFields(call.name, tool)) {
+      const v = input[f];
+      const why = typeof v === 'string' ? ctx.privacy.check(v, now) : null;
+      if (why) return fail(why);
     }
   }
 

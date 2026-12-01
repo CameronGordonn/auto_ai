@@ -25,6 +25,9 @@ import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Alerts } from './notify/alerts.js';
 import { Metrics } from './world/metrics.js';
+import { PrivateWords } from './world/privacy.js';
+import { WORLD_TOOLS } from './world/actions.js';
+import { CHARTER } from './abilities/charter.js';
 import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { Studio } from './studio/artifacts.js';
@@ -176,6 +179,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   });
   brain.social = social;
   brain.metrics = metrics;
+  // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
+  brain.privacy = new PrivateWords(db, world, () => `${JSON.stringify(WORLD_TOOLS)} ${CHARTER}`);
   brain.traces = traces;
   const pollSocial = async () => {
     const { delivered, skipped } = await social.poll();
