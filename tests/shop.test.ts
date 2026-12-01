@@ -10,6 +10,7 @@ import { Gateway, REPRICE_COOLDOWN_MS } from '../server/src/gateway/queue';
 import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
+import { shopTools } from '../server/src/world/tools/shop';
 import { Metrics } from '../server/src/world/metrics';
 import { World } from '../server/src/world/world';
 
@@ -197,8 +198,9 @@ describe('market sense', () => {
     const ctx = { world, memory, studio, gateway, abilities, metrics, now };
     const r = executeAction(ctx, { name: 'check_shop', input: {} });
     expect(r.result).toMatch(new RegExp(`\\[listing ${listing.id}\\] "Sun Bloom".*, 2 buy clicks this week`));
-    expect(r.result).toMatch(/Past 7 days: 9 visits to your island, Studio opened 3 times, support button clicked 1 times\./);
-    expect(r.result).toMatch(/Works opened: "Sun Bloom" 4, "Low Tide" 1\./);
+    expect(r.result).toMatch(/Past 7 days: 9 visits to your island, Studio looked at 3 times, support button clicked 1 times\./);
+    expect(r.result).toMatch(/Works looked at on your island: "Sun Bloom" 4, "Low Tide" 1\./);
+    expect(r.result).not.toMatch(/opened/); // page views, never "opened": it read that as "nothing is open in the shop"
     expect(r.result).toMatch(/Came through: Mastodon 2\./);
   });
 
@@ -206,7 +208,14 @@ describe('market sense', () => {
     const { db, world, memory, abilities, studio, gateway, now } = setup();
     const ctx = { world, memory, studio, gateway, abilities, metrics: new Metrics(db), now };
     const r = executeAction(ctx, { name: 'check_shop', input: {} });
-    expect(r.result).toMatch(/nothing of yours is for sale yet\nPast 7 days: 0 visits.*\nNo one opened a work this week\./);
+    expect(r.result).toMatch(/nothing of yours is for sale yet\nPast 7 days: 0 visits.*\n/);
+    expect(r.result).toContain("\nNo one looked at a work in your island's Studio this week (views on the store itself aren't counted).");
+  });
+
+  it('describes the attention it reports as views on the island, not opens', () => {
+    const description = shopTools.find((t) => t.def.name === 'check_shop')!.def.description;
+    expect(description).toContain("how often your island's Studio and works were looked at (views on the store itself aren't counted)");
+    expect(description).not.toMatch(/\bopens?\b|opened/);
   });
 
   it('reprices live listings within limits, once a day, and tells the being the outcome', async () => {

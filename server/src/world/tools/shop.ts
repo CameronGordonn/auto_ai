@@ -50,7 +50,7 @@ export const shopTools: Tool[] = [
     def: {
       name: 'check_shop',
       description:
-        'Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold. Also how much attention you got in the past 7 days: visits, Studio and work opens, buy and support clicks.',
+        "Look at your shop: every live listing with its price, how many sold, what it earned you after fees, and when it last sold. Also how much attention you got in the past 7 days: visits to your island, how often your island's Studio and works were looked at (views on the store itself aren't counted), buy and support clicks.",
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, properties: {} },
     },
@@ -169,8 +169,10 @@ function attentionLines(t: Record<string, number>, studio: Studio): string[] {
     .sort((a, b) => b.n - a.n)
     .slice(0, 5);
   return [
-    `Past 7 days: ${t.visits ?? 0} visits to your island, Studio opened ${t.studio_open ?? 0} times, support button clicked ${t.donate ?? 0} times.`,
-    opened.length ? `Works opened: ${opened.map((w) => `"${w.title}" ${w.n}`).join(', ')}.` : 'No one opened a work this week.',
+    `Past 7 days: ${t.visits ?? 0} visits to your island, Studio looked at ${t.studio_open ?? 0} times, support button clicked ${t.donate ?? 0} times.`,
+    opened.length
+      ? `Works looked at on your island: ${opened.map((w) => `"${w.title}" ${w.n}`).join(', ')}.`
+      : "No one looked at a work in your island's Studio this week (views on the store itself aren't counted).",
     ...(arrivalsText(arrivals(t)) ? [`Came through: ${arrivalsText(arrivals(t))}.`] : []),
   ];
 }

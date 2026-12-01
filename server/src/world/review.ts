@@ -280,13 +280,13 @@ export function weekInNumbers(r: Review): string {
   ];
   lines.push(postsText(r));
   if (r.money.breakEven && !r.money.hibernating) lines.push(breakEvenText(r.money.breakEven));
-  if (opens.length) lines.push(`Visitors opened ${opens.join(', ')}.`);
+  if (opens.length) lines.push(`In your island's Studio, visitors looked at ${opens.join(', ')}.`);
   if (c)
     lines.push(
       `Compared with the week before: ${[
         was('visits', String(c.current.visits), String(c.previous.visits)),
         was('works made', String(c.current.worksMade), String(c.previous.worksMade)),
-        was('works opened', String(c.current.workOpens), String(c.previous.workOpens)),
+        was('works looked at on your island', String(c.current.workOpens), String(c.previous.workOpens)),
         was('clicks to buy', String(c.current.shopClicks), String(c.previous.shopClicks)),
         was('spent', usd(c.current.spentUsd), usd(c.previous.spentUsd)),
         was('earned', usd(c.current.earnedUsd), usd(c.previous.earnedUsd)),
