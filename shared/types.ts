@@ -165,6 +165,8 @@ export interface Travel {
   path: string[]; // location ids, path[0] = origin
   leg: number; // index of current leg start in path
   legProgress: number; // 0..1
+  /** Where it stood when it set off, [x, z] (shared/spots.ts). Missing in saves from before standing spots. */
+  start?: [number, number];
 }
 
 export interface AgentState {

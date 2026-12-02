@@ -9,6 +9,7 @@ import { MockProvider } from '../server/src/llm/mock';
 import { Studio } from '../server/src/studio/artifacts';
 import { Gateway } from '../server/src/gateway/queue';
 import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
+import { standingSpot } from '../shared/spots';
 
 function setup() {
   const db = openDb(':memory:');
@@ -77,12 +78,17 @@ describe('world rules', () => {
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let trip = 0; trip < 200; trip++) {
       const to = ids[Math.floor(rnd() * ids.length)];
-      if (to === world.agent.locationId) continue;
+      const from = world.agent.locationId;
+      if (to === from) continue;
       expect(act('move_to', { location_id: to }).ok).toBe(true);
       for (let i = 0; i < 20000 && world.agent.travel; i++) world.tick(1 + rnd() * 300);
       expect(world.agent.travel).toBeNull();
       expect(world.agent.locationId).toBe(to);
-      expect(world.agent.position).toEqual(world.loc(to).position);
+      // Beside the place it came to, facing its landmark, not inside it.
+      const came = world.loc(world.findPath(from, to)!.at(-2)!);
+      const [x, z] = standingSpot(world.loc(to), came);
+      expect(world.agent.position[0]).toBeCloseTo(x);
+      expect(world.agent.position[2]).toBeCloseTo(z);
     }
   });
 

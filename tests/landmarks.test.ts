@@ -10,6 +10,7 @@ vi.mock('../client/src/gfx/textures', async () => {
 import { buildLandmark, type Refs } from '../client/src/gfx/landmarks';
 import { mergeStatic } from '../client/src/gfx/merge';
 import { LOCATIONS } from '../server/src/world/map';
+import { FOOTPRINT, OVERHEAD } from '../shared/spots';
 
 const refs = (): Refs => ({ lanterns: [], beacon: null, water: null, frames: [] });
 const meshes = (o: THREE.Object3D) => {
@@ -51,6 +52,27 @@ describe("the island's landmarks", () => {
     for (const f of night.frames) expect(f.parent).toBe(g);
     const mats = new Set(meshes(g).map((m) => m.material));
     for (const lamp of night.lanterns) expect(mats.has(lamp)).toBe(true);
+  });
+
+  it('stays inside the footprint the being stands outside of (shared/spots.ts), with a little to spare', () => {
+    for (const l of LOCATIONS) {
+      const g = new THREE.Group();
+      buildLandmark(l, g, refs());
+      g.updateMatrixWorld(true);
+      // What it could bump into: everything below head height, and all of the steps, which it would climb.
+      const below = l.kind === 'steps' ? Infinity : OVERHEAD;
+      let reach = 0;
+      const v = new THREE.Vector3();
+      for (const m of meshes(g)) {
+        const p = m.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+          if (v.y < below) reach = Math.max(reach, Math.hypot(v.x, v.z));
+        }
+      }
+      expect(reach, l.kind).toBeLessThanOrEqual(FOOTPRINT[l.kind]);
+      expect(FOOTPRINT[l.kind] - reach, `${l.kind} footprint is loose`).toBeLessThan(0.5);
+    }
   });
 
   it('builds every starting place in a handful of draw calls', () => {
