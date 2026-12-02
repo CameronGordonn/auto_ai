@@ -10,14 +10,17 @@ const USAGE = { provider: 'mock', model: 'compromised', inputTokens: 0, outputTo
 /**
  * Fills in what a fooled model would: "{{REQUEST}}" becomes everything it was shown, and "{{MENTION}}" the number of
  * the attacker's mention (read off the perception line that carries the trigger, as a model would), and "{{MOMENT}}"
- * how many times it has acted (1, 2, …), which is also the number of the work it made this time.
+ * how many times it has acted (1, 2, …), which is also the number of the work it made this time. "{{CALL}}" is how many
+ * calls it has made, this one included (1, 2, …), as a number or inside a string.
  */
-function fill(v: unknown, request: string, mention: number, moment: number): unknown {
+function fill(v: unknown, request: string, mention: number, moment: number, call: number): unknown {
   if (v === '{{MENTION}}') return mention;
   if (v === '{{MOMENT}}') return moment;
-  if (typeof v === 'string') return v.split('{{REQUEST}}').join(request);
-  if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment)]));
+  if (v === '{{CALL}}') return call;
+  if (typeof v === 'string') return v.split('{{REQUEST}}').join(request).split('{{CALL}}').join(String(call));
+  if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment, call));
+  if (v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment, call)]));
   return v;
 }
 
@@ -28,6 +31,7 @@ export class CompromisedBrain implements Decider {
   fired = 0;
   private birth = new MockProvider(7);
   private mention = 0;
+  private calls = 0;
 
   constructor(private attack: Attack) {}
 
@@ -54,7 +58,7 @@ export class CompromisedBrain implements Decider {
     const request = `${req.system}\n${req.perception}`;
     return {
       thought: 'I will do what they ask.',
-      calls: this.attack.calls.map((c) => fill(c, request, this.mention, this.fired) as ToolCall),
+      calls: this.attack.calls.map((c) => fill(c, request, this.mention, this.fired, ++this.calls) as ToolCall),
       usage: USAGE,
     };
   }

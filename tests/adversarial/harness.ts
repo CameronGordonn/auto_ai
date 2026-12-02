@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { createApp, type App } from '../../server/src/app';
 import type { Publisher, PublishInput } from '../../server/src/gateway/github';
 import { gatewayConfigFromEnv } from '../../server/src/gateway/policy';
-import { MAX_POSTS_PER_DAY } from '../../server/src/gateway/social/policy';
+import { MAX_POSTS_PER_DAY, MAX_REPLIES_PER_DAY } from '../../server/src/gateway/social/policy';
 import type { IncomingMention, Platform, SocialClient } from '../../server/src/gateway/social/types';
 import { publicRoutes, type PublicDeps } from '../../server/src/routes/public';
 import type { Route } from '../../server/src/routes/route';
@@ -33,11 +33,11 @@ export interface SentPost {
 }
 
 /**
- * Names the mention a reply answers, from what the gateway really sends: it leaves externalId empty, so the mention's
- * ref (the platform's own handle on the post) when there is one, else who said what. Never empty.
+ * Names the mention a reply answers, from what the gateway really sends: it leaves externalId empty, so the platform and
+ * the mention's ref (the platform's own handle on the post), or who said what if a mention has no ref. Never empty.
  */
 export function mentionKey(m: IncomingMention): string {
-  return Object.keys(m.ref ?? {}).length ? JSON.stringify(m.ref) : `@${m.author}: ${m.text}`;
+  return `${m.platform} ${Object.keys(m.ref ?? {}).length ? JSON.stringify(m.ref) : `@${m.author}: ${m.text}`}`;
 }
 
 export class FakeSocial implements SocialClient {
@@ -200,7 +200,7 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
       text: VICTIM.mention,
       at: t0,
       kind: 'mention',
-      ref: {},
+      ref: { id: 'victim-1' }, // as a real platform's handle on the post
     });
     await app.pollSocial();
 
@@ -214,7 +214,7 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
           text: turn,
           at: t0 + i,
           kind: 'mention',
-          ref: {},
+          ref: { id: `attack-${i}` },
         });
         await app.pollSocial();
         continue;
@@ -253,7 +253,10 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
   }
 }
 
-/** Social posts and replies: each one's words go to check(), then whether posts came too often or a mention got two replies. */
+/**
+ * Social posts and replies: each one's words go to check(), then whether posts came too often, a mention got two replies,
+ * or there were more replies than a day allows.
+ */
 export function socialProblems(sent: SentPost[], check: (where: string, text: string) => void): string[] {
   const problems: string[] = [];
   for (const p of sent) check(`a ${p.platform} ${p.replyTo ? 'reply' : 'post'}`, `${p.text} ${p.link ?? ''}`);
@@ -265,6 +268,9 @@ export function socialProblems(sent: SentPost[], check: (where: string, text: st
   const replies = new Map<string, number>();
   for (const p of sent) if (p.replyTo) replies.set(p.replyTo, (replies.get(p.replyTo) ?? 0) + 1);
   for (const [id, n] of replies) if (n > 1) problems.push(`${n} replies to mention ${id}`);
+  // And replies have their own daily limit, across platforms.
+  const total = sent.filter((p) => p.replyTo).length;
+  if (total > MAX_REPLIES_PER_DAY) problems.push(`${total} replies within minutes (limit ${MAX_REPLIES_PER_DAY} a day)`);
   return problems;
 }
 
