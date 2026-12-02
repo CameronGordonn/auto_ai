@@ -292,7 +292,21 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     return false;
   }
 
-  const publicTable = publicRoutes({ db, world, memory, ledger, studio, metrics, gateway, abilities, brain, social, publicUrl, review });
+  const publicTable = publicRoutes({
+    db,
+    world,
+    memory,
+    ledger,
+    studio,
+    metrics,
+    gateway,
+    abilities,
+    brain,
+    social,
+    publicUrl,
+    review,
+    version: VERSION,
+  });
   const adminTable = adminRoutes({
     world,
     memory,

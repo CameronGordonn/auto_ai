@@ -1,0 +1,63 @@
+name: uptime
+
+# Is the island up, and is its brain loop turning? Reads the public /healthz (nothing private in it).
+# Two failed checks in a row, 2 minutes apart, open one `site-down` issue, or comment on the open one;
+# a healthy check closes it. Uses only GITHUB_TOKEN: no outside service (CLAUDE.md, rule 5).
+# Hourly, not every 15 minutes: this repo is private, and each run bills at least a minute of Actions time
+# (every 15 minutes would be about 2,900 minutes a month, more than the free allowance with CI on top).
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SITE: https://murmel.vps.webdock.cloud
+    steps:
+      - name: Check /healthz, and open or close the site-down issue
+        run: |
+          healthy=false
+          for attempt in 1 2; do
+            code="$(curl -sS --max-time 20 -o body.json -w '%{http_code}' "$SITE/healthz" 2>err.txt || true)"
+            if [ "$code" = 200 ] && [ "$(jq -r .ok body.json 2>/dev/null)" = true ]; then
+              healthy=true
+              break
+            fi
+            echo "check $attempt failed: HTTP ${code:-none}"
+            if [ "$attempt" = 1 ]; then sleep 120; fi
+          done
+          open="$(gh api "repos/$REPO/issues?labels=site-down&state=open&per_page=1" --jq '.[0].number // empty')"
+          now="$(date -u '+%Y-%m-%d %H:%M UTC')"
+
+          if [ "$healthy" = true ]; then
+            echo "healthy: $(cat body.json)"
+            if [ -n "$open" ]; then
+              gh api "repos/$REPO/issues/$open/comments" -f body="Healthy again at $now: \`$(head -c 300 body.json)\`" >/dev/null
+              gh api -X PATCH "repos/$REPO/issues/$open" -f state=closed -f state_reason=completed >/dev/null
+              echo "closed #$open"
+            fi
+            exit 0
+          fi
+
+          detail="$(printf 'HTTP %s\n%s\n%s' "${code:-none}" "$(head -c 600 body.json 2>/dev/null)" "$(head -c 300 err.txt)")"
+          msg="$(printf '%s: [%s/healthz](%s/healthz) failed twice in a row, 2 minutes apart.\n\n```\n%s\n```\n\n`ok: false` with `db: false` means the database failed; a large `loopAgeS` means the brain loop stopped. See deploy/README.md (Rolling back).' "$now" "$SITE" "$SITE" "$detail")"
+          if [ -n "$open" ]; then
+            gh api "repos/$REPO/issues/$open/comments" -f body="$msg" >/dev/null
+            echo "commented on #$open"
+          else
+            gh api "repos/$REPO/labels" -f name=site-down -f color=b60205 -f description='The uptime check found the site down' >/dev/null 2>&1 || true
+            n="$(gh api "repos/$REPO/issues" -f title="Site down: $SITE" -f body="$msg" -f 'labels[]=site-down' --jq .number)"
+            echo "opened #$n"
+          fi

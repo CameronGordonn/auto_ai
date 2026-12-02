@@ -120,6 +120,32 @@ docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/wor
 docker compose start hamlet
 ```
 
+## 9. Health check and uptime alerts
+
+`GET /healthz` says whether the server is up, whether the database answers and how long ago the brain loop last ticked (`loopAgeS`). It also says whether the being is `asleep` or `hibernating`; resting is healthy. It answers 503 if the database fails or the loop hasn't ticked for 20 minutes. It makes no model call and shows nothing private.
+
+The `uptime` workflow (`.github/workflows/uptime.yml`) checks it every hour. Two failures in a row, 2 minutes apart, open one `site-down` issue (or add a comment to the open one), and the first healthy check closes it. It uses only the workflow's own `GITHUB_TOKEN`. Run it by hand from the Actions tab (**Run workflow**) to check now. The schedule is the `cron` line: each run costs at least a minute of Actions time, which matters on a private repository.
+
+## 10. Rolling back
+
+Before each build, `deploy/deploy.sh` tags the image that was running with its commit (`hamlet:<commit>`) and keeps the last 3. If a deploy misbehaves, go back from your own computer, in the repo:
+
+```bash
+./deploy/rollback.sh                 # the newest kept image that isn't running
+./deploy/rollback.sh 1a2b3c4d5e6f    # or a given commit (a prefix is enough)
+```
+
+It lists the kept images, keeps the running one too (so you can roll forward again with `./deploy/rollback.sh <its commit>`), restarts on the chosen image and waits until the site reports that version, as `deploy.sh` does. The world's database is left as it is. An older version usually opens a newer world fine; if it doesn't, put back the backup `deploy.sh` took as well (below).
+
+To put the world back as well, add `--restore-db` with a backup's name from `deploy/backups/` on the server. `deploy.sh` prints the one it took before deploying (`[backup] wrote /app/backups/world-….db`):
+
+```bash
+./deploy/rollback.sh --restore-db world-2026-12-01_04-17-02.db              # this version, earlier world
+./deploy/rollback.sh 1a2b3c4d5e6f --restore-db world-2026-12-01_04-17-02.db # both
+```
+
+It asks you to type `restore` first, because everything since that backup is lost from the island (works, memories, wallet entries, posts it knows about). It takes a fresh backup of the world as it is now before replacing it, then follows the restore steps in section 8.
+
 ## Phone alerts (optional)
 
 Get a notification on your phone when something needs you: a release waiting for approval, a sale or tip,

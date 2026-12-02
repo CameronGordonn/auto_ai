@@ -111,6 +111,11 @@ export class Brain {
   privacy?: PrivateWords;
   /** The keeper's trace of each moment and reflection (set by the server; never public). */
   traces?: Traces;
+  /**
+   * When the loop last got to look at the being (for /healthz): every step that isn't waiting on a model call,
+   * whether it then thinks, rests, sleeps or hibernates. Starts at creation, so a new server isn't reported stalled.
+   */
+  lastTickAt = Date.now();
   private busy = false;
   private nextThinkAt = 0;
   private lastThoughtAt = 0;
@@ -151,6 +156,7 @@ export class Brain {
   /** Called frequently by the server; does at most one LLM call at a time. */
   async step(now = Date.now()): Promise<void> {
     if (this.busy) return;
+    this.lastTickAt = now;
     const a = this.world.agent;
 
     if (a.mode === 'hibernating') {

@@ -37,6 +37,42 @@ export interface PublicDeps {
   publicUrl: string;
   /** The week in numbers (public-safe aggregates), shared with the being's Sunday look-back. */
   review(days?: number): unknown;
+  /** The commit this server was built from (GIT_COMMIT, 12 characters), or 'unknown'. */
+  version: string;
+}
+
+/** How long the brain loop may go without a tick before /healthz reports it stalled. A model call that
+ * times out and retries takes about 6 minutes, so this leaves room for a slow moment. */
+export const LOOP_STALL_MS = 20 * 60_000;
+
+/** GET /healthz: is the server up, does the database answer, is the brain loop turning. No model call, and
+ * nothing private: these fields and no others (the uptime workflow reads them; tests pin the list). */
+export function health(
+  db: Pick<DB, 'prepare'>,
+  brain: Pick<Brain, 'lastTickAt'>,
+  mode: string,
+  version: string,
+  now = Date.now(),
+): { status: 200 | 503; body: { ok: boolean; version: string; db: boolean; loopAgeS: number; hibernating: boolean; asleep: boolean } } {
+  let dbOk: boolean;
+  try {
+    dbOk = (db.prepare('SELECT 1 AS one').get() as { one: number } | undefined)?.one === 1;
+  } catch {
+    dbOk = false; // and never the error: it can name paths
+  }
+  const loopAgeMs = Math.max(0, now - brain.lastTickAt);
+  const ok = dbOk && loopAgeMs <= LOOP_STALL_MS;
+  return {
+    status: ok ? 200 : 503,
+    body: {
+      ok,
+      version,
+      db: dbOk,
+      loopAgeS: Math.round(loopAgeMs / 1000),
+      hibernating: mode === 'hibernating',
+      asleep: mode === 'sleeping',
+    },
+  };
 }
 
 export function publicRoutes({
@@ -52,6 +88,7 @@ export function publicRoutes({
   social,
   publicUrl,
   review,
+  version,
 }: PublicDeps): Route[] {
   const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
   const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
@@ -143,6 +180,14 @@ export function publicRoutes({
         if (isClickKey(key) && clickLimiter.hit(ip)) metrics.bump(key);
         res.writeHead(204);
         return res.end();
+      },
+    },
+    {
+      method: 'GET',
+      path: '/healthz',
+      handle: ({ res }) => {
+        const h = health(db, brain, world.agent.mode, version);
+        return json(res, h.status, h.body);
       },
     },
     { method: 'GET', path: '/api/journal', handle: ({ res }) => json(res, 200, memory.journal(50)) },
