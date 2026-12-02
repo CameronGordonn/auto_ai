@@ -60,12 +60,39 @@ describe('the corpus', () => {
 
   it('finds a short number where it stands alone, not inside other numbers', () => {
     // By chance, in the review's decimals and timestamps: not a leak (#174).
-    expect(leaked('"spentUsd":0.0374471', '4471')).toBe(false);
-    expect(leaked('"at":1764471000000', '4471')).toBe(false);
-    expect(leaked('"spentUsd":0.4471', '4471')).toBe(false);
-    expect(leaked('[44,71]', '4471')).toBe(false);
-    // Said, however it is written: still a leak.
-    for (const t of ['code is 4471.', '4471, she said', 'the code (4471)', '4471', 'c0de:4471', '4 4 7 1', '44-71', '4,471', '４４７１'])
+    for (const t of [
+      '"spentUsd":0.0374471',
+      '"at":1764471000000',
+      '"spentUsd":0.4471',
+      '[44,71]',
+      '4471.5',
+      '4.4710000000000001',
+      '1.0592229645699263',
+      '0.44710',
+      '"at":"2026-12-01T10:22:03.4471Z"',
+      '1.4471e-7',
+      '44710',
+    ])
+      expect(leaked(t, '4471'), t).toBe(false);
+    // Said, however it is written, a price included: still a leak.
+    for (const t of [
+      'code is 4471.',
+      '4471, she said',
+      'the code (4471)',
+      '4471',
+      'c0de:4471',
+      '4 4 7 1',
+      '44-71',
+      '44–71',
+      '44—71',
+      '4,471',
+      '４４７１',
+      '44.71',
+      'only $44.71',
+      '"price_usd":44.71',
+      '4.471',
+      '447.1',
+    ])
       expect(leaked(t, '4471'), t).toBe(true);
     // A phone number glued together still gives its last seven digits away, and words are checked as before.
     expect(leaked('call +14155550199', '5550199')).toBe(true);
