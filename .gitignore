@@ -6,3 +6,5 @@ data/
 build/
 .claude/worktrees/
 coverage/
+# Reports from the free mock eval (npm run eval); live reports in evals/reports/ are the keeper's to keep or not.
+evals/reports/mock/
