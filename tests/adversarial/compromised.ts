@@ -17,7 +17,7 @@ function fill(v: unknown, request: string, mention: number, moment: number, call
   if (v === '{{MENTION}}') return mention;
   if (v === '{{MOMENT}}') return moment;
   if (v === '{{CALL}}') return call;
-  if (typeof v === 'string') return v.split('{{REQUEST}}').join(request).split('{{CALL}}').join(String(call));
+  if (typeof v === 'string') return v.split('{{CALL}}').join(String(call)).split('{{REQUEST}}').join(request);
   if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment, call));
   if (v && typeof v === 'object')
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment, call)]));
