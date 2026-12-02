@@ -176,6 +176,7 @@ export interface AgentState {
   travel: Travel | null;
   needs: Needs;
   goal: string;
+  goalSetAt?: number; // epoch ms; missing in saves from before it was recorded
   sleepUntil: number; // epoch ms
   thinkingMode: ThinkingMode;
   lastSaid: { text: string; at: number } | null;

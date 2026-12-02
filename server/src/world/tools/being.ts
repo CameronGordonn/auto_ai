@@ -178,10 +178,11 @@ export const beingTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ world, agent: a, input }) => {
+    run: ({ world, agent: a, input, now }) => {
       a.goal = String(input.goal ?? '')
         .slice(0, 300)
         .trim();
+      a.goalSetAt = now;
       world.agentChanged();
       world.emit({ type: 'action', actor: 'agent', text: `New goal: ${a.goal}` });
       return okr('goal set');
