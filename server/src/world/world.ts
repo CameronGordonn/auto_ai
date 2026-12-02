@@ -13,6 +13,7 @@ import type {
 } from '../../../shared/types.js';
 import { SEED_FORM } from '../../../shared/form.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
 import { LOCATIONS, initialItems } from './map.js';
 
@@ -109,6 +110,8 @@ export class World {
   readonly structures = new Map<string, Structure>();
   readonly plants = new Map<string, Plant>();
   readonly visitors = new Map<string, VisitorRecord>();
+  /** Work it holds across days (#192). */
+  readonly projects: Projects;
   /** Names of visitors connected right now (display name → connection count). */
   readonly present = new Map<string, number>();
   agent: AgentState;
@@ -125,6 +128,7 @@ export class World {
     private db: DB,
     now = Date.now(),
   ) {
+    this.projects = new Projects(db);
     for (const l of LOCATIONS) this.locations.set(l.id, { ...l, neighbors: [...l.neighbors] });
     // Places and paths the being made.
     for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) this.locations.set(l.id, { ...l, neighbors: [] });

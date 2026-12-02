@@ -12,7 +12,7 @@ export const ACTIVITIES = {
   making: 'making things (art, photographs, writing, music, building, places)',
   people: 'talking with people (here or online), gifts and notes',
   shop: 'your shop',
-  self: 'your journal, memory, goal and settings',
+  self: 'your journal, memory, goal, projects and settings',
   abilities: 'abilities and rituals',
 } as const;
 export type Activity = keyof typeof ACTIVITIES;
@@ -55,6 +55,9 @@ const BY_TOOL: Record<string, Activity> = {
   remember: 'self',
   set_goal: 'self',
   set_thinking_mode: 'self',
+  start_project: 'self',
+  advance_project: 'self',
+  set_aside_project: 'self',
   propose_ability: 'abilities',
   perform_ritual: 'abilities',
 };

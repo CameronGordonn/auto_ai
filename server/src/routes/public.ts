@@ -226,6 +226,8 @@ export function publicRoutes({
     },
     { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
     { method: 'GET', path: '/api/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    // Titles and progress only (checked as public text when written); its notes and reasons stay private.
+    { method: 'GET', path: '/api/projects', handle: ({ res }) => json(res, 200, world.projects.publicList(20)) },
     {
       method: 'GET',
       path: /^\/api\/thank-you-card(-square)?\.png$/,

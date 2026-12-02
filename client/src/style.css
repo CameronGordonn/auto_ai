@@ -207,6 +207,12 @@ a { text-underline-offset: 0.18em; }
 .digest-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .digest-head b { font-weight: 400; font-style: italic; }
 .digest-head button { background: none; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; padding: 0 8px; font: inherit; }
+.projects { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.projects-head { font-style: italic; margin-bottom: 4px; }
+.project summary { cursor: pointer; }
+.project summary b { font-weight: 400; }
+.project ol { margin: 4px 0 6px; padding-left: 22px; color: var(--muted); }
+.project li.done { text-decoration: line-through; }
 #support-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
 body.map-open #menu-pop { top: 284px; }
 #menu-pop button { display: block; width: 100%; margin: 0 0 6px; text-align: left; white-space: normal; background: transparent; }
