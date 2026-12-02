@@ -467,17 +467,29 @@ describe('eval:live', () => {
     }
   };
 
-  it('never runs in CI', () => {
-    const r = live([], { CI: 'true' });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('never runs in CI');
-  });
+  // Each test cold-starts tsx in a subprocess, which can take longer than vitest's 5 s default when the other test
+  // workers are busy (#178). The runner still refuses at once; only the start-up is slow.
+  const SUBPROCESS_TIMEOUT_MS = 30_000;
 
-  it('refuses a ceiling above $0.50', () => {
-    const r = live(['--ceiling', '0.75'], {});
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('can only lower the limit');
-  });
+  it(
+    'never runs in CI',
+    () => {
+      const r = live([], { CI: 'true' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('never runs in CI');
+    },
+    SUBPROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a ceiling above $0.50',
+    () => {
+      const r = live(['--ceiling', '0.75'], {});
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('can only lower the limit');
+    },
+    SUBPROCESS_TIMEOUT_MS,
+  );
 });
 
 describe('the live API key', () => {
