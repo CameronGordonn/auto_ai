@@ -103,6 +103,14 @@ export class MockProvider implements LLMProvider {
     } else if (toolNames.has('reflect')) {
       thought = 'Looking back on things.';
       calls.push({ name: 'reflect', input: { insights: ['Quiet places help me think.'], likes: ['shells'], dislikes: ['being hungry'] } });
+    } else if (toolNames.has('tidy_memories')) {
+      // Merges memories that say exactly the same thing; retires nothing.
+      thought = 'Tidying up before the new day.';
+      const byText = new Map<string, number[]>();
+      for (const m of req.perception.matchAll(/^\[(\d+)\] \([^)]*\) (.+)$/gm))
+        byText.set(m[2], [...(byText.get(m[2]) ?? []), Number(m[1])]);
+      const merge = [...byText].filter(([, ids]) => ids.length > 1).map(([text, ids]) => ({ ids, text }));
+      calls.push({ name: 'tidy_memories', input: { merge, retire: [] } });
     } else {
       // Pull ids out of the perception text so the mock behaves plausibly.
       const exits = [...req.perception.matchAll(/\[([a-z]+)\]/g)].map((m) => m[1]);

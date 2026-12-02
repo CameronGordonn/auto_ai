@@ -455,7 +455,7 @@ interface MomentCall {
 interface Moment {
   id: number;
   at: number;
-  kind: 'moment' | 'reflection';
+  kind: 'moment' | 'reflection' | 'tidy';
   mode: string;
   model: string;
   costUsd: number;
@@ -463,6 +463,11 @@ interface Moment {
   calls: MomentCall[];
 }
 type MomentSummary = Parameters<typeof momentsLine>[0];
+const MOMENT_LABEL: Record<Moment['kind'], string> = {
+  moment: 'A moment',
+  reflection: 'A reflection',
+  tidy: 'Its nightly tidy of its memory',
+};
 
 /** Each moment: its thought, a chip per tool call (red when it failed), and what the failures said. */
 async function renderMoments() {
@@ -485,7 +490,7 @@ async function renderMoments() {
             ? `<details><summary>Arguments and results</summary><pre>${m.calls.map((c) => `${esc(c.name)} ${esc(c.args)}\n  → ${c.ok ? '' : 'failed: '}${esc(c.result)}`).join('\n')}</pre></details>`
             : '';
           return (
-            `<div class="post"><p class="meta">${m.kind === 'reflection' ? 'A reflection' : 'A moment'}, ${when(m.at)}, ${esc(m.mode)} on ${esc(m.model)}, ${smallUsd(m.costUsd)}.</p>` +
+            `<div class="post"><p class="meta">${MOMENT_LABEL[m.kind] ?? 'A moment'}, ${when(m.at)}, ${esc(m.mode)} on ${esc(m.model)}, ${smallUsd(m.costUsd)}.</p>` +
             (m.thought ? `<p class="text">${esc(m.thought)}</p>` : '') +
             (chips ? `<div class="row">${chips}</div>` : '<p class="meta">No tool calls.</p>') +
             failures +

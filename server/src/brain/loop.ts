@@ -14,7 +14,8 @@ import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
 import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyText, type Tally } from './tally.js';
 import type { World } from '../world/world.js';
 import type { Memory } from './memory.js';
-import { birthSystemPrompt, perception, shopSummary, systemPrompt } from './prompt.js';
+import { applyTidy, TIDY_MIN_MEMORIES, TIDY_SHOWN, TIDY_TOOL, tidyPerception } from './consolidate.js';
+import { birthSystemPrompt, MODE_COST_HINT, perception, relTime, shopSummary, systemPrompt } from './prompt.js';
 import { traceCall, type TraceCall, type TraceKind, type Traces } from './traces.js';
 import { envNumber } from '../settings.js';
 
@@ -161,7 +162,18 @@ export class Brain {
       }
       return;
     }
-    if (a.mode === 'sleeping') return;
+    if (a.mode === 'sleeping') {
+      // Asleep, it can still tidy its memory once the night turns (one call, charged like any other).
+      this.busy = true;
+      try {
+        await this.maybeConsolidate(now);
+      } catch (err) {
+        console.error('[brain] error while tidying memory:', err);
+      } finally {
+        this.busy = false;
+      }
+      return;
+    }
     // Something happened while it was idling: think as soon as the normal interval allows.
     if (this.nudged && a.mode === 'awake') this.nextThinkAt = Math.min(this.nextThinkAt, this.lastThoughtAt + this.opts.thinkIntervalMs);
     if (a.mode === 'awake' && (a.travel || now < this.nextThinkAt)) return;
@@ -392,6 +404,70 @@ export class Brain {
           : null;
     if (trigger) await this.reflect(now, undefined, trigger);
     await this.maybeLookBack(now);
+    await this.maybeConsolidate(now);
+  }
+
+  /**
+   * Once a night (#191), asleep or on its first moment after midnight, it tidies its own memory: memories that say the
+   * same thing become one, and ones the facts now contradict are retired, so stale memories stop winning recall.
+   * Skipped when it is hibernating, when the call could break the daily cap, or when there is little to tidy.
+   */
+  async maybeConsolidate(now = Date.now()): Promise<boolean> {
+    const mode = this.world.agent.mode;
+    if (mode !== 'awake' && mode !== 'sleeping') return false;
+    const today = localDay(now);
+    const last = kvGet<string>(this.db, 'last_tidy');
+    if (last === today) return false;
+    // Once a night whatever happens below, so a skip or a failed call isn't retried until the next night.
+    kvSet(this.db, 'last_tidy', today);
+    if (last === undefined) return false; // its first night starts at the next midnight
+    const wallet = this.ledger.status(now);
+    if (wallet.hibernating || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
+    if (this.memory.count() < TIDY_MIN_MEMORIES) return false;
+
+    const shown = this.memory.strongest(TIDY_SHOWN, now);
+    const a = this.world.agent;
+    const works = this.studio.list(6);
+    const facts = [
+      shopSummary(this.gateway.shopReport(now)),
+      this.gateway.reviewSummary(now),
+      `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
+      `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
+    ];
+    const d = await this.call(
+      {
+        system: systemPrompt(
+          this.world,
+          this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+        ),
+        perception: tidyPerception(shown, facts, now),
+        tools: [TIDY_TOOL],
+        mode: 'quick',
+      },
+      now,
+    );
+    const call = d.calls.find((c) => c.name === TIDY_TOOL.name);
+    if (!call) {
+      this.trace('tidy', 'quick', d, [traceCall(TIDY_TOOL.name, {}, false, `it did not call ${TIDY_TOOL.name}`)], now);
+      return true;
+    }
+    const out = applyTidy(call.input, {
+      memory: this.memory,
+      shown: new Map(shown.map((m) => [m.id, m])),
+      beliefs: this.state.beliefs,
+      publicCheck: (text) => this.privacy?.check(text, now) ?? null, // links are refused in applyTidy itself
+      now,
+    });
+    this.trace(
+      'tidy',
+      'quick',
+      d,
+      out.calls.length ? out.calls : [traceCall(TIDY_TOOL.name, call.input, true, 'kept everything as it was')],
+      now,
+    );
+    this.state.beliefs = dedupe(out.beliefs);
+    this.saveState();
+    return true;
   }
 
   /**
@@ -493,6 +569,12 @@ export class Brain {
     }
     this.saveState();
   }
+}
+
+/** The local date, as "2026-12-02": a new one each midnight. */
+export function localDay(now: number): string {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** The most recent Sunday 18:00 (local time) at or before now. */
