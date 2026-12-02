@@ -1,5 +1,5 @@
 // Long-term memory stream (after "Generative Agents", Park et al. 2023):
-// retrieval score = recency + importance + relevance.
+// retrieval score = recency + importance + relevance (BM25 over a stemmed full-text index of memories, see db.ts).
 import type { DB } from '../db.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
@@ -24,12 +24,32 @@ export function tokens(s: string): Set<string> {
   );
 }
 
-export function relevance(query: Set<string>, text: string): number {
-  if (!query.size) return 0;
-  const t = tokens(text);
-  let hit = 0;
-  for (const w of query) if (t.has(w)) hit++;
-  return hit / Math.sqrt(query.size * Math.max(1, t.size));
+/**
+ * The words of a situation as a full-text query that can never be read as FTS syntax: each word quoted, joined by OR.
+ * Letters and digits only, so quotes, `*`, `-`, `:`, brackets and NEAR/AND/NOT are plain words or gone (and no word can
+ * hold a `"` to escape). Undefined if nothing is left to search for.
+ */
+export function ftsQuery(situation: string): string | undefined {
+  const words = new Set(
+    situation
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 1 && !STOP.has(w)),
+  );
+  return words.size ? [...words].map((w) => `"${w}"`).join(' OR ') : undefined;
+}
+
+/**
+ * BM25 scores (0 for no match, growing with each matched word, rare words counting most) as 0..1: each over the best
+ * score plus RELEVANCE_DAMPING. Within one situation the order is BM25's; the best match nears 1 only when it is strong,
+ * so a situation whose best hit is one common word gives little. Tuned on a real world (606 memories, Dec 2026): the
+ * best match per situation lands near 0.8 and a typical match near 0.1, as the old word-overlap score did.
+ */
+export const RELEVANCE_DAMPING = 10;
+export function relevanceFromBm25(scores: Map<number, number>): Map<number, number> {
+  let best = 0; // a loop, not Math.max(...): spreading a very large map would overflow the stack
+  for (const s of scores.values()) if (s > best) best = s;
+  return new Map([...scores].map(([id, s]) => [id, s > 0 ? s / (best + RELEVANCE_DAMPING) : 0]));
 }
 
 export function recency(now: number, lastAccessed: number): number {
@@ -37,8 +57,9 @@ export function recency(now: number, lastAccessed: number): number {
   return Math.pow(0.99, hours); // ~0.79 after a day, ~0.19 after a week
 }
 
-export function score(m: Pick<MemoryRow, 'importance' | 'last_accessed' | 'text'>, query: Set<string>, now: number): number {
-  return recency(now, m.last_accessed) + m.importance / 10 + 2 * relevance(query, m.text);
+/** relevance is 0..1 (see relevanceFromBm25). */
+export function score(m: Pick<MemoryRow, 'importance' | 'last_accessed'>, relevance: number, now: number): number {
+  return recency(now, m.last_accessed) + m.importance / 10 + 2 * relevance;
 }
 
 /** How much two memories say the same thing: shared words over all their words (0..1). */
@@ -75,6 +96,9 @@ export function varied(scored: Array<{ m: MemoryRow; s: number }>, k: number): M
   return chosen.map((x) => x.m);
 }
 
+/** The memories recall weighs: the most recent 2000 plus all important ones; plenty for a single being. */
+const CANDIDATE = 'id IN (SELECT id FROM memories ORDER BY id DESC LIMIT 2000) OR importance >= 7';
+
 export class Memory {
   constructor(private db: DB) {}
 
@@ -86,22 +110,32 @@ export class Memory {
 
   /** Top-k memories for a query; marks them as accessed. */
   recall(query: string, k: number, now = Date.now()): MemoryRow[] {
-    // Score the most recent 2000 plus all important ones; plenty for a single being.
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM memories WHERE id IN (
-           SELECT id FROM memories ORDER BY id DESC LIMIT 2000
-         ) OR importance >= 7`,
-      )
-      .all() as MemoryRow[];
-    const q = tokens(query);
+    const rows = this.db.prepare(`SELECT * FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
+    const rel = this.relevance(query);
     const top = varied(
-      rows.map((m) => ({ m, s: score(m, q, now) })),
+      rows.map((m) => ({ m, s: score(m, rel.get(m.id) ?? 0, now) })),
       k,
     );
     const touch = this.db.prepare('UPDATE memories SET last_accessed = ? WHERE id = ?');
     for (const m of top) touch.run(now, m.id);
     return top.sort((a, b) => a.at - b.at);
+  }
+
+  /**
+   * How well each memory recall weighs matches a situation (0..1), from the full-text index; memories that don't match
+   * are left out. BM25's word weights still come from every memory.
+   */
+  relevance(situation: string): Map<number, number> {
+    const match = ftsQuery(situation);
+    if (!match) return new Map();
+    // bm25() is lower for a better match, so it is negated: 0 for no match, larger for a better one.
+    const rows = this.db
+      .prepare(
+        `SELECT rowid AS id, -bm25(memories_fts) AS s FROM memories_fts
+         WHERE memories_fts MATCH ? AND +rowid IN (SELECT id FROM memories WHERE ${CANDIDATE})`,
+      )
+      .all(match) as Array<{ id: number; s: number }>;
+    return relevanceFromBm25(new Map(rows.map((r) => [r.id, r.s])));
   }
 
   /** A reflection it no longer holds: still remembered, but no longer kept to the fore (importance at most 4). */
