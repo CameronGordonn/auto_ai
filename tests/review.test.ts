@@ -180,7 +180,8 @@ describe('the week in numbers', () => {
     expect(text).toContain(
       "What you earned covered what you spent. On your busiest day's spending with no earnings, it would last about 32 days.",
     );
-    expect(text).toContain('Visitors opened your music 4 times (1 work).');
+    expect(text).toContain("In your island's Studio, visitors looked at your music 4 times (1 work).");
+    expect(text).not.toMatch(/opened/); // page views, never "opened": it read that as "nothing is open in the shop"
     // What would cover its thinking: the listing's one real sale left $2.10.
     expect(r.money.breakEven?.sale).toMatchObject({ priceUsd: 2, keptUsd: 2.1, listed: true });
     expect(text).toMatch(
@@ -294,10 +295,11 @@ describe('the week in numbers', () => {
     expect(text).toContain(
       "it lasts about 25 days before you hibernate, until around 2027-02-11; at your busiest day's pace with no earnings, about 3.",
     );
-    expect(text).toContain('Visitors opened your writing 7 times (2 works), your art 1 time (1 work).');
+    expect(text).toContain("In your island's Studio, visitors looked at your writing 7 times (2 works), your art 1 time (1 work).");
     expect(text).toContain(
-      'Compared with the week before: visits 3 (was 1), works made 2 (was 1), works opened 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).',
+      'Compared with the week before: visits 3 (was 1), works made 2 (was 1), works looked at on your island 8 (was 0), clicks to buy 0 (was 1), spent $2.00 (was $1.00), earned $0.00 (was $0.50).',
     );
+    expect(text).not.toMatch(/opened/);
   });
 });
 
