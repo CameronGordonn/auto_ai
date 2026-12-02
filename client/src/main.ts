@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import type { XZ } from '../../shared/spots';
 import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
@@ -13,6 +14,7 @@ import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
+import { HANDOFF_S, handoff, IslandClock, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
@@ -94,6 +96,12 @@ let creature: Creature | null = null;
 let creatureFormKey = '';
 const shownPos = new THREE.Vector3();
 let shownHeading = 0;
+/** The island's clock, from the server's time of day, so every visitor sees it potter about in the same way. */
+const islandClock = new IslandClock();
+/** Where the scene last aimed it, what it was doing then, and a glide from there when that changes. */
+let aimed: XZ | null = null;
+let doing = '';
+let glide: { from: XZ; at: number } | null = null;
 
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
@@ -493,6 +501,7 @@ function connect() {
     else if (m.type === 'agent') {
       agent = m.agent;
       dayPhase = m.dayPhase;
+      islandClock.observe(m.dayPhase, performance.now());
       ensureCreature(agent);
       renderAgent(agent);
     } else if (m.type === 'items') world?.setItems(m.items as Item[]);
@@ -542,6 +551,8 @@ function onSnapshot(s: WorldSnapshot) {
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   agent = s.agent;
   dayPhase = s.dayPhase;
+  islandClock.observe(s.dayPhase, performance.now());
+  aimed = null; // a fresh snapshot puts it straight where it is
   shownPos.set(...s.agent.position);
   ensureCreature(agent);
   renderAgent(agent);
@@ -669,9 +680,28 @@ renderer.setAnimationLoop((ts) => {
   const dt = Math.min(timer.getDelta(), 0.1);
   const t = timer.getElapsed();
   if (world && agent && creature) {
-    target.set(...agent.position);
+    // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route.
+    const place = snapshotLocations.get(agent.locationId);
+    const clock = islandClock.now(performance.now());
+    const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null;
+    const home: XZ = [agent.position[0], agent.position[2]];
+    const pose = idle
+      ? wanderPose({ place: place!, home, locomotion: agent.identity.form.locomotion, idle, clock: clock! })
+      : { at: home, heading: null, moving: false };
+    const now = agent.travel ? 'travel' : idle ? 'idle' : 'still';
+    if (now !== doing) {
+      if (aimed) glide = { from: aimed, at: t };
+      doing = now;
+    }
+    let aim = pose.at;
+    if (glide) {
+      aim = handoff(glide.from, aim, t - glide.at);
+      if (t - glide.at > HANDOFF_S) glide = null;
+    }
+    aimed = aim;
+    target.set(aim[0], agent.position[1], aim[1]);
     shownPos.lerp(target, 1 - Math.exp(-dt * 6));
-    let dh = agent.heading - shownHeading;
+    let dh = (pose.heading ?? agent.heading) - shownHeading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     shownHeading += dh * (1 - Math.exp(-dt * 5));
     const asleep = agent.mode !== 'awake';
@@ -682,7 +712,7 @@ renderer.setAnimationLoop((ts) => {
       shownPos.z,
     );
     creature.group.rotation.y = shownHeading;
-    creature.update(asleep ? t * 0.3 : t, !!agent.travel, asleep);
+    creature.update(asleep ? t * 0.3 : t, !!agent.travel || pose.moving, asleep);
     creature.setNight(world.night());
     world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : dayPhase, t);
     if (t - themeClock > 1) {
