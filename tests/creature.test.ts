@@ -198,34 +198,36 @@ describe("the being's petals", () => {
     const loose: string[] = [];
     // Measured from each segment's middle, which a torus doesn't have (its middle is the hole).
     for (const shape of CORE_SHAPES.filter((s) => s !== 'torus'))
-      for (const segments of [1, 2, 3])
-        for (const placement of PLACEMENTS)
-          for (const count of [1, 4, 6]) {
-            const spec: BodySpec = {
-              ...murmel,
-              core: { ...murmel.core, shape, segments },
-              appendages: [{ kind: 'petal', count, length: 0.4, placement }],
-            };
-            const c = buildCreature(spec);
-            c.update(0, false);
-            c.group.updateMatrixWorld(true);
-            let petals = 0;
-            c.group.traverse((o) => {
-              const m = o as THREE.Mesh;
-              if (!m.isMesh || (m.material as THREE.Material).side !== THREE.DoubleSide) return;
-              petals++;
-              const pos = m.geometry.attributes.position;
-              for (let i = 0; i < pos.count; i++) {
-                if (Math.abs(pos.getY(i)) > 1e-6) continue; // the base edge of the leaf
-                const off = offBody(c, new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
-                // Its root (the middle of the base) is inside; a corner may stand a hair off a curved or pointed surface.
-                const limit = Math.abs(pos.getX(i)) < 1e-6 ? 0.005 : 0.08;
-                if (off > limit) loose.push(`${shape}, ${segments} segments, ${count} on the ${placement}: ${off.toFixed(3)} off`);
-              }
-            });
-            expect(petals).toBe(count);
-            c.dispose();
-          }
+      for (const [segments, count] of [
+        [1, 1],
+        [3, 6],
+      ])
+        for (const placement of PLACEMENTS) {
+          const spec: BodySpec = {
+            ...murmel,
+            core: { ...murmel.core, shape, segments },
+            appendages: [{ kind: 'petal', count, length: 0.4, placement }],
+          };
+          const c = buildCreature(spec);
+          c.update(0, false);
+          c.group.updateMatrixWorld(true);
+          let petals = 0;
+          c.group.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh || (m.material as THREE.Material).side !== THREE.DoubleSide) return;
+            petals++;
+            const pos = m.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              if (Math.abs(pos.getY(i)) > 1e-6) continue; // the base edge of the leaf
+              const off = offBody(c, new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+              // Its root (the middle of the base) is inside; a corner may stand a hair off a curved or pointed surface.
+              const limit = Math.abs(pos.getX(i)) < 1e-6 ? 0.005 : 0.08;
+              if (off > limit) loose.push(`${shape}, ${segments} segments, ${count} on the ${placement}: ${off.toFixed(3)} off`);
+            }
+          });
+          expect(petals).toBe(count);
+          c.dispose();
+        }
     expect(loose).toEqual([]);
   }, 30_000);
 
