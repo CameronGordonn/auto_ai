@@ -5,6 +5,7 @@ import type { ToolCall, ToolDef } from '../llm/provider.js';
 import { abilityTools } from './tools/abilities.js';
 import { beingTools } from './tools/being.js';
 import { buildingTools } from './tools/building.js';
+import { landmarkTools } from './tools/landmarks.js';
 import { makingTools } from './tools/making.js';
 import { projectTools } from './tools/projects.js';
 import { shopTools } from './tools/shop.js';
@@ -30,6 +31,7 @@ export {
 /** Every tool, in the order the model sees them. */
 const TOOLS: Tool[] = [
   ...beingTools,
+  ...landmarkTools,
   ...makingTools,
   ...shopTools,
   ...socialTools,

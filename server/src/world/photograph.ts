@@ -16,6 +16,8 @@ const COAST = 49;
 const EYE = 1.6;
 /** How far from a place's middle its edge is, where the being stands to look out. */
 const EDGE = 7.5;
+/** How many degrees wider a photograph is from the top of a landmark it climbed. */
+export const VANTAGE_WIDER = 20;
 
 /** The same hash the island scene uses to lay things out, so a photograph matches what visitors see. */
 export function hash(s: string): number {
@@ -295,7 +297,15 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number)
   const ground = here.position[1];
   let eye: Vec3;
   let facing: number;
-  if (aim === 'here') {
+  let fov: number = FRAMINGS[framing];
+  const up = world.vantageAt(here.id, now);
+  if (up !== null) {
+    // From the top of the landmark it climbed: looking out over the hamlet ('here') or one way, and wider.
+    const [x, z] = [here.position[0], here.position[2]];
+    facing = aim === 'here' ? (Math.hypot(x, z) > 4 ? Math.atan2(-z, -x) : Math.PI / 2) : COMPASS_ANGLE[aim];
+    eye = [x + Math.cos(facing) * 1.6, ground + up, z + Math.sin(facing) * 1.6];
+    fov += VANTAGE_WIDER;
+  } else if (aim === 'here') {
     // Stand on the island side of the place, looking out past it, so the sea is behind it.
     const [x, z] = [here.position[0], here.position[2]];
     const out = Math.hypot(x, z) > 4 ? Math.atan2(z, x) : Math.PI / 2;
@@ -362,7 +372,7 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number)
     scene: {
       eye,
       facing,
-      fov: FRAMINGS[framing],
+      fov,
       sky: skyAtHour(phase * 24),
       dayPhase: phase,
       coast: COAST,

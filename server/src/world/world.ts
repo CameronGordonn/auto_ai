@@ -139,6 +139,10 @@ export class World {
   private metToday = { day: '', total: 0 };
   /** The island's own weather seed, kept so a restart doesn't change the weather. */
   readonly weatherSeed: number;
+  /** Up a landmark (the Signal Tower), seeing from its top until then; in memory, and ended by setting off. */
+  vantage: { locationId: string; height: number; until: number } | null = null;
+  /** When it last used each place's landmark (in memory). */
+  readonly landmarkUsedAt = new Map<string, number>();
 
   constructor(
     private db: DB,
@@ -341,6 +345,31 @@ export class World {
     if (this.agent.locationId === id) this.standClear(); // a bigger centerpiece may now reach where it stood
   }
 
+  /** Standing at its place's standing spot (shared/spots.ts), not travelling: where it can use the landmark. */
+  atStandingSpot(): boolean {
+    const a = this.agent;
+    const l = this.locations.get(a.locationId);
+    if (a.travel || !l) return false;
+    const d = Math.hypot(a.position[0] - l.position[0], a.position[2] - l.position[2]);
+    return d >= footprint(l) - 1e-6 && d <= standRadius(l) + 0.5;
+  }
+
+  /** How high it sees from at this place now, if it climbed its landmark; else null. */
+  vantageAt(locationId: string, now: number): number | null {
+    const v = this.vantage;
+    return v && v.locationId === locationId && now < v.until && !this.agent.travel ? v.height : null;
+  }
+
+  /** The newest of the last `scan` events that matches, or undefined. */
+  lastEvent(match: (e: WorldEvent) => boolean, scan = 1000): WorldEvent | undefined {
+    return this.eventsWhere(match, scan)[0];
+  }
+
+  /** Of the last `scan` events, those that match, newest first: one read for several lookups. */
+  eventsWhere(match: (e: WorldEvent) => boolean, scan = 1000): WorldEvent[] {
+    return recentEvents(this.db, scan).reverse().filter(match);
+  }
+
   /** While it is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over. */
   standClear(): void {
     const a = this.agent;
@@ -444,6 +473,7 @@ export class World {
     const near = Math.hypot(stood[0] - here.position[0], stood[1] - here.position[2]) <= standRadius(here) + 2;
     const start = near ? outside(here, stood) : standingSpot(here, this.loc(path[1]), this.places());
     this.agent.travel = { path, leg: 0, legProgress: 0, start };
+    this.vantage = null; // it climbs down to set off
     this.agentChanged();
     return path;
   }

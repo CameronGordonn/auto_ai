@@ -126,7 +126,7 @@ export const makingTools: Tool[] = [
         now,
       );
       return okr(
-        `took photograph #${photo.id} (${shot.scene.sky}${weatherNote}, ${framing}). In the picture: ${inIt}.` +
+        `took photograph #${photo.id} (${shot.scene.sky}${weatherNote}, ${framing}${world.vantageAt(a.locationId, now) !== null ? ', from up high' : ''}). In the picture: ${inIt}.` +
           repeatNote(ctx, title, photo.id),
       );
     },

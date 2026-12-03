@@ -24,6 +24,7 @@ const BY_TOOL: Record<string, Activity> = {
   move_to: 'moving',
   look_around: 'looking',
   recall_visitor: 'looking',
+  use_landmark: 'looking',
   pick_up: 'handling',
   drop: 'handling',
   create_artwork: 'making',

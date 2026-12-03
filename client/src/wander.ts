@@ -195,3 +195,52 @@ export class IslandClock {
     return this.offset === null ? null : localMs / 1000 + this.offset;
   }
 }
+
+/** How the scene shows it using a landmark (server/src/world/tools/landmarks.ts): climbing it, leaning in, crouching. */
+export type LandmarkUse = 'lean' | 'climb' | 'crouch';
+/** Seconds each use shows for. */
+export const USE_S: Record<LandmarkUse, number> = { climb: 26, lean: 3.5, crouch: 3.5 };
+/** How high it climbs, in metres: onto the railed gallery round the Signal Tower's lantern (gfx/landmarks.ts). */
+export const CLIMB_M = 14.4;
+
+export interface UsePose {
+  /** Metres above where it would be. */
+  lift: number;
+  /** Radians leaning forward. */
+  lean: number;
+  /** Its height, as a share of its usual. */
+  squash: number;
+  /** How far it has gone in from where it stands to hold on to the landmark: 0 not at all, 1 right up against it. */
+  reach: number;
+}
+
+/**
+ * How far from the Signal Tower's middle it holds on at a given height: outside the stone base on the ground, close
+ * to the tapering shaft as it climbs, and inside the gallery's rail at the top (gfx/landmarks.ts: base radius 2.5 and
+ * 0.9 high, shaft 1.25 tapering to 0.75, gallery rail 1.42 at 14.35 m), with room for its body.
+ */
+export function climbRadius(lift: number): number {
+  return 3 - 1.1 * Math.min(1, lift / 1.2) - (0.45 * lift) / CLIMB_M;
+}
+
+/** Where it is on the ground while climbing: from where it stands, in toward the landmark as far as `reach`. */
+export function climbAt(place: Place, home: XZ, pose: UsePose): XZ {
+  const [cx, cz] = [place.position[0], place.position[2]];
+  const d = Math.hypot(home[0] - cx, home[1] - cz);
+  if (d < 1e-6) return home;
+  const r = d + (climbRadius(pose.lift) - d) * pose.reach;
+  return [cx + ((home[0] - cx) / d) * r, cz + ((home[1] - cz) / d) * r];
+}
+
+/** Its pose `since` seconds into using a landmark, or null once that is over. */
+export function usePose(use: LandmarkUse, since: number): UsePose | null {
+  if (since < 0 || since >= USE_S[use]) return null;
+  const bump = Math.sin((since / USE_S[use]) * Math.PI); // 0, up to 1, back to 0
+  if (use === 'lean') return { lift: 0, lean: 0.4 * bump, squash: 1, reach: 0 };
+  if (use === 'crouch') return { lift: 0, lean: 0.15 * bump, squash: 1 - 0.3 * bump, reach: 0 };
+  // First the glide back to its spot from wherever it had wandered (HANDOFF_S); then in to the foot of the tower and
+  // up it over 5 s, a long look from the top, then down and back out again.
+  const up = since - HANDOFF_S;
+  const k = up < 0 ? 0 : up < 5 ? up / 5 : since > USE_S.climb - 5 ? (USE_S.climb - since) / 5 : 1;
+  return { lift: CLIMB_M * smooth(Math.max(0, (k - 0.2) / 0.8)), lean: 0, squash: 1, reach: smooth(Math.min(1, k / 0.2)) };
+}

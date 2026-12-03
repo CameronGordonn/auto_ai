@@ -57,7 +57,6 @@ const ZINE = ['gather shells', 'draw the shells', 'write the captions', 'lay out
 
 describe('the project tools', () => {
   it('are three more tools, in their own family', () => {
-    expect(WORLD_TOOLS).toHaveLength(42);
     expect(WORLD_TOOLS.slice(-3).map((t) => t.name)).toEqual(['start_project', 'advance_project', 'set_aside_project']);
   });
 

@@ -5,8 +5,12 @@ import {
   MOVE_MAX_S,
   PACE,
   SLOT_S,
+  CLIMB_M,
+  climbAt,
+  USE_S,
   handoff,
   seeded,
+  usePose,
   wanderPose,
   wanderReach,
   type WanderInput,
@@ -158,5 +162,53 @@ describe("the island's clock", () => {
     expect(c.now(2000)).toBeCloseTo(86_401);
     c.observe(10 / 86_400, 60_000); // the laptop slept: the readings jump
     expect(c.now(60_000)).toBeCloseTo(86_410);
+  });
+});
+
+describe('using a landmark (the scene)', () => {
+  it('leans in, crouches and climbs without jumps, then is back as it was', () => {
+    for (const use of ['lean', 'crouch', 'climb'] as const) {
+      expect(usePose(use, -0.1)).toBeNull();
+      expect(usePose(use, USE_S[use])).toBeNull();
+      const start = usePose(use, 0)!;
+      expect(start.lift).toBeCloseTo(0);
+      expect(start.lean).toBeCloseTo(0);
+      expect(start.squash).toBeCloseTo(1);
+      for (let t = 0; t + 1 / 60 < USE_S[use]; t += 1 / 60) {
+        const [a, b] = [usePose(use, t)!, usePose(use, t + 1 / 60)!];
+        expect(Math.abs(a.lift - b.lift)).toBeLessThan(0.1);
+        expect(Math.abs(a.lean - b.lean)).toBeLessThan(0.02);
+        expect(Math.abs(a.squash - b.squash)).toBeLessThan(0.02);
+      }
+      const end = usePose(use, USE_S[use] - 1e-3)!;
+      expect(end.lift).toBeCloseTo(0, 2);
+      expect(end.lean).toBeCloseTo(0, 2);
+      expect(end.squash).toBeCloseTo(1, 2);
+    }
+    expect(usePose('lean', USE_S.lean / 2)!.lean).toBeCloseTo(0.4);
+    expect(usePose('crouch', USE_S.crouch / 2)!.squash).toBeCloseTo(0.7);
+    expect(usePose('climb', USE_S.climb / 2)!.lift).toBeCloseTo(CLIMB_M);
+  });
+
+  it('climbs the tower, not the air beside it: in to the foot first, then up close to the shaft, onto the gallery', () => {
+    const tower = LOCATIONS.find((l) => l.id === 'tower')!;
+    const home = standingSpot(tower);
+    const r = (p: XZ) => Math.hypot(p[0] - tower.position[0], p[1] - tower.position[2]);
+    // Not off the ground until it has glided back to its spot from wherever it had wandered.
+    for (let t = 0; t < HANDOFF_S; t += 0.1) expect(usePose('climb', t)).toMatchObject({ lift: 0, reach: 0 });
+    let last = usePose('climb', 0)!;
+    expect(r(climbAt(tower, home, last))).toBeCloseTo(r(home));
+    for (let t = 1 / 60; t < USE_S.climb; t += 1 / 60) {
+      const p = usePose('climb', t)!;
+      expect(Math.abs(p.reach - last.reach)).toBeLessThan(0.05);
+      // Off the ground only once it is at the foot, and close in all the way up (the shaft is at most 1.25 m round).
+      if (p.lift > 0) expect(p.reach).toBeCloseTo(1);
+      if (p.lift > 1.2) expect(r(climbAt(tower, home, p))).toBeLessThan(2);
+      expect(r(climbAt(tower, home, p))).toBeGreaterThan(1.25);
+      last = p;
+    }
+    const top = usePose('climb', USE_S.climb / 2)!;
+    expect(r(climbAt(tower, home, top))).toBeLessThan(1.5); // inside the gallery's rail
+    expect(r(climbAt(tower, home, usePose('climb', USE_S.climb - 1e-3)!))).toBeCloseTo(r(home), 1);
   });
 });
