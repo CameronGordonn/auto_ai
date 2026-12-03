@@ -1,7 +1,8 @@
 // A trace of each model call the brain makes: what it thought, which tools it called with what, and whether they worked.
 // For the keeper's desk only (routes/admin.ts). Thoughts and tool results can quote visitors or mentions, so nothing
 // here may ever reach a public route, the review, the digest or the feed (rule 6). Kept for 14 days, pruned on write.
-import { ownedByBeing, type DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 
 /** A moment, a reflection, or its nightly tidy of its memory (#191). */
 export type TraceKind = 'moment' | 'reflection' | 'tidy';
@@ -59,10 +60,16 @@ export function traceCall(name: string, input: unknown, ok: boolean, result: str
 }
 
 export class Traces {
+  /** The SQL condition for this being's rows. */
+  private readonly mine: string;
+
   constructor(
     private db: DB,
     private keepDays = TRACE_KEEP_DAYS,
+    /** Whose moments these are (#186); Murmel's unless another is named. */
+    readonly being: BeingId = MURMEL,
   ) {
+    this.mine = ofBeing(being);
     db.exec(`
       CREATE TABLE IF NOT EXISTS moments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,8 +88,8 @@ export class Traces {
     const failed = t.calls.filter((c) => !c.ok).length;
     this.db
       .prepare(
-        `INSERT INTO moments (at, kind, mode, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, thought, calls, failed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO moments (at, kind, mode, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, thought, calls, failed, being)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         t.at,
@@ -97,15 +104,16 @@ export class Traces {
         t.thought,
         JSON.stringify(t.calls),
         failed,
+        this.being,
       );
-    this.db.prepare('DELETE FROM moments WHERE at < ?').run(t.at - this.keepDays * DAY_MS);
+    this.db.prepare(`DELETE FROM moments WHERE ${this.mine} AND at < ?`).run(t.at - this.keepDays * DAY_MS);
   }
 
   /** Newest first. With failedOnly, only traces where at least one tool call failed. */
   list(opts: { limit?: number; failedOnly?: boolean } = {}): Trace[] {
     const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 50) || 50));
     const rows = this.db
-      .prepare(`SELECT * FROM moments ${opts.failedOnly ? 'WHERE failed > 0' : ''} ORDER BY at DESC, id DESC LIMIT ?`)
+      .prepare(`SELECT * FROM moments WHERE ${this.mine}${opts.failedOnly ? ' AND failed > 0' : ''} ORDER BY at DESC, id DESC LIMIT ?`)
       .all(limit) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       id: Number(r.id),
@@ -125,7 +133,7 @@ export class Traces {
 
   /** The last 24 hours at a glance. */
   summary(now = Date.now()): TraceSummary {
-    const rows = this.db.prepare('SELECT calls, cost_usd FROM moments WHERE at >= ?').all(now - DAY_MS) as Array<{
+    const rows = this.db.prepare(`SELECT calls, cost_usd FROM moments WHERE ${this.mine} AND at >= ?`).all(now - DAY_MS) as Array<{
       calls: string;
       cost_usd: number;
     }>;

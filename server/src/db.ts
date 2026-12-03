@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { MURMEL } from '../../shared/beings.js';
+import { MURMEL, isBeingId, type BeingId } from '../../shared/beings.js';
 import type { WorldEvent } from '../../shared/types.js';
 
 export type DB = Database.Database;
@@ -46,6 +46,14 @@ export function ownedByBeing(db: DB, table: string): void {
 }
 
 /**
+ * The SQL condition for one being's rows: `being = '<id>'`. The id is checked first, so it can never carry SQL.
+ */
+export function ofBeing(being: BeingId): string {
+  if (!isBeingId(being)) throw new Error(`not a being id: ${JSON.stringify(being)}`);
+  return `being = '${being}'`;
+}
+
+/**
  * A memory its nightly tidy retired (#191) stays in the table, marked with when and why; recall leaves it out.
  * Older worlds get the two columns added on start.
  */
@@ -81,6 +89,12 @@ function indexMemories(db: DB): void {
     db.exec("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')");
   }
 }
+
+/**
+ * A being's own kv key (#186). Murmel keeps the plain key it had before beings had ids, so an older world and its
+ * backups read the same; any later being's key has its id after a colon.
+ */
+export const keyOf = (being: BeingId, key: string): string => (being === MURMEL ? key : `${key}:${being}`);
 
 export function kvGet<T>(db: DB, key: string): T | undefined {
   const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined;

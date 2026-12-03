@@ -25,7 +25,7 @@ import {
   standingSpot,
   standRadius,
 } from '../../../shared/spots.js';
-import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
@@ -118,11 +118,8 @@ export const WILD_FOOD: Array<{ kind: string; name: string; description: string;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/**
- * The key a being's state is saved under. Murmel keeps the key it had before beings had ids, so a world from
- * before #186 (and its backups) reads the same; any later being gets a key of its own.
- */
-export const beingKey = (id: BeingId): string => (id === MURMEL ? 'agent' : `agent:${id}`);
+/** The key a being's state is saved under: `agent` for Murmel, as before #186, and `agent:<id>` for any other. */
+export const beingKey = (id: BeingId): string => keyOf(id, 'agent');
 
 export class World {
   readonly locations = new Map<string, Location>();

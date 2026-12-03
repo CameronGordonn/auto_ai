@@ -1,6 +1,7 @@
 // Long-term memory stream (after "Generative Agents", Park et al. 2023):
 // retrieval score = recency + importance + relevance (BM25 over a stemmed full-text index of memories, see db.ts).
-import type { DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, type DB } from '../db.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
 
@@ -107,10 +108,21 @@ export function varied(scored: Array<{ m: MemoryRow; s: number }>, k: number): M
  * The memories recall weighs: the most recent 2000 plus all important ones; plenty for a single being. Never a retired
  * one (#191): this one clause serves both the scorer's rows and the full-text match.
  */
-const CANDIDATE = '(id IN (SELECT id FROM memories ORDER BY id DESC LIMIT 2000) OR importance >= 7) AND retired_at IS NULL';
+/** Recall's candidates among one being's memories: its latest 2000, or any it holds important, and not retired. */
+const candidate = (mine: string) =>
+  `${mine} AND (id IN (SELECT id FROM memories WHERE ${mine} ORDER BY id DESC LIMIT 2000) OR importance >= 7) AND retired_at IS NULL`;
 
 export class Memory {
-  constructor(private db: DB) {}
+  /** The SQL condition for this being's rows. */
+  private readonly mine: string;
+
+  /** One being's memories and journal (#186); Murmel's unless another is named. */
+  constructor(
+    private db: DB,
+    readonly being: BeingId = MURMEL,
+  ) {
+    this.mine = ofBeing(being);
+  }
 
   add(kind: MemoryKind, text: string, importance: number, now = Date.now()): number {
     return this.insert({ kind, text, importance, at: now, last_accessed: now });
@@ -119,19 +131,19 @@ export class Memory {
   /** A memory with its own times (a merged one keeps the times of what it merged). Returns its id. */
   insert(m: Pick<MemoryRow, 'kind' | 'text' | 'importance' | 'at' | 'last_accessed'>): number {
     const info = this.db
-      .prepare('INSERT INTO memories (at, kind, text, importance, last_accessed) VALUES (?, ?, ?, ?, ?)')
-      .run(m.at, m.kind, m.text, m.importance, m.last_accessed);
+      .prepare('INSERT INTO memories (at, kind, text, importance, last_accessed, being) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(m.at, m.kind, m.text, m.importance, m.last_accessed, this.being);
     return Number(info.lastInsertRowid);
   }
 
   /** Memories that are not retired. */
   count(): number {
-    return (this.db.prepare('SELECT count(*) AS n FROM memories WHERE retired_at IS NULL').get() as { n: number }).n;
+    return (this.db.prepare(`SELECT count(*) AS n FROM memories WHERE ${this.mine} AND retired_at IS NULL`).get() as { n: number }).n;
   }
 
   /** The n memories that weigh most in recall before any situation is known: importance plus recency. Oldest first. */
   strongest(n: number, now = Date.now()): MemoryRow[] {
-    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${candidate(this.mine)}`).all() as MemoryRow[];
     return rows
       .map((m) => ({ m, s: score(m, 0, now) }))
       .sort((a, b) => b.s - a.s || b.m.id - a.m.id)
@@ -141,23 +153,25 @@ export class Memory {
   }
 
   get(id: number): MemoryRow | undefined {
-    return this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE id = ?`).get(id) as MemoryRow | undefined;
+    return this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE id = ? AND ${this.mine}`).get(id) as MemoryRow | undefined;
   }
 
   /** Marks a memory retired: kept in the record with why, but never recalled again. */
   retire(id: number, why: string, now = Date.now()): void {
-    this.db.prepare('UPDATE memories SET retired_at = ?, retired_why = ? WHERE id = ? AND retired_at IS NULL').run(now, why, id);
+    this.db
+      .prepare(`UPDATE memories SET retired_at = ?, retired_why = ? WHERE id = ? AND ${this.mine} AND retired_at IS NULL`)
+      .run(now, why, id);
   }
 
   /** Top-k memories for a query; marks them as accessed. */
   recall(query: string, k: number, now = Date.now()): MemoryRow[] {
-    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${candidate(this.mine)}`).all() as MemoryRow[];
     const rel = this.relevance(query);
     const top = varied(
       rows.map((m) => ({ m, s: score(m, rel.get(m.id) ?? 0, now) })),
       k,
     );
-    const touch = this.db.prepare('UPDATE memories SET last_accessed = ? WHERE id = ?');
+    const touch = this.db.prepare(`UPDATE memories SET last_accessed = ? WHERE id = ? AND ${this.mine}`);
     for (const m of top) touch.run(now, m.id);
     return top.sort((a, b) => a.at - b.at);
   }
@@ -173,7 +187,7 @@ export class Memory {
     const rows = this.db
       .prepare(
         `SELECT rowid AS id, -bm25(memories_fts) AS s FROM memories_fts
-         WHERE memories_fts MATCH ? AND +rowid IN (SELECT id FROM memories WHERE ${CANDIDATE})`,
+         WHERE memories_fts MATCH ? AND +rowid IN (SELECT id FROM memories WHERE ${candidate(this.mine)})`,
       )
       .all(match) as Array<{ id: number; s: number }>;
     return relevanceFromBm25(new Map(rows.map((r) => [r.id, r.s])));
@@ -181,17 +195,23 @@ export class Memory {
 
   /** A reflection it no longer holds: still remembered, but no longer kept to the fore (importance at most 4). */
   fade(text: string): void {
-    this.db.prepare("UPDATE memories SET importance = MIN(importance, 4) WHERE kind = 'reflection' AND text = ?").run(text);
+    this.db
+      .prepare(`UPDATE memories SET importance = MIN(importance, 4) WHERE ${this.mine} AND kind = 'reflection' AND text = ?`)
+      .run(text);
   }
 
   since(at: number): MemoryRow[] {
-    return this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE at > ? AND retired_at IS NULL ORDER BY at`).all(at) as MemoryRow[];
+    return this.db
+      .prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${this.mine} AND at > ? AND retired_at IS NULL ORDER BY at`)
+      .all(at) as MemoryRow[];
   }
 
   /** Sum of importance of non-reflection memories since a time; drives reflection. */
   importanceSince(at: number): number {
     const row = this.db
-      .prepare("SELECT COALESCE(SUM(importance), 0) AS s FROM memories WHERE at > ? AND kind != 'reflection' AND retired_at IS NULL")
+      .prepare(
+        `SELECT COALESCE(SUM(importance), 0) AS s FROM memories WHERE ${this.mine} AND at > ? AND kind != 'reflection' AND retired_at IS NULL`,
+      )
       .get(at) as {
       s: number;
     };
@@ -199,13 +219,16 @@ export class Memory {
   }
 
   addJournal(text: string, now = Date.now()): void {
-    this.db.prepare('INSERT INTO journal (at, text) VALUES (?, ?)').run(now, text);
+    this.db.prepare('INSERT INTO journal (at, text, being) VALUES (?, ?, ?)').run(now, text, this.being);
     this.add('event', `I wrote in my journal: ${text.slice(0, 300)}`, 4, now);
   }
 
   journal(limit = 20): Array<{ at: number; text: string }> {
     return (
-      this.db.prepare('SELECT at, text FROM journal ORDER BY id DESC LIMIT ?').all(limit) as Array<{ at: number; text: string }>
+      this.db.prepare(`SELECT at, text FROM journal WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit) as Array<{
+        at: number;
+        text: string;
+      }>
     ).reverse();
   }
 }

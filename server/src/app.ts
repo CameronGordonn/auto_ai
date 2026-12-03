@@ -5,10 +5,12 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
-import { Brain, brainOptionsFromEnv, type Decider } from './brain/loop.js';
+import { MURMEL } from '../../shared/beings.js';
+import { beingSettings } from './beings.js';
+import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
-import { configFromEnv, Ledger } from './economy/ledger.js';
+import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
@@ -106,11 +108,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
 
   const db = openDb(env.DB_PATH ?? 'data/world.db');
   const world = new World(db);
-  const memory = new Memory(db);
-  const ledger = new Ledger(db, configFromEnv(env));
+  // One being for now (#186): Murmel, with the server's settings as its own.
+  const murmel = beingSettings(env, MURMEL);
+  const memory = new Memory(db, murmel.id);
+  const ledger = new Ledger(db, murmel.ledger, Date.now(), murmel.id);
   const studio = new Studio(db);
   const metrics = new Metrics(db);
-  const traces = new Traces(db);
+  const traces = new Traces(db, undefined, murmel.id);
   const github = GitHubPublisher.fromEnv(env);
   const gumroad = GumroadPublisher.fromEnv(env, github ? (name, png) => github.hostPreview(name, png) : undefined);
   const tell = (text: string, importance: number) => {
@@ -143,8 +147,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       click: deskUrl,
       tags: ['sparkles'],
     });
-  const router = new Router(env);
-  const brain = new Brain(db, world, memory, ledger, overrides.decider ?? router, studio, gateway, abilities, brainOptionsFromEnv(env));
+  const router = new Router(murmel.env);
+  const brain = new Brain(db, world, memory, ledger, overrides.decider ?? router, studio, gateway, abilities, murmel.brain);
 
   // Its own social accounts (created by the keeper; credentials stay in the clients). Posts pass the rules
   // in gateway/social/policy.ts and go out automatically; the keeper can pause or take posts down.

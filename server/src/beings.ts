@@ -1,0 +1,33 @@
+// Each being's keeper-set settings (#186): which models it thinks with, its pace, and its wallet's daily cap.
+// Murmel's are the server's settings as they have always been. A later being (#187) reads the same settings with its
+// id in front (WREN_DAILY_CAP_USD, WREN_BRAIN_ALL, ...) and falls back to the shared ones: the same knobs a funder
+// might one day set (#183).
+import { MURMEL, isBeingId, type BeingId } from '../../shared/beings.js';
+import { brainOptionsFromEnv, type BrainOptions } from './brain/loop.js';
+import { configFromEnv, type LedgerConfig } from './economy/ledger.js';
+
+type Env = Record<string, string | undefined>;
+
+export interface BeingSettings {
+  id: BeingId;
+  /** The settings as this being reads them; its model choice (BRAIN_ALL, BRAIN_QUICK, ...) is read from here. */
+  env: Env;
+  /** Its pace: how often it thinks, and how it reflects. */
+  brain: BrainOptions;
+  /** Its wallet: start, daily cap and hibernation. */
+  ledger: LedgerConfig;
+}
+
+/** The settings with this being's own (`<ID>_<KEY>`) over the shared ones. Murmel's are the shared ones, unchanged. */
+export function envFor(env: Env, id: BeingId): Env {
+  if (!isBeingId(id)) throw new Error(`not a being id: ${JSON.stringify(id)}`);
+  if (id === MURMEL) return env;
+  const prefix = `${id.toUpperCase().replace(/-/g, '_')}_`;
+  const own = Object.entries(env).filter(([k]) => k.startsWith(prefix));
+  return { ...env, ...Object.fromEntries(own.map(([k, v]) => [k.slice(prefix.length), v])) };
+}
+
+export function beingSettings(env: Env, id: BeingId = MURMEL): BeingSettings {
+  const mine = envFor(env, id);
+  return { id, env: mine, brain: brainOptionsFromEnv(mine), ledger: configFromEnv(mine) };
+}
