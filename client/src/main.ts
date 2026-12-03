@@ -479,6 +479,7 @@ if (sharedWork !== null) openStudio();
 let ws: WebSocket | null = null;
 const send = (m: ClientMessage) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 const snapshotLocations = new Map<string, WorldSnapshot['locations'][number]>();
+let snapshotSeen = false;
 
 function storedName(): string {
   try {
@@ -552,8 +553,12 @@ function onSnapshot(s: WorldSnapshot) {
   agent = s.agent;
   dayPhase = s.dayPhase;
   islandClock.observe(s.dayPhase, performance.now());
-  aimed = null; // a fresh snapshot puts it straight where it is
-  shownPos.set(...s.agent.position);
+  // The first snapshot puts it straight where it is; after a reconnect it carries on from where it is shown.
+  if (!snapshotSeen) {
+    snapshotSeen = true;
+    aimed = null;
+    shownPos.set(...s.agent.position);
+  }
   ensureCreature(agent);
   renderAgent(agent);
   feed.innerHTML = '';
@@ -686,7 +691,14 @@ renderer.setAnimationLoop((ts) => {
     const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null;
     const home: XZ = [agent.position[0], agent.position[2]];
     const pose = idle
-      ? wanderPose({ place: place!, home, locomotion: agent.identity.form.locomotion, idle, clock: clock! })
+      ? wanderPose({
+          place: place!,
+          home,
+          others: [...snapshotLocations.values()].filter((o) => o !== place),
+          locomotion: agent.identity.form.locomotion,
+          idle,
+          clock: clock!,
+        })
       : { at: home, heading: null, moving: false };
     const now = agent.travel ? 'travel' : idle ? 'idle' : 'still';
     if (now !== doing) {

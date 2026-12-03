@@ -18,7 +18,8 @@ import { LOCATIONS } from '../server/src/world/map';
 const byId = new Map(LOCATIONS.map((l) => [l.id, l]));
 const at = (id: string, from?: string): WanderInput => {
   const place = byId.get(id)!;
-  return { place, home: standingSpot(place, from ? byId.get(from) : null), locomotion: 'float', idle: true, clock: 0 };
+  const others = LOCATIONS.filter((l) => l !== place);
+  return { place, home: standingSpot(place, from ? byId.get(from) : null, LOCATIONS), others, locomotion: 'float', idle: true, clock: 0 };
 };
 const dist = (p: XZ, q: XZ) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 const middle = (input: WanderInput): XZ => [input.place.position[0], input.place.position[2]];
@@ -49,18 +50,33 @@ describe('wandering round its place', () => {
     expect(sides.filter((s) => s < 0).length).toBeGreaterThan(8);
   });
 
-  it('stays outside the landmark and within reach of its spot, for every place, way of moving and moment', () => {
+  it("stays outside its landmark and every other place's, and within reach of its spot, wherever it came from, however it moves", () => {
     for (const l of LOCATIONS)
-      for (const from of [undefined, ...l.neighbors])
+      for (const from of [undefined, ...LOCATIONS.filter((o) => o !== l).map((o) => o.id)])
         for (const locomotion of LOCOMOTIONS) {
           const input = { ...at(l.id, from), locomotion };
           const reach = wanderReach(input.place, input.home);
+          let clearance = Infinity;
+          let farthest = 0;
           for (let clock = 0; clock < 400; clock += 0.7) {
-            const d = dist(wanderPose({ ...input, clock }).at, middle(input));
-            expect(d).toBeGreaterThanOrEqual(footprint(l));
-            expect(d).toBeLessThanOrEqual(reach + 1e-9);
+            const p = wanderPose({ ...input, clock }).at;
+            for (const o of LOCATIONS) clearance = Math.min(clearance, dist(p, [o.position[0], o.position[2]]) - footprint(o));
+            farthest = Math.max(farthest, dist(p, middle(input)));
           }
+          expect(clearance, `${l.id} from ${from} by ${locomotion}`).toBeGreaterThanOrEqual(0);
+          expect(farthest).toBeLessThanOrEqual(reach + 1e-9);
         }
+  });
+
+  it('keeps clear of the Tide Pool beside the Drift Library, where the two stand close', () => {
+    // The spot an old save from before standing spots lands on at the library.
+    const input = at('library');
+    const pool = byId.get('tidepool')!;
+    for (const locomotion of LOCOMOTIONS)
+      for (let clock = 0; clock < 2000; clock += 0.5)
+        expect(dist(wanderPose({ ...input, locomotion, clock }).at, [pool.position[0], pool.position[2]])).toBeGreaterThanOrEqual(
+          footprint(pool),
+        );
   });
 
   it('moves smoothly at an unhurried pace that suits its body, and pauses in every slot', () => {

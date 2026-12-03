@@ -3,6 +3,7 @@
 // Pure, and seeded from the place and the island's clock (never Math.random), so every visitor sees the same thing.
 import { type XZ, footprint, headingTo } from '../../shared/spots';
 import type { Locomotion, Location } from '../../shared/types';
+import { mix32 } from '../../shared/mix';
 import { hash } from './gfx/noise';
 
 /** Seconds in each slot of the island's clock: a drift to a new point, then a pause there. Divides a day evenly. */
@@ -15,7 +16,7 @@ export const BAND = 0.6;
 export const PACE: Record<Locomotion, number> = { fly: 1.6, swim: 1.2, roll: 1.2, hop: 1, float: 0.8, crawl: 0.5 };
 /** Seconds to glide from where it had wandered onto its route (or back to its spot), and from its spot into wandering. */
 export const HANDOFF_S = 1.5;
-/** Room kept between its body and the landmark however it drifts. */
+/** Room kept between its body and any landmark however it drifts. */
 const CLEAR = 0.3;
 const DAY_S = 86400;
 
@@ -25,6 +26,8 @@ export interface WanderInput {
   place: Place;
   /** Where the server has it standing: its standing spot at the place. */
   home: XZ;
+  /** The island's other places, whose landmarks it keeps clear of too. */
+  others: readonly Place[];
   locomotion: Locomotion;
   /** Awake and not travelling; otherwise it stays put at home. */
   idle: boolean;
@@ -47,28 +50,89 @@ export function wanderReach(place: Place, home: XZ): number {
 
 /**
  * A number in [0, 1) from a key, well spread even for keys that differ only in their last digits (consecutive slots):
- * the scene's string hash, then a finishing mix (MurmurHash3's), since the hash alone barely moves its top bits there.
+ * the scene's string hash, then a finishing mix, since the hash alone barely moves its top bits there.
  */
 export function seeded(key: string): number {
-  let h = Math.floor(hash(key) * 4294967296) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  return mix32(Math.floor(hash(key) * 4294967296)) / 4294967296;
 }
 
-/** The point it drifts to in one slot, in polar form round the place: [angle, distance from the middle]. */
-function waypoint(input: WanderInput, slot: number): [number, number] {
-  const { place, home, locomotion } = input;
+/** A point round the place in polar form: [angle, distance from the middle]. */
+type Polar = [number, number];
+
+/** Whether a point keeps clear of its own landmark and every other place's, with room for its body. */
+function clear(input: WanderInput, p: XZ): boolean {
+  for (const l of [input.place, ...input.others])
+    if (Math.hypot(p[0] - l.position[0], p[1] - l.position[2]) < footprint(l) + CLEAR) return false;
+  return true;
+}
+
+const at = (place: Place, [a, r]: Polar): XZ => [place.position[0] + Math.cos(a) * r, place.position[2] + Math.sin(a) * r];
+
+/** Whether the polar line from `p` to `q` (angle and distance changing together) keeps clear all the way. */
+function clearWay(input: WanderInput, p: Polar, q: Polar): boolean {
+  const da = Math.atan2(Math.sin(q[0] - p[0]), Math.cos(q[0] - p[0]));
+  const steps = Math.max(2, Math.ceil((Math.abs(da) * Math.max(p[1], q[1]) + Math.abs(q[1] - p[1])) / 0.2));
+  for (let i = 0; i <= steps; i++) {
+    const k = i / steps;
+    if (!clear(input, at(input.place, [p[0] + da * k, p[1] + (q[1] - p[1]) * k]))) return false;
+  }
+  return true;
+}
+
+/** Where it stands, in polar form round its place. */
+function homePolar({ place, home }: WanderInput): Polar {
   const [cx, cz] = [place.position[0], place.position[2]];
-  const r0 = Math.hypot(home[0] - cx, home[1] - cz);
-  const a0 = Math.atan2(home[1] - cz, home[0] - cx);
+  return [Math.atan2(home[1] - cz, home[0] - cx), Math.hypot(home[0] - cx, home[1] - cz)];
+}
+
+/**
+ * The point it drifts to in one slot. Seeded round its spot, then drawn back toward the spot as far as it takes for
+ * the whole way out from the spot to keep clear of every landmark, its neighbours' included; at worst, the spot itself.
+ */
+function waypoint(input: WanderInput, slot: number): Polar {
+  const { place, locomotion } = input;
+  const [a0, r0] = homePolar(input);
   const key = `${place.id}:${slot}`;
   // Slower bodies keep closer to their spot, so each drift fits in its slot at their pace.
   const arc = Math.max(1, (PACE[locomotion] * MOVE_MAX_S) / 2);
   const spread = Math.min(1.2, arc / Math.max(r0, 1));
   const a = a0 + (seeded(key) * 2 - 1) * spread;
   const r = Math.max(footprint(place) + CLEAR, r0 + (seeded(key + ':r') * 2 - 1) * BAND);
-  return [a, r];
+  for (let k = 1; k > 0; k -= 0.125) {
+    const p: Polar = [a0 + (a - a0) * k, r0 + (r - r0) * k];
+    if (clearWay(input, [a0, r0], p)) return p;
+  }
+  return [a0, r0];
+}
+
+/** One slot's drift: the way from the last slot's point to this one's (through its spot if straight across is not clear), and whether it then looks at the landmark. */
+interface Drift {
+  way: Polar[];
+  look: boolean;
+}
+
+/** The last slot worked out, so a frame only does the work when the slot changes. */
+let lastDrift: { key: string; drift: Drift } | null = null;
+
+function driftFor(input: WanderInput, slot: number): Drift {
+  const { place, home, locomotion, others } = input;
+  const key = [place.id, home.join(), locomotion, slot, ...others.map((o) => `${o.id}@${o.position.join()}:${footprint(o)}`)].join('|');
+  if (lastDrift?.key === key) return lastDrift.drift;
+  const from = waypoint(input, (slot - 1 + DAY_S / SLOT_S) % (DAY_S / SLOT_S));
+  const to = waypoint(input, slot);
+  const way = clearWay(input, from, to) ? [from, to] : [from, homePolar(input), to];
+  const drift = { way, look: seeded(`${place.id}:${slot}:look`) < 0.5 };
+  lastDrift = { key, drift };
+  return drift;
+}
+
+/** The length of one polar step, and the point a share `k` along it. */
+function polarStep(place: Place, p: Polar, q: Polar) {
+  const da = Math.atan2(Math.sin(q[0] - p[0]), Math.cos(q[0] - p[0]));
+  return {
+    length: Math.hypot(da * (p[1] + q[1]) * 0.5, q[1] - p[1]),
+    point: (k: number): XZ => at(place, [p[0] + da * k, p[1] + (q[1] - p[1]) * k]),
+  };
 }
 
 const smooth = (k: number) => k * k * (3 - 2 * k);
@@ -81,20 +145,25 @@ export function wanderPose(input: WanderInput): WanderPose {
   const t = ((clock % DAY_S) + DAY_S) % DAY_S;
   const slot = Math.floor(t / SLOT_S);
   const into = t - slot * SLOT_S;
-  const [a1, r1] = waypoint(input, (slot - 1 + DAY_S / SLOT_S) % (DAY_S / SLOT_S));
-  const [a2, r2] = waypoint(input, slot);
-  const da = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
-  const dist = Math.hypot(da * (r1 + r2) * 0.5, r2 - r1);
+  const { way, look } = driftFor(input, slot);
+  const steps = way.slice(1).map((q, i) => polarStep(place, way[i], q));
+  const dist = steps.reduce((s, x) => s + x.length, 0);
   const moveS = Math.min(MOVE_MAX_S, dist / PACE[locomotion]);
   const k = moveS > 1e-3 ? smooth(Math.min(1, into / moveS)) : 1;
   // Round the ring, never across the landmark: angle and distance from the middle change together.
-  const polar = (q: number): XZ => [cx + Math.cos(a1 + da * q) * (r1 + (r2 - r1) * q), cz + Math.sin(a1 + da * q) * (r1 + (r2 - r1) * q)];
-  const at = polar(k);
+  const along = (q: number): XZ => {
+    let left = Math.max(0, Math.min(1, q)) * dist;
+    for (const s of steps) {
+      if (left <= s.length || s === steps[steps.length - 1]) return s.point(s.length > 1e-9 ? Math.min(1, left / s.length) : 1);
+      left -= s.length;
+    }
+    return at(place, way[way.length - 1]);
+  };
+  const here = along(k);
   const moving = into < moveS && dist > 0.05;
-  if (moving) return { at, heading: headingTo(polar(Math.max(0, k - 0.01)), polar(Math.min(1, k + 0.01))), moving };
+  if (moving) return { at: here, heading: headingTo(along(Math.max(0, k - 0.01)), along(Math.min(1, k + 0.01))), moving };
   // Pausing: now and then it turns to look at the landmark; otherwise it keeps facing the way it went.
-  const look = seeded(`${place.id}:${slot}:look`) < 0.5 || dist <= 0.05;
-  return { at, heading: look ? headingTo(at, [cx, cz]) : headingTo(polar(0.99), polar(1)), moving: false };
+  return { at: here, heading: look || dist <= 0.05 ? headingTo(here, [cx, cz]) : headingTo(along(0.99), along(1)), moving: false };
 }
 
 /** Glide from `from` (where it was shown) onto `to` (where it should now be) over HANDOFF_S, `since` seconds in. */
