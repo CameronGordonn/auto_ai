@@ -685,7 +685,7 @@ export class World {
 
   private routeMemo: { key: string; route: XZ[] } | null = null;
 
-  private places(): Location[] {
+  places(): Location[] {
     // What it built and planted counts too, so it never stands or walks through its own things.
     const decor = (id: string, slots: number[]) => slots.map((s) => decorPlace(this.locations.get(id)!, s));
     return [

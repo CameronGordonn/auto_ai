@@ -281,6 +281,9 @@ export function clearRoute(route: XZ[], places: readonly Place[]): boolean {
 /** The most landmarks threadThrough looks for a way round, nearest the way first, and the most steps it tries. */
 const THREAD_PLACES = 6;
 const THREAD_CHECKS = 40_000;
+/** The most built or planted things it rings besides, nearest the way first. */
+const THREAD_DECOR = 4;
+const isDecor = (l: Place) => 'id' in l && String((l as { id: unknown }).id).includes('#');
 
 /**
  * The shortest way from `p` to `q` that keeps outside every landmark, for where landmarks crowd together and going
@@ -297,10 +300,19 @@ function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
   const reach = (l: Place) => Math.min(dist(p, centre(l)), dist(q, centre(l))) - standRadius(l);
   // What it could bump into on the way, and the few landmarks nearest the way that it looks for a way round.
   const obstacles = places.filter((l) => reach(l) < span + 12);
-  const ringed = obstacles
-    .filter((l) => reach(l) < span + 4)
-    .sort((x, y) => reach(x) - reach(y))
-    .slice(0, THREAD_PLACES);
+  const near = (l: Place) => reach(l) < span + 4;
+  const byReach = (x: Place, y: Place) => reach(x) - reach(y);
+  // Real landmarks are ringed first, so what it built and planted (small clearings) never crowds one out.
+  const ringed = [
+    ...obstacles
+      .filter((l) => !isDecor(l) && near(l))
+      .sort(byReach)
+      .slice(0, THREAD_PLACES),
+    ...obstacles
+      .filter((l) => isDecor(l) && near(l))
+      .sort(byReach)
+      .slice(0, THREAD_DECOR),
+  ];
   const nodes: XZ[] = [p, q];
   const n = Math.ceil((Math.PI * 2) / ARC_STEP);
   for (const l of ringed) {

@@ -417,3 +417,35 @@ describe('standing spots keep clear of what it built and planted', () => {
       }
   });
 });
+
+describe('routes with every slot full', () => {
+  it('never cut through a real landmark, at the garden and at the busiest place', () => {
+    const busiest = [...LOCATIONS].sort((a, b) => b.neighbors.length - a.neighbors.length)[0].id;
+    for (const id of ['garden', busiest]) {
+      const world = awakeWorld();
+      for (let s = 0; s < 8; s++)
+        world.structures.set(`s${s}`, {
+          id: `s${s}`,
+          kind: 'hut',
+          name: 'x',
+          description: '',
+          color: '#887766',
+          locationId: id,
+          slot: s,
+          builtAt: 0,
+        } as never);
+      const places = world.places();
+      const real = places.filter((p) => !p.id.includes('#'));
+      for (const n of world.loc(id).neighbors)
+        for (const [a, b] of [
+          [id, n],
+          [n, id],
+        ]) {
+          const A = world.loc(a);
+          const B = world.loc(b);
+          const route = legRoute(A, B, standingSpot(A, B, places), places);
+          expect(routeDepth(route, real), `${a}→${b}`).toBeLessThanOrEqual(1e-6);
+        }
+    }
+  });
+});
