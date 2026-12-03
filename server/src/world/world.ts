@@ -13,7 +13,17 @@ import type {
   WorldSnapshot,
 } from '../../../shared/types.js';
 import { SEED_FORM } from '../../../shared/form.js';
-import { type XZ, along, facingLandmark, legRoute, outside, routeLength, standingSpot, standRadius } from '../../../shared/spots.js';
+import {
+  type XZ,
+  along,
+  facingLandmark,
+  footprint,
+  legRoute,
+  outside,
+  routeLength,
+  standingSpot,
+  standRadius,
+} from '../../../shared/spots.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { dayOf } from './digest.js';
 import { LOCATIONS, initialItems } from './map.js';
@@ -291,6 +301,7 @@ export class World {
     this.connect(fromId, loc.id);
     this.persistPlaces();
     this.worldChanged();
+    this.standClear(); // the new centerpiece may reach where it stands
     return this.loc(loc.id);
   }
 
@@ -315,13 +326,16 @@ export class World {
     if (this.agent.locationId === id) this.standClear(); // a bigger centerpiece may now reach where it stood
   }
 
-  /** While it is at a place, keep it beside the landmark, not inside it. */
+  /** While it is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over. */
   standClear(): void {
     const a = this.agent;
     const l = this.locations.get(a.locationId);
     if (a.travel || !l) return;
     const was: XZ = [a.position[0], a.position[2]];
-    const at = outside(l, was);
+    const places = this.places();
+    let at = outside(l, was);
+    const over = places.find((o) => o !== l && Math.hypot(at[0] - o.position[0], at[1] - o.position[2]) < footprint(o));
+    if (over) at = standingSpot(l, over, places); // beside both
     if (at === was) return;
     a.position = [at[0], l.position[1], at[1]];
     a.heading = facingLandmark(l, at);
@@ -412,7 +426,7 @@ export class World {
     const here = this.loc(path[0]);
     const stood: XZ = [this.agent.position[0], this.agent.position[2]];
     const near = Math.hypot(stood[0] - here.position[0], stood[1] - here.position[2]) <= standRadius(here) + 2;
-    const start = near ? outside(here, stood) : standingSpot(here, this.loc(path[1]));
+    const start = near ? outside(here, stood) : standingSpot(here, this.loc(path[1]), this.places());
     this.agent.travel = { path, leg: 0, legProgress: 0, start };
     this.agentChanged();
     return path;
@@ -593,7 +607,7 @@ export class World {
         t.legProgress = 0;
         a.locationId = t.path[t.leg];
         const here = this.loc(a.locationId);
-        const at = standingSpot(here, from);
+        const at = standingSpot(here, from, this.places());
         a.position = [at[0], here.position[1], at[1]];
         a.heading = facingLandmark(here, at);
       }
@@ -613,8 +627,18 @@ export class World {
   legRoute(t: Travel): XZ[] {
     const a = this.loc(t.path[t.leg]);
     const b = this.loc(t.path[t.leg + 1]);
-    const start = t.leg > 0 ? standingSpot(a, this.loc(t.path[t.leg - 1])) : (t.start ?? standingSpot(a, b));
-    return legRoute(a, b, start, [...this.locations.values()]);
+    const places = this.places();
+    const start = t.leg > 0 ? standingSpot(a, this.loc(t.path[t.leg - 1]), places) : (t.start ?? standingSpot(a, b, places));
+    // The same leg gives the same route until a place is founded or a centerpiece changes; keep it between ticks.
+    const key = [t.path.join('>'), t.leg, start.join(), ...places.map((l) => `${l.id}@${l.position.join()}:${footprint(l)}`)].join('|');
+    if (this.routeMemo?.key !== key) this.routeMemo = { key, route: legRoute(a, b, start, places) };
+    return this.routeMemo.route;
+  }
+
+  private routeMemo: { key: string; route: XZ[] } | null = null;
+
+  private places(): Location[] {
+    return [...this.locations.values()];
   }
 
   save(): void {

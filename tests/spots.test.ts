@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_FORM } from '../shared/form';
-import { FOOTPRINT, STAND_OFF, type XZ, along, footprint, legRoute, outside, skirt, standRadius, standingSpot } from '../shared/spots';
+import {
+  FOOTPRINT,
+  STAND_OFF,
+  type XZ,
+  along,
+  clearRoute,
+  detour,
+  footprint,
+  legRoute,
+  outside,
+  skirt,
+  standRadius,
+  standingSpot,
+} from '../shared/spots';
 import type { AgentState, DesignPart, Location } from '../shared/types';
 import { kvSet, openDb } from '../server/src/db';
 import { LOCATIONS } from '../server/src/world/map';
-import { World } from '../server/src/world/world';
+import { COMPASS, World } from '../server/src/world/world';
+import { LANDMARK_LIMITS, validateDesign } from '../server/src/world/design';
 
 const NOW = 1_800_000_000_000;
 const byId = new Map(LOCATIONS.map((l) => [l.id, l]));
@@ -17,11 +31,11 @@ const part = (at: [number, number, number], size: [number, number, number], rot:
   color: '#888888',
   material: 'stone',
 });
-const clearing = (parts: DesignPart[], ground: Location['ground'] = 'grass'): Location => ({
-  id: 'c',
+const clearing = (parts: DesignPart[], ground: Location['ground'] = 'grass', position: Location['position'] = [10, 0, 10]): Location => ({
+  id: `c${position.join(',')}`,
   name: 'C',
   description: '',
-  position: [10, 0, 10],
+  position,
   neighbors: [],
   kind: 'clearing',
   ground,
@@ -153,7 +167,44 @@ describe('travel between standing spots', () => {
         for (const p of journey(world, b.id))
           for (const l of LOCATIONS)
             expect(dist(p, l), `${a.id}→${b.id} passes inside ${l.id}`).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
+        expect(world.agent.locationId).toBe(b.id);
       }
+  });
+
+  it('keeps clear of a founded place with a big centerpiece, wherever it is founded, there and back', () => {
+    // As big as the rules allow on the ground: four blocks out at the corners, so it reaches about 8.5 m.
+    const corners = [-1, 1].flatMap((x) =>
+      [-1, 1].map((z) => ({ shape: 'box', at: [4.5 * x, 1, 4.5 * z], size: [3, 2, 3], color: '#887766', material: 'stone' })),
+    );
+    const v = validateDesign({ parts: corners }, LANDMARK_LIMITS);
+    expect(v.ok).toBe(true);
+    const design = v.ok ? v.design : { parts: [] };
+    let founded = 0;
+    for (const from of LOCATIONS)
+      for (const way of COMPASS) {
+        const world = awakeWorld();
+        const spot = world.findOpenSpot(from.id, way);
+        if (!spot) continue;
+        const id = `big-${from.id}-${way}`;
+        world.foundPlace(from.id, {
+          id,
+          name: id,
+          description: 'A big one.',
+          position: [spot[0], 0, spot[1]],
+          foundedAt: NOW,
+          ground: 'stone',
+          landmark: design,
+        });
+        expect(footprint(world.loc(id))).toBeGreaterThan(8);
+        founded++;
+        const places = [...world.locations.values()];
+        for (const to of [id, 'burrow']) {
+          const into = journey(world, to).flatMap((p) => places.filter((l) => dist(p, l) < footprint(l) - 1e-6).map((l) => l.id));
+          expect(into, `on the way to ${to}`).toEqual([]);
+          expect(world.agent.locationId).toBe(to);
+        }
+      }
+    expect(founded).toBeGreaterThan(40);
   });
 
   it('a leg through a place goes round it, not across it', () => {
@@ -171,6 +222,86 @@ describe('travel between standing spots', () => {
       crossed.some((l) => Array.from({ length: 201 }, (_, i) => along(route, i / 200).at).some((p) => dist(p, l) < footprint(l)));
     expect(inside(straight)).toBe(true); // the path itself crosses them
     expect(inside(legRoute(obs, tower, standingSpot(obs, tower), LOCATIONS))).toBe(false);
+  });
+});
+
+describe('landmarks that overlap', () => {
+  // A founded place can be as close as 11 m to another, with a centerpiece reaching 6.5 m: the two footprints overlap.
+  const near = (x: number, z: number, reach: number): Location => clearing([part([reach - 1, 1, 0], [2, 2, 0.1])], 'grass', [x, 0, z]);
+  const steps = byId.get('steps')!;
+  const close = near(steps.position[0] + 11, steps.position[2], 6.5);
+
+  it('stands off the line between them, clear of both, on the same side from either end', () => {
+    expect(dist([close.position[0], close.position[2]], steps)).toBeLessThan(footprint(steps) + footprint(close));
+    const a = standingSpot(steps, close);
+    const b = standingSpot(close, steps);
+    for (const at of [a, b]) for (const l of [steps, close]) expect(dist(at, l)).toBeGreaterThanOrEqual(footprint(l));
+    // Both to the same side of the line from the steps to the new place.
+    const side = (p: XZ) =>
+      Math.sign(
+        (close.position[0] - steps.position[0]) * (p[1] - steps.position[2]) -
+          (close.position[2] - steps.position[2]) * (p[0] - steps.position[0]),
+      );
+    expect(side(a)).toBe(side(b));
+    expect(side(a)).not.toBe(0);
+  });
+
+  it('walks between them, and past them, without going inside either', () => {
+    const both = [steps, close];
+    const routes = [
+      legRoute(steps, close, standingSpot(steps, null, both), both), // facing the middle, turned clear of the new place
+      legRoute(close, steps, standingSpot(close, steps), both),
+      legRoute(close, steps, standingSpot(close), both),
+    ];
+    for (const route of routes)
+      for (let k = 0; k <= 1; k += 0.002)
+        for (const l of both) expect(dist(along(route, k).at, l)).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
+  });
+
+  it('goes round two overlapping landmarks on its way together, without doubling back', () => {
+    const a = near(0, 0, 4);
+    const b = near(6.5, 0, 4);
+    for (const offset of [0, 0.5, -1.5]) {
+      const route = [[-20, offset] as XZ, ...detour([-20, offset], [26, offset], [a, b])];
+      let back = 0;
+      for (let i = 1; i < route.length; i++) back = Math.max(back, route[i - 1][0] - route[i][0]);
+      expect(back).toBeLessThan(0.01);
+      for (let k = 0; k <= 1; k += 0.002)
+        for (const l of [a, b]) expect(dist(along(route, k).at, l)).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
+    }
+  });
+
+  it('goes round a third landmark even when it sets off from inside the ring round it', () => {
+    const c = near(0, 0, 4);
+    const start: XZ = [standRadius(c) - 0.5, 0.2]; // inside the ring it walks round, outside the landmark
+    const route = [start, ...detour(start, [-20, 0.2], [c])];
+    for (let k = 0; k <= 1; k += 0.002) expect(dist(along(route, k).at, c)).toBeGreaterThanOrEqual(footprint(c) - 1e-6);
+  });
+
+  it('steps out of the way when a place is founded with a centerpiece reaching where it stands', () => {
+    const world = awakeWorld();
+    const stood: XZ = [world.agent.position[0], world.agent.position[2]];
+    const burrow = byId.get('burrow')!;
+    // 9 m out from the burrow, past where it stands, with a centerpiece reaching back 6.5 m over its spot.
+    const [ux, uz] = [(stood[0] - burrow.position[0]) / dist(stood, burrow), (stood[1] - burrow.position[2]) / dist(stood, burrow)];
+    const at: Location['position'] = [burrow.position[0] + ux * 11, 0, burrow.position[2] + uz * 11];
+    const big = near(at[0], at[2], 6.5);
+    expect(dist(stood, big)).toBeLessThan(footprint(big));
+    world.foundPlace('burrow', { ...big, id: 'big', name: 'Big' });
+    const now: XZ = [world.agent.position[0], world.agent.position[2]];
+    expect(dist(now, burrow)).toBeGreaterThanOrEqual(footprint(burrow));
+    expect(dist(now, big)).toBeGreaterThanOrEqual(footprint(big));
+  });
+
+  it('when crowded round by landmarks, threads the clear way between them rather than through one', () => {
+    // Three landmarks close together: going round each in turn would cut through the third.
+    const a = near(0, 0, 5);
+    const b = near(11, 0, 6);
+    const c = near(5.5, 10, 6);
+    const route = legRoute(a, b, standingSpot(a, c, [a, b, c]), [a, b, c]);
+    expect(clearRoute(route, [a, b, c])).toBe(true);
+    for (let k = 0; k <= 1; k += 0.001)
+      for (const l of [a, b, c]) expect(dist(along(route, k).at, l)).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
   });
 });
 
@@ -204,6 +335,23 @@ describe('old saves', () => {
     expect(world.agent.locationId).toBe('library');
     const end = standingSpot(byId.get('library')!, byId.get('tidepool')!);
     expect(world.agent.position[0]).toBeCloseTo(end[0]);
+  });
+
+  it('a being saved late in a later leg, with no starting point recorded, arrives', () => {
+    for (const legProgress of [0.02, 0.98]) {
+      const db = openDb(':memory:');
+      const old = World.newAgent(byId.get('steps')!.position);
+      old.mode = 'awake';
+      old.locationId = 'steps';
+      old.travel = { path: ['burrow', 'steps', 'observatory'], leg: 1, legProgress };
+      kvSet(db, 'agent', old);
+      const world = new World(db, NOW);
+      journey(world, 'observatory');
+      expect(world.agent.locationId).toBe('observatory');
+      const end = standingSpot(byId.get('observatory')!, byId.get('steps')!);
+      expect(world.agent.position[0]).toBeCloseTo(end[0]);
+      expect(world.agent.position[2]).toBeCloseTo(end[1]);
+    }
   });
 
   it('a bigger centerpiece moves it out of the way', () => {
