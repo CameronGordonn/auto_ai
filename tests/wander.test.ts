@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { HANDOFF_S, IslandClock, MOVE_MAX_S, PACE, SLOT_S, handoff, wanderPose, wanderReach, type WanderInput } from '../client/src/wander';
+import {
+  HANDOFF_S,
+  IslandClock,
+  MOVE_MAX_S,
+  PACE,
+  SLOT_S,
+  handoff,
+  seeded,
+  wanderPose,
+  wanderReach,
+  type WanderInput,
+} from '../client/src/wander';
 import { type XZ, footprint, standingSpot } from '../shared/spots';
 import { LOCOMOTIONS } from '../shared/types';
 import { LOCATIONS } from '../server/src/world/map';
@@ -20,6 +31,22 @@ describe('wandering round its place', () => {
     expect(new Set(along.map((p) => p.map((n) => n.toFixed(2)).join())).size).toBeGreaterThan(20);
     const other = { ...at('garden', 'market'), clock: 1000 };
     expect(dist(wanderPose(other).at, middle(other))).not.toBeCloseTo(dist(wanderPose({ ...a, clock: 1000 }).at, middle(a)), 3);
+  });
+
+  it('drifts to well-spread points from one slot to the next, either side of its spot', () => {
+    // Consecutive slots' keys differ only in their last digits; a weak hash would keep it on one side.
+    const vals = Array.from({ length: 200 }, (_, i) => seeded(`tower:${10_000 + i}`));
+    for (let q = 0; q < 4; q++) expect(vals.filter((v) => v >= q / 4 && v < (q + 1) / 4).length).toBeGreaterThan(30);
+    const input = at('tower', 'market');
+    const side = (clock: number) => {
+      const p = wanderPose({ ...input, clock }).at;
+      const c = middle(input);
+      const [hx, hz] = [input.home[0] - c[0], input.home[1] - c[1]];
+      return Math.sign(hx * (p[1] - c[1]) - hz * (p[0] - c[0])); // left or right of the line out to its spot
+    };
+    const sides = Array.from({ length: 40 }, (_, i) => side(5000 + i * SLOT_S + SLOT_S - 0.1));
+    expect(sides.filter((s) => s > 0).length).toBeGreaterThan(8);
+    expect(sides.filter((s) => s < 0).length).toBeGreaterThan(8);
   });
 
   it('stays outside the landmark and within reach of its spot, for every place, way of moving and moment', () => {

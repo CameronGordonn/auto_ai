@@ -45,6 +45,17 @@ export function wanderReach(place: Place, home: XZ): number {
   return Math.hypot(home[0] - place.position[0], home[1] - place.position[2]) + BAND;
 }
 
+/**
+ * A number in [0, 1) from a key, well spread even for keys that differ only in their last digits (consecutive slots):
+ * the scene's string hash, then a finishing mix (MurmurHash3's), since the hash alone barely moves its top bits there.
+ */
+export function seeded(key: string): number {
+  let h = Math.floor(hash(key) * 4294967296) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** The point it drifts to in one slot, in polar form round the place: [angle, distance from the middle]. */
 function waypoint(input: WanderInput, slot: number): [number, number] {
   const { place, home, locomotion } = input;
@@ -55,8 +66,8 @@ function waypoint(input: WanderInput, slot: number): [number, number] {
   // Slower bodies keep closer to their spot, so each drift fits in its slot at their pace.
   const arc = Math.max(1, (PACE[locomotion] * MOVE_MAX_S) / 2);
   const spread = Math.min(1.2, arc / Math.max(r0, 1));
-  const a = a0 + (hash(key) * 2 - 1) * spread;
-  const r = Math.max(footprint(place) + CLEAR, r0 + (hash(key + 'r') * 2 - 1) * BAND);
+  const a = a0 + (seeded(key) * 2 - 1) * spread;
+  const r = Math.max(footprint(place) + CLEAR, r0 + (seeded(key + ':r') * 2 - 1) * BAND);
   return [a, r];
 }
 
@@ -82,7 +93,7 @@ export function wanderPose(input: WanderInput): WanderPose {
   const moving = into < moveS && dist > 0.05;
   if (moving) return { at, heading: headingTo(polar(Math.max(0, k - 0.01)), polar(Math.min(1, k + 0.01))), moving };
   // Pausing: now and then it turns to look at the landmark; otherwise it keeps facing the way it went.
-  const look = hash(`${place.id}:${slot}:look`) < 0.5 || dist <= 0.05;
+  const look = seeded(`${place.id}:${slot}:look`) < 0.5 || dist <= 0.05;
   return { at, heading: look ? headingTo(at, [cx, cz]) : headingTo(polar(0.99), polar(1)), moving: false };
 }
 
