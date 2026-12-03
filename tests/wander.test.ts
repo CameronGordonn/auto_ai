@@ -194,6 +194,8 @@ describe('using a landmark (the scene)', () => {
     const tower = LOCATIONS.find((l) => l.id === 'tower')!;
     const home = standingSpot(tower);
     const r = (p: XZ) => Math.hypot(p[0] - tower.position[0], p[1] - tower.position[2]);
+    // Not off the ground until it has glided back to its spot from wherever it had wandered.
+    for (let t = 0; t < HANDOFF_S; t += 0.1) expect(usePose('climb', t)).toMatchObject({ lift: 0, reach: 0 });
     let last = usePose('climb', 0)!;
     expect(r(climbAt(tower, home, last))).toBeCloseTo(r(home));
     for (let t = 1 / 60; t < USE_S.climb; t += 1 / 60) {

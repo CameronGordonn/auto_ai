@@ -14,7 +14,7 @@ import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
-import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, usePose, wanderPose } from './wander';
+import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
@@ -521,8 +521,9 @@ function connect() {
       for (const o of ($('offer-where') as HTMLSelectElement).options)
         o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
     } else if (m.type === 'event') {
-      const use = m.event.data?.use as LandmarkUse | undefined;
-      if (use && typeof m.event.data?.locationId === 'string') using = { use, locationId: m.event.data.locationId, at: timer.getElapsed() };
+      const use = m.event.data?.use;
+      if (typeof use === 'string' && use in USE_S && typeof m.event.data?.locationId === 'string')
+        using = { use: use as LandmarkUse, locationId: m.event.data.locationId, at: timer.getElapsed() };
       if (m.event.id === -1) toast(m.event.text);
       else addEvent(m.event);
     }
@@ -692,7 +693,8 @@ renderer.setAnimationLoop((ts) => {
     // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route.
     const place = snapshotLocations.get(agent.locationId);
     const clock = islandClock.now(performance.now());
-    const use = using && using.locationId === agent.locationId && !agent.travel ? usePose(using.use, t - using.at) : null;
+    const use =
+      using && using.locationId === agent.locationId && !agent.travel && agent.mode === 'awake' ? usePose(using.use, t - using.at) : null;
     if (!use) using = null;
     const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null && !use;
     const home: XZ = [agent.position[0], agent.position[2]];

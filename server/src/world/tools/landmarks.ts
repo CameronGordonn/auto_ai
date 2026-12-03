@@ -1,6 +1,7 @@
 // Using the landmark of the place it stands at: each place gives something of its own, information or a view,
 // never money or a way out of the island. It must be at the place's standing spot (shared/spots.ts).
-import type { Location, WorldEvent } from '../../../../shared/types.js';
+import { mix32 } from '../../../../shared/mix.js';
+import type { Item, Location } from '../../../../shared/types.js';
 import type { Studio } from '../../studio/artifacts.js';
 import { hash } from '../photograph.js';
 import { World } from '../world.js';
@@ -27,12 +28,9 @@ const ago = (now: number, t: number) => {
   return h < 1 ? 'less than an hour' : h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`;
 };
 /** A seeded choice. The string hash barely changes its top bits between keys like "x:41" and "x:42", so mix it first. */
-const pick = <T>(list: readonly T[], key: string): T => {
-  let h = Math.floor(hash(key) * 4294967296) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return list[((h ^ (h >>> 16)) >>> 0) % list.length];
-};
+const pick = <T>(list: readonly T[], key: string): T => list[mix32(Math.floor(hash(key) * 4294967296)) % list.length];
+/** An item's name as the model reads it: a visitor's words quoted, as in perception (brain/prompt.ts). */
+const itemName = (i: Item) => (i.origin === 'visitor' ? `${JSON.stringify(i.name)} (left by a visitor)` : i.name);
 
 interface Use {
   pose: LandmarkUse;
@@ -118,11 +116,12 @@ const USES: Record<Location['kind'], Use> = {
     run: ({ ctx, world, now }) => {
       const hung = ctx.studio.exhibited();
       if (!hung.length) return 'You walk along the walls. They are bare: nothing of yours hangs here.';
+      const exhibits = world.eventsWhere((e) => !!e.data?.exhibit);
       return (
         'You walk along the walls and look at what hangs there:\n' +
         hung
           .map((w) => {
-            const put = world.lastEvent((e: WorldEvent) => !!e.data?.exhibit && e.data.artifactId === w.id);
+            const put = exhibits.find((e) => e.data?.artifactId === w.id);
             return `- slot ${w.exhibitSlot}: "${w.title}" (#${w.id})${put ? `, hung ${ago(now, put.at)} ago` : ''}`;
           })
           .join('\n')
@@ -134,7 +133,7 @@ const USES: Record<Location['kind'], Use> = {
     verb: (n, here) => `${n} curls up for a moment in ${here.name}.`,
     run: ({ world, agent: a, now }, here) => {
       const slept = world.lastEvent((e) => e.type === 'slept');
-      return `You curl up for a moment in the hollow of ${here.name}. You have ${Math.round(a.needs.energy * 100)}% of your energy${slept ? `, and last slept ${ago(now, slept.at)} ago` : ''}. It is a good place to sleep.`;
+      return `You curl up for a moment in the hollow of ${here.name}. You have ${Math.round(a.needs.energy * 100)}% of your energy${slept ? `, and last slept ${ago(now, slept.at)} ago` : ''}. This is where you sleep.`;
     },
   },
   steps: {
@@ -143,7 +142,7 @@ const USES: Record<Location['kind'], Use> = {
     run: ({ world }, here) => {
       const items = world.itemsAt(here.id);
       return items.length
-        ? `You look along the steps, under the moss. Dropped here: ${items.map((i) => `${i.name} [${i.id}]`).join(', ')}.`
+        ? `You look along the steps, under the moss. Dropped here: ${items.map((i) => `${itemName(i)} [${i.id}]`).join(', ')}.`
         : 'You look along the steps, under the moss. Nothing has been dropped here lately.';
     },
   },
@@ -167,7 +166,7 @@ const USES: Record<Location['kind'], Use> = {
       const grow = plants.length
         ? `What you planted: ${plants.map((p) => `${p.kind.replace('_', ' ')} ${p.growth >= 1 ? 'grown' : `${Math.round(p.growth * 100)}% grown`}, planted ${ago(now, p.plantedAt)} ago`).join('; ')}.`
         : 'Nothing you planted grows here.';
-      return `You crouch among the jars. ${grow} ${food.length ? `Food on the ground: ${food.map((i) => i.name).join(', ')}.` : 'No food is on the ground right now.'}`;
+      return `You crouch among the jars. ${grow} ${food.length ? `Food on the ground: ${food.map(itemName).join(', ')}.` : 'No food is on the ground right now.'}`;
     },
   },
   clearing: {
@@ -197,8 +196,12 @@ export const landmarkTools: Tool[] = [
       const here = world.loc(a.locationId);
       if (!world.atStandingSpot()) return fail(`you are not standing by the landmark of ${here.name}`);
       const last = world.landmarkUsedAt.get(here.id);
-      if (last !== undefined && now - last < LANDMARK_COOLDOWN_MS)
-        return fail(`you used ${here.name} a few minutes ago; do something else first`);
+      if (last !== undefined && now - last < LANDMARK_COOLDOWN_MS) {
+        const [was, left] = [Math.floor((now - last) / 60_000), Math.ceil((last + LANDMARK_COOLDOWN_MS - now) / 60_000)];
+        return fail(
+          `you used ${here.name} ${was} minute${was === 1 ? '' : 's'} ago; it is free again in ${left} minute${left === 1 ? '' : 's'}`,
+        );
+      }
       const use = USES[here.kind];
       const result = use.run(turn, here);
       world.landmarkUsedAt.set(here.id, now);

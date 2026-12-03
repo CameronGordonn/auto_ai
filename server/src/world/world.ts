@@ -347,7 +347,12 @@ export class World {
 
   /** The newest of the last `scan` events that matches, or undefined. */
   lastEvent(match: (e: WorldEvent) => boolean, scan = 1000): WorldEvent | undefined {
-    return recentEvents(this.db, scan).reverse().find(match);
+    return this.eventsWhere(match, scan)[0];
+  }
+
+  /** Of the last `scan` events, those that match, newest first: one read for several lookups. */
+  eventsWhere(match: (e: WorldEvent) => boolean, scan = 1000): WorldEvent[] {
+    return recentEvents(this.db, scan).reverse().filter(match);
   }
 
   /** While it is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over. */

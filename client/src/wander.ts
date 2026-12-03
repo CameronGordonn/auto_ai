@@ -238,7 +238,9 @@ export function usePose(use: LandmarkUse, since: number): UsePose | null {
   const bump = Math.sin((since / USE_S[use]) * Math.PI); // 0, up to 1, back to 0
   if (use === 'lean') return { lift: 0, lean: 0.4 * bump, squash: 1, reach: 0 };
   if (use === 'crouch') return { lift: 0, lean: 0.15 * bump, squash: 1 - 0.3 * bump, reach: 0 };
-  // In to the foot of the tower and up it over 5 s, a long look from the top, then down and back out again.
-  const k = since < 5 ? since / 5 : since > USE_S.climb - 5 ? (USE_S.climb - since) / 5 : 1;
+  // First the glide back to its spot from wherever it had wandered (HANDOFF_S); then in to the foot of the tower and
+  // up it over 5 s, a long look from the top, then down and back out again.
+  const up = since - HANDOFF_S;
+  const k = up < 0 ? 0 : up < 5 ? up / 5 : since > USE_S.climb - 5 ? (USE_S.climb - since) / 5 : 1;
   return { lift: CLIMB_M * smooth(Math.max(0, (k - 0.2) / 0.8)), lean: 0, squash: 1, reach: smooth(Math.min(1, k / 0.2)) };
 }
