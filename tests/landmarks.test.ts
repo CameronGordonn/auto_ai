@@ -113,7 +113,7 @@ describe("the island's landmarks", () => {
           [
             [2, 3.6, 2],
             [3, 1, 3],
-          ], // just overhead, except an arch, whose ends hang lower than its box
+          ], // just overhead: its bottom at 3.1 m, unless it is turned
         ] as Array<[[number, number, number], [number, number, number]]>) {
           const v = validateDesign({ parts: [{ shape, at, size, rot, color: '#888888', material: 'stone' }] }, LANDMARK_LIMITS);
           expect(v.ok, `${shape} ${rot} ${at}`).toBe(true);
