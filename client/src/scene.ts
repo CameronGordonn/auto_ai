@@ -83,7 +83,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
       const g = new THREE.Group();
       const y = ground.placeHeight(l.position[0], l.position[2]); // each place stands on its own level ground
       g.position.set(l.position[0], y, l.position[2]);
-      g.rotation.y = l.foundedAt ? 0 : hash(l.id) * Math.PI * 2;
+      g.rotation.y = l.foundedAt || l.kind === 'clearing' ? 0 : hash(l.id) * Math.PI * 2;
       buildLandmark(l, g, night);
       g.traverse((o) => {
         if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) o.castShadow = o.receiveShadow = true;

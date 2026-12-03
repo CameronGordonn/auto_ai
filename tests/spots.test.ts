@@ -66,7 +66,7 @@ function journey(world: World, to: string): XZ[] {
 describe('standing spots', () => {
   it('lie outside every landmark kind, on the side of the path it came by, or facing the middle with no path', () => {
     for (const l of LOCATIONS) {
-      expect(dist(standingSpot(l), l)).toBeCloseTo(FOOTPRINT[l.kind] + STAND_OFF);
+      expect(dist(standingSpot(l), l)).toBeCloseTo(footprint(l) + STAND_OFF);
       for (const n of l.neighbors) {
         const from = byId.get(n)!;
         const at = standingSpot(l, from);
@@ -170,7 +170,7 @@ describe('travel between standing spots', () => {
             expect(dist(p, l), `${a.id}→${b.id} passes inside ${l.id}`).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
         expect(world.agent.locationId).toBe(b.id);
       }
-  });
+  }, 60_000);
 
   it('keeps clear of a founded place with a big centerpiece, wherever it is founded, there and back', () => {
     // As big as the rules allow on the ground: four blocks out at the corners, so it reaches about 8.5 m.

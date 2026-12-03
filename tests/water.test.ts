@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Ground, seaAlpha, seaGeometry } from '../client/src/gfx/terrain';
+import { ISLAND_RADIUS } from '../shared/map';
 
 describe("the island's sea", () => {
   const ground = new Ground();
@@ -30,22 +31,22 @@ describe("the island's sea", () => {
 
   it('is turquoise over the shallows and deepens to blue out to sea', () => {
     // Just off the old round shore, where the water is shallow over sand, then open water far out.
-    const shallow = colourAt(52, 0).getHSL({ h: 0, s: 0, l: 0 });
+    const shallow = colourAt(ISLAND_RADIUS + 6, 0).getHSL({ h: 0, s: 0, l: 0 });
     const open = colourAt(400, 0).getHSL({ h: 0, s: 0, l: 0 });
     expect(shallow.l).toBeGreaterThan(open.l);
     expect(shallow.h).toBeLessThan(open.h); // greener near the shore, bluer out at sea
   });
 
   it('lets the sand show through over the shallows, but is opaque before the square seabed ends', () => {
-    expect(seaAlpha(50)).toBeLessThan(0.9);
-    expect(seaAlpha(73)).toBeCloseTo(1, 5);
+    expect(seaAlpha(ISLAND_RADIUS + 4)).toBeLessThan(0.9);
+    expect(seaAlpha(ISLAND_RADIUS + 27)).toBeCloseTo(1, 5);
     const alpha = sea.attributes.color;
     expect(alpha.itemSize).toBe(4);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      // Wherever there is no seabed under the water (beyond the 150-wide square), nothing may show through.
-      if (Math.max(Math.abs(x), Math.abs(z)) >= 75) expect(alpha.getW(i)).toBeCloseTo(1, 5);
+      // Wherever there is no seabed under the water (beyond the square, 29 m past the shore each way), nothing may show through.
+      if (Math.max(Math.abs(x), Math.abs(z)) >= ISLAND_RADIUS + 29) expect(alpha.getW(i)).toBeCloseTo(1, 5);
     }
   });
 

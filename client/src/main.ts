@@ -72,7 +72,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.minDistance = 6;
-controls.maxDistance = 110;
+controls.maxDistance = 135;
 
 let world: WorldView | null = null;
 
@@ -550,7 +550,7 @@ function onSnapshot(s: WorldSnapshot) {
     const where = $('offer-where') as HTMLSelectElement;
     where.innerHTML = s.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
     // Arrive from above the island, then glide down to it.
-    camera.position.set(45, 70, 75);
+    camera.position.set(56, 88, 94);
     controls.target.set(0, 0, 0);
     setTimeout(() => nav.findBeing(near(1.15)), 400);
     void replay.load();

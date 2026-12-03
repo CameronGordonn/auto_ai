@@ -137,7 +137,7 @@ export function buildSky(): SkyRig {
   const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 1, far: 260 });
+  Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 260 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   const moon = new THREE.DirectionalLight('#9fb4ff', 0);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Location } from '../shared/types';
 import { coastOffset, Ground, landAt } from '../client/src/gfx/terrain';
 import { LOCATIONS } from '../server/src/world/map';
+import { ISLAND_RADIUS } from '../shared/map';
 
 const around = (n: number) => Array.from({ length: n }, (_, i) => (i / n) * Math.PI * 2);
 
@@ -39,7 +40,7 @@ describe("the island's ground", () => {
 
   it('eases its broad shape down to nothing before the beach, round the headlands too', () => {
     for (const a of around(36)) {
-      const r = 44 + coastOffset(Math.cos(a), Math.sin(a));
+      const r = ISLAND_RADIUS + coastOffset(Math.cos(a), Math.sin(a));
       expect(landAt(Math.cos(a) * r, Math.sin(a) * r)).toBeCloseTo(0, 6);
     }
   });

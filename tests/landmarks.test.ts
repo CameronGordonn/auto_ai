@@ -12,7 +12,7 @@ import { mergeStatic } from '../client/src/gfx/merge';
 import { LOCATIONS } from '../server/src/world/map';
 import { buildDesign } from '../client/src/gfx/materials';
 import { LANDMARK_LIMITS, validateDesign } from '../server/src/world/design';
-import { FOOTPRINT, OVERHEAD, footprint } from '../shared/spots';
+import { OVERHEAD, footprint } from '../shared/spots';
 import { DESIGN_SHAPES, type Location } from '../shared/types';
 
 const refs = (): Refs => ({ lanterns: [], beacon: null, water: null, frames: [] });
@@ -73,8 +73,8 @@ describe("the island's landmarks", () => {
           if (v.y < below) reach = Math.max(reach, Math.hypot(v.x, v.z));
         }
       }
-      expect(reach, l.kind).toBeLessThanOrEqual(FOOTPRINT[l.kind]);
-      expect(FOOTPRINT[l.kind] - reach, `${l.kind} footprint is loose`).toBeLessThan(0.5);
+      expect(reach, l.id).toBeLessThanOrEqual(footprint(l) + 1e-6);
+      expect(footprint(l) - reach, `${l.id} footprint is loose`).toBeLessThan(l.kind === 'clearing' ? 1 : 0.5); // a design's footprint counts each part's box
     }
   });
 
