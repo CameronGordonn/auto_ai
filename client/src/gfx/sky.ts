@@ -35,6 +35,7 @@ interface Palette {
 }
 const WHITE = new THREE.Color('#ffffff');
 const GREY = new THREE.Color();
+const OVERCAST_GREY = new THREE.Color('#8f9ba3');
 const cloudTint = new THREE.Color();
 const scratch = new THREE.Color();
 const P = {
@@ -186,7 +187,7 @@ export function buildSky(): SkyRig {
       // Under cloud the sky greys over, as dark as the hour.
       const oc = rig.overcast;
       if (oc > 0) {
-        GREY.set('#8f9ba3').multiplyScalar(0.12 + day * 0.88);
+        GREY.copy(OVERCAST_GREY).multiplyScalar(0.12 + day * 0.88);
         pal.top.lerp(GREY, oc * 0.8);
         pal.horizon.lerp(GREY, oc * 0.6);
         pal.glow.lerp(GREY, oc * 0.7);
@@ -206,7 +207,8 @@ export function buildSky(): SkyRig {
       // A golden sun stays on for a while as it sets, so evenings glow rather than going grey.
       sun.intensity = (2.6 * day + 0.9 * dusk * THREE.MathUtils.smoothstep(elev, -0.04, 0.05)) * (1 - oc * 0.8);
       sun.color.set('#fff1d6').lerp(new THREE.Color('#ffb070'), dusk * 0.65);
-      sun.castShadow = day > 0.02 && oc < 0.75; // no hard shadows under thick cloud
+      sun.castShadow = day > 0.02;
+      sun.shadow.intensity = 1 - oc * 0.85; // shadows fade under thick cloud, without recompiling the materials
       moon.position.copy(moonDir).multiplyScalar(120);
       moon.intensity = 0.95 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15) * (1 - oc * 0.8);
       hemi.intensity = (0.42 + 0.61 * day + 0.3 * dusk) * (1 - oc * 0.15); // enough sky light after dark for the paths and trees to read

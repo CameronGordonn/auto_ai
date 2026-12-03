@@ -53,7 +53,7 @@ const HIGH = 26;
 
 export function buildWeather(quality: 'high' | 'low'): WeatherView {
   const group = new THREE.Group();
-  const pinned = import.meta.env.DEV ? weatherOverride(location.search) : null;
+  const pinned = import.meta.env.DEV ? weatherOverride(globalThis.location?.search ?? '') : null;
   let target: Weather | null = pinned;
   const shown = { cloud: 0, rain: 0, snow: 0, fog: 0, wind: 0.3, cover: 0 };
   const tint = new THREE.Color(1, 1, 1);
@@ -90,26 +90,31 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
   group.add(rain, snow);
 
   const wrap = (v: number, size: number) => ((v % size) + size) % size;
+  const effects: WeatherEffects = { overcast: 0, haze: 0 }; // reused every frame
 
   return {
     group,
     set(w) {
-      if (!pinned) target = w;
+      if (pinned) return;
+      // The first weather from the server is shown at once, not faded into from a clear sky; later changes ease.
+      if (!target && w) snapped = true;
+      target = w;
     },
     update(t, viewer) {
       const dt = last < 0 ? 0 : Math.min(0.5, t - last);
       last = t;
       const w = target;
       if (w) {
-        // About ten seconds to pass from one spell to the next; snow takes a minute or two to settle or melt.
+        // About ten seconds to pass from one spell to the next; snow takes a minute or two to settle, and lies longer.
         const k = snapped ? 1 : 1 - Math.exp(-dt / 10);
-        const kc = snapped ? 1 : 1 - Math.exp(-dt / 90);
+        const cover = w.season === 'winter' ? Math.min(1, w.snow * 1.4) : 0;
+        const kc = snapped ? 1 : 1 - Math.exp(-dt / (cover > shown.cover ? 90 : 600));
         shown.cloud += (w.cloud - shown.cloud) * k;
         shown.rain += (w.rain - shown.rain) * k;
         shown.snow += (w.snow - shown.snow) * k;
         shown.fog += (w.fog - shown.fog) * k;
         shown.wind += (w.wind - shown.wind) * k;
-        shown.cover += ((w.season === 'winter' ? Math.min(1, w.snow * 1.4) : 0) - shown.cover) * kc;
+        shown.cover += (cover - shown.cover) * kc;
         tint.lerp(SEASON_TINT[w.season], snapped ? 1 : 1 - Math.exp(-dt / 20));
         snapped = false;
       }
@@ -130,7 +135,13 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
           const y = wrap(rainSeed[i * 3 + 1] - t * 24, HIGH);
           const x = ox + wrap(rainSeed[i * 3] - ox + lean * (HIGH - y), BOX);
           const z = oz + wrap(rainSeed[i * 3 + 2] - oz, BOX);
-          rainPos.set([x, oy + y, z, x + lean * 1.2, oy + y + 1.6, z], i * 6);
+          const j = i * 6;
+          rainPos[j] = x;
+          rainPos[j + 1] = oy + y;
+          rainPos[j + 2] = z;
+          rainPos[j + 3] = x + lean * 1.2;
+          rainPos[j + 4] = oy + y + 1.6;
+          rainPos[j + 5] = z;
         }
         rainGeo.setDrawRange(0, nRain * 2);
         rainGeo.attributes.position.needsUpdate = true;
@@ -144,15 +155,16 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
           const y = wrap(snowSeed[i * 3 + 1] - t * 1.6, HIGH);
           const x = ox + wrap(s - ox + Math.sin(t * 0.7 + s) * 0.8 + shown.wind * (HIGH - y) * 0.3, BOX);
           const z = oz + wrap(snowSeed[i * 3 + 2] - oz + Math.cos(t * 0.6 + s) * 0.8, BOX);
-          snowPos.set([x, oy + y, z], i * 3);
+          snowPos[i * 3] = x;
+          snowPos[i * 3 + 1] = oy + y;
+          snowPos[i * 3 + 2] = z;
         }
         snowGeo.setDrawRange(0, nSnow);
         snowGeo.attributes.position.needsUpdate = true;
       }
-      return {
-        overcast: THREE.MathUtils.smoothstep(shown.cloud, 0.45, 0.95),
-        haze: shown.fog,
-      };
+      effects.overcast = THREE.MathUtils.smoothstep(shown.cloud, 0.45, 0.95);
+      effects.haze = shown.fog;
+      return effects;
     },
   };
 }

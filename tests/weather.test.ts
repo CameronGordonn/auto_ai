@@ -4,7 +4,7 @@ import { perception } from '../server/src/brain/prompt';
 import { kvSet, openDb } from '../server/src/db';
 import { photographSvg } from '../server/src/studio/photo';
 import { frameShot } from '../server/src/world/photograph';
-import { seasonOf, weatherAt, weatherWords } from '../server/src/world/weather';
+import { WEATHER_SLOT_MS, seasonOf, weatherAt, weatherWords } from '../server/src/world/weather';
 import { World } from '../server/src/world/world';
 
 const HOUR = 3600_000;
@@ -47,10 +47,64 @@ describe('the island weather', () => {
           expect([11, 0, 1], new Date(at).toISOString()).toContain(new Date(at).getMonth());
           winterSnow++;
         }
-        expect(w.snow > 0).toBe(w.state === 'snow');
+        // Snow falls in snow and in snowstorms, never alongside rain.
+        if (w.state === 'snow') expect(w.snow).toBeGreaterThan(0);
+        if (w.snow > 0) expect(['snow', 'storm']).toContain(w.state);
+        expect(w.snow > 0 && w.rain > 0).toBe(false);
       }
     expect(winterSnow).toBeGreaterThan(0);
     expect([...seen].sort()).toEqual([...WEATHER_STATES].sort());
+  });
+
+  it('storms in the winter cold bring snow, not rain', () => {
+    let snowstorms = 0;
+    for (const seed of SEEDS)
+      for (const { at, w } of year(seed)) {
+        if (w.season !== 'winter' || w.state !== 'storm' || w.temp !== 'cold') continue;
+        if (w.snow > 0) {
+          snowstorms++;
+          expect(w.rain, new Date(at).toISOString()).toBe(0);
+        }
+      }
+    expect(snowstorms).toBeGreaterThan(0);
+    // Whenever winter snow is falling, no rain falls with it.
+    for (const seed of SEEDS)
+      for (const { w } of year(seed)) if (w.season === 'winter' && (w.state === 'snow' || w.snow > 0)) expect(w.rain).toBe(0);
+  });
+
+  it('holds a new state for at least half an hour, so it never flickers back and forth', () => {
+    for (const seed of [42, 4242]) {
+      const slots = Array.from({ length: 365 * 144 }, (_, i) => weatherAt(YEAR_START + i * WEATHER_SLOT_MS, seed).state);
+      let runStart = 0;
+      const short: number[] = [];
+      for (let i = 1; i < slots.length; i++)
+        if (slots[i] !== slots[i - 1]) {
+          if (runStart > 0 && i - runStart < 3) short.push(i);
+          runStart = i;
+        }
+      // Only the month edge where winter snow becomes rain may cut a state short.
+      const notAtSeasonEdge = short.filter((i) => new Date(YEAR_START + i * WEATHER_SLOT_MS).getDate() !== 1);
+      expect(notAtSeasonEdge).toEqual([]);
+    }
+  });
+
+  it('moves through the year without a jump at the season edges', () => {
+    // Across the last midnight of February, cloud and wind barely move: the season lean is blended, not switched.
+    const edge = new Date(2026, 2, 1).getTime();
+    for (const seed of SEEDS) {
+      const [a, b] = [weatherAt(edge - 60_000, seed), weatherAt(edge, seed)];
+      expect(Math.abs(a.cloud - b.cloud)).toBeLessThanOrEqual(0.02);
+      expect(Math.abs(a.wind - b.wind)).toBeLessThanOrEqual(0.02);
+    }
+    // Mid-January is colder than mid-July on the same seed and hour.
+    const cold = ['cold', 'cool', 'mild', 'warm'];
+    let colder = 0;
+    for (let d = 0; d < 30; d++) {
+      const jan = weatherAt(new Date(2026, 0, 1 + d, 14).getTime(), 42).temp;
+      const jul = weatherAt(new Date(2026, 6, 1 + d, 14).getTime(), 42).temp;
+      if (cold.indexOf(jan) < cold.indexOf(jul)) colder++;
+    }
+    expect(colder).toBe(30);
   });
 
   it('changes every few hours, with amounts that move gradually in between', () => {
@@ -140,5 +194,26 @@ describe("the keeper's screenshot override (dev builds only)", () => {
     expect(weatherOverride('?weather=rain&season=monsoon')?.season).toBe('summer');
     expect(weatherOverride('?weather=hail')).toBeNull();
     expect(weatherOverride('?phase=0.5')).toBeNull();
+  });
+});
+
+describe('the weather on screen', () => {
+  it('shows the first weather from the server at once, then eases into changes, and snow lies a while', async () => {
+    const { Vector3 } = await import('three');
+    const { buildWeather } = await import('../client/src/gfx/weather');
+    const { seasonUniforms } = await import('../client/src/gfx/season');
+    const view = buildWeather('low');
+    const viewer = new Vector3(0, 10, 0);
+    const snowing: Weather = { state: 'snow', season: 'winter', temp: 'cold', cloud: 0.95, rain: 0, snow: 0.6, fog: 0.2, wind: 0.3 };
+    view.set(snowing);
+    const first = view.update(10, viewer);
+    expect(first.overcast).toBe(1); // no fade in from a clear sky on page load
+    expect(first.haze).toBeCloseTo(0.2);
+    expect(seasonUniforms.uSnowCover.value).toBeCloseTo(0.84);
+    view.set({ ...snowing, state: 'clear', cloud: 0.1, snow: 0, fog: 0 });
+    const next = view.update(10.5, viewer);
+    expect(next).toBe(first); // the same object every frame
+    expect(next.overcast).toBeGreaterThan(0.9); // easing, not jumping
+    expect(seasonUniforms.uSnowCover.value).toBeGreaterThan(0.83); // the snow melts slowly
   });
 });

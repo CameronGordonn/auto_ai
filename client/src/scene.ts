@@ -154,7 +154,9 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
 
   // ---------- day/night ----------
   const update = (dayPhase: number, t: number) => {
-    Object.assign(sky, weather.update(t, viewer));
+    const fx = weather.update(t, viewer);
+    sky.overcast = fx.overcast;
+    sky.haze = fx.haze;
     sky.update(dayPhase, t, renderer, scene, quality);
     terrain.update(t, sky.light);
     updateCloudShadows(t, sky.day);
