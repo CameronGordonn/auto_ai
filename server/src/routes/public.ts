@@ -3,6 +3,7 @@
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { Brain } from '../brain/loop.js';
+import { clientOptionsFromEnv } from '../llm/anthropic.js';
 import type { Memory } from '../brain/memory.js';
 import type { DB } from '../db.js';
 import type { Ledger } from '../economy/ledger.js';
@@ -19,6 +20,7 @@ import { fontBytes } from '../studio/fonts.js';
 import { thankYouCardPng } from '../studio/thankyou.js';
 import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
 import { isClickKey, type Metrics } from '../world/metrics.js';
+import { ReplayCache, replayHours } from '../world/replay.js';
 import type { World } from '../world/world.js';
 import type { Route } from './route.js';
 
@@ -37,6 +39,54 @@ export interface PublicDeps {
   publicUrl: string;
   /** The week in numbers (public-safe aggregates), shared with the being's Sunday look-back. */
   review(days?: number): unknown;
+  /** The commit this server was built from (GIT_COMMIT, 12 characters), or 'unknown'. */
+  version: string;
+  /** How long the brain loop may go without a tick before /healthz reports it stalled (loopStallMs). */
+  loopStallMs: number;
+}
+
+/** /healthz never calls the loop stalled sooner than this. */
+export const MIN_LOOP_STALL_MS = 20 * 60_000;
+
+/**
+ * How long the brain loop may go without a tick before /healthz reports it stalled. One step can chain a moment, a
+ * reflection and the Sunday look-back: three model calls, each of which may time out on every attempt. With the
+ * defaults (180 s, one retry) that is 18 minutes, plus 2 to spare.
+ */
+export function loopStallMs(env: NodeJS.ProcessEnv = process.env): number {
+  const { maxRetries, timeout } = clientOptionsFromEnv(env);
+  return Math.max(MIN_LOOP_STALL_MS, 3 * (maxRetries + 1) * timeout + 2 * 60_000);
+}
+
+/** GET /healthz: is the server up, does the database answer, is the brain loop turning. No model call, and
+ * nothing private: these fields and no others (the uptime workflow reads them; tests pin the list). */
+export function health(
+  db: Pick<DB, 'prepare'>,
+  brain: Pick<Brain, 'lastTickAt'>,
+  mode: string,
+  version: string,
+  stallMs = MIN_LOOP_STALL_MS,
+  now = Date.now(),
+): { status: 200 | 503; body: { ok: boolean; version: string; db: boolean; loopAgeS: number; hibernating: boolean; asleep: boolean } } {
+  let dbOk: boolean;
+  try {
+    dbOk = (db.prepare('SELECT 1 AS one').get() as { one: number } | undefined)?.one === 1;
+  } catch {
+    dbOk = false; // and never the error: it can name paths
+  }
+  const loopAgeMs = Math.max(0, now - brain.lastTickAt);
+  const ok = dbOk && loopAgeMs <= stallMs;
+  return {
+    status: ok ? 200 : 503,
+    body: {
+      ok,
+      version,
+      db: dbOk,
+      loopAgeS: Math.round(loopAgeMs / 1000),
+      hibernating: mode === 'hibernating',
+      asleep: mode === 'sleeping',
+    },
+  };
 }
 
 export function publicRoutes({
@@ -52,11 +102,14 @@ export function publicRoutes({
   social,
   publicUrl,
   review,
+  version,
+  loopStallMs: stallMs,
 }: PublicDeps): Route[] {
   const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
   const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
   const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
   let reviewCache: { key: string; at: number; body: unknown } | null = null;
+  const replays = new ReplayCache(db, world);
   const pngCache = new Map<number, Buffer>();
 
   // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
@@ -145,6 +198,14 @@ export function publicRoutes({
         return res.end();
       },
     },
+    {
+      method: 'GET',
+      path: '/healthz',
+      handle: ({ res }) => {
+        const h = health(db, brain, world.agent.mode, version, stallMs);
+        return json(res, h.status, h.body);
+      },
+    },
     { method: 'GET', path: '/api/journal', handle: ({ res }) => json(res, 200, memory.journal(50)) },
     {
       method: 'GET',
@@ -171,6 +232,16 @@ export function publicRoutes({
           reviewCache = { key, at: Date.now(), body: review(days) };
         res.setHeader('cache-control', 'public, max-age=600');
         return json(res, 200, reviewCache.body);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/replay',
+      handle: ({ res, url }) => {
+        // "While you were away": what it did over the last hours, from an allowlist of facts (world/replay.ts). No model call.
+        const hours = replayHours(url.searchParams.get('hours'));
+        res.setHeader('cache-control', 'public, max-age=60');
+        return json(res, 200, replays.get(hours));
       },
     },
     {
@@ -226,6 +297,8 @@ export function publicRoutes({
     },
     { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
     { method: 'GET', path: '/api/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    // Titles and progress only (checked as public text when written); its notes and reasons stay private.
+    { method: 'GET', path: '/api/projects', handle: ({ res }) => json(res, 200, world.projects.publicList(20)) },
     {
       method: 'GET',
       path: /^\/api\/thank-you-card(-square)?\.png$/,

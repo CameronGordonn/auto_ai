@@ -110,7 +110,7 @@ describe('use_landmark', () => {
     const seenTop = describeShot(top, photographSvg(top.scene).seen);
     expect(seenTop.split(', ').length).toBeGreaterThanOrEqual(3);
     const photo = act('take_photograph', { title: 'From the top', statement: 'All of it.', aim: 'west', framing: 'wide' }, NOON + 60_000);
-    expect(photo.result).toMatch(/\(day, wide, from up high\)/);
+    expect(photo.result).toMatch(/\(day(, [a-z ]+)?, wide, from up high\)/);
     expect(world.vantageAt('tower', NOON + VANTAGE_MS + 1)).toBeNull();
     expect(world.vantageAt('tower', NOON + 60_000)).toBe(TOWER_TOP);
     world.startTravel('market');

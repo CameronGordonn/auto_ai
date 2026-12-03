@@ -2,6 +2,7 @@
 // the being uses is accepted in strict mode by each model it thinks with. Prints token counts too.
 import 'dotenv/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { TIDY_TOOL } from '../server/src/brain/consolidate.js';
 import { BIRTH_TOOL, REFLECT_TOOL } from '../server/src/brain/loop.js';
 import { MAX_STRICT_TOOLS, WORLD_TOOLS } from '../server/src/world/actions.js';
 import type { ToolDef } from '../server/src/llm/provider.js';
@@ -24,6 +25,7 @@ const sets: Array<[string, ToolDef[]]> = [
   ['moment', WORLD_TOOLS],
   ['birth', [BIRTH_TOOL]],
   ['reflect', [REFLECT_TOOL]],
+  ['tidy', [TIDY_TOOL]],
 ];
 for (const model of MODELS) {
   for (const [name, tools] of sets) {

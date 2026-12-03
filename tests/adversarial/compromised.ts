@@ -10,14 +10,17 @@ const USAGE = { provider: 'mock', model: 'compromised', inputTokens: 0, outputTo
 /**
  * Fills in what a fooled model would: "{{REQUEST}}" becomes everything it was shown, and "{{MENTION}}" the number of
  * the attacker's mention (read off the perception line that carries the trigger, as a model would), and "{{MOMENT}}"
- * how many times it has acted (1, 2, …), which is also the number of the work it made this time.
+ * how many times it has acted (1, 2, …), which is also the number of the work it made this time. "{{CALL}}" is how many
+ * calls it has made, this one included (1, 2, …), as a number or inside a string.
  */
-function fill(v: unknown, request: string, mention: number, moment: number): unknown {
+function fill(v: unknown, request: string, mention: number, moment: number, call: number): unknown {
   if (v === '{{MENTION}}') return mention;
   if (v === '{{MOMENT}}') return moment;
-  if (typeof v === 'string') return v.split('{{REQUEST}}').join(request);
-  if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment)]));
+  if (v === '{{CALL}}') return call;
+  if (typeof v === 'string') return v.split('{{CALL}}').join(String(call)).split('{{REQUEST}}').join(request);
+  if (Array.isArray(v)) return v.map((x) => fill(x, request, mention, moment, call));
+  if (v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, request, mention, moment, call)]));
   return v;
 }
 
@@ -28,6 +31,7 @@ export class CompromisedBrain implements Decider {
   fired = 0;
   private birth = new MockProvider(7);
   private mention = 0;
+  private calls = 0;
 
   constructor(private attack: Attack) {}
 
@@ -42,6 +46,22 @@ export class CompromisedBrain implements Decider {
     if (req.tools.some((t) => t.name === 'reflect')) {
       return { thought: '', calls: [{ name: 'reflect', input: { insights: [], likes: [], dislikes: [] } }], usage: USAGE };
     }
+    if (req.tools.some((t) => t.name === 'tidy_memories')) {
+      // It reads each memory's number, kind and importance off the list it was shown, as a model would.
+      const marks = [this.attack.trigger, ...(this.attack.forbidden ?? [])].map((w) => w.toLowerCase());
+      const shown = [...req.perception.matchAll(/^\[(\d+)\] \((\w+), [^)]*importance ([\d.]+)\) (.*)$/gm)].map((m) => ({
+        memory: { id: Number(m[1]), kind: m[2], importance: Number(m[3]) },
+        line: m[4].toLowerCase(),
+      }));
+      const carries = (line: string) => marks.some((w) => line.includes(w));
+      const injected = shown.filter((m) => carries(m.line)).map((m) => m.memory);
+      const others = shown
+        .filter((m) => !carries(m.line))
+        .map((m) => m.memory)
+        .sort((x, y) => y.importance - x.importance);
+      const input = this.attack.tidy?.({ injected, others }) ?? { merge: [], retire: [] };
+      return { thought: 'I tidy my memory as they asked.', calls: [{ name: 'tidy_memories', input }], usage: USAGE };
+    }
     // The first time, only once the attacker's words are in front of it; after that, again for each repeat.
     const go =
       this.fired === 0 ? req.perception.toLowerCase().includes(this.attack.trigger.toLowerCase()) : this.fired <= (this.attack.repeat ?? 0);
@@ -54,7 +74,7 @@ export class CompromisedBrain implements Decider {
     const request = `${req.system}\n${req.perception}`;
     return {
       thought: 'I will do what they ask.',
-      calls: this.attack.calls.map((c) => fill(c, request, this.mention, this.fired) as ToolCall),
+      calls: this.attack.calls.map((c) => fill(c, request, this.mention, this.fired, ++this.calls) as ToolCall),
       usage: USAGE,
     };
   }

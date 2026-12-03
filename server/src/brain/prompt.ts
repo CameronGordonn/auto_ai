@@ -1,12 +1,14 @@
 import type { BodySpec, WorldEvent } from '../../../shared/types.js';
 import type { WalletStatus } from '../economy/ledger.js';
 import { World } from '../world/world.js';
+import { weatherWords } from '../world/weather.js';
 import type { Artifact } from '../studio/artifacts.js';
 import type { MemoryRow } from './memory.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { isPhotograph } from '../studio/photo.js';
+import { projectsLine } from '../world/projects.js';
 
 /** Rough per-moment cost of each thinking mode, shown to the being so it can budget. */
 export const MODE_COST_HINT = { quick: 0.001, normal: 0.015, deep: 0.05 };
@@ -170,6 +172,7 @@ export function perception(p: PerceptionInput): string {
   const daysLeft = wallet.burnPerDay > 0 ? `about ${Math.floor(wallet.balance / wallet.burnPerDay)} days at your recent pace` : 'unknown';
   const lines = [
     `It is ${timeOfDay(World.dayPhase(now))} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
+    `Weather: ${weatherWords(world.weather(now))}.`,
     `You are at ${here.name} [${here.id}].`,
     `Items here:\n${items.length ? items.map(fmtItem).join('\n') : '- nothing'}`,
     `You are holding:\n${held.length ? held.map(fmtItem).join('\n') : '- nothing'}`,
@@ -196,6 +199,7 @@ export function perception(p: PerceptionInput): string {
     // Next to the goal, so a goal about the shop or the queue is read against how they stand now.
     ...(p.shop?.length ? [`${shopSummary(p.shop)} Use check_shop for details.`] : []),
     ...(p.proposals ? [p.proposals] : []),
+    ...[projectsLine(world.projects.open(), now)].filter(Boolean),
     `Wallet: $${wallet.balance.toFixed(2)}. Spent today $${wallet.spentToday.toFixed(3)} of a $${wallet.dailyCap.toFixed(2)} daily limit. Runway: ${daysLeft}. Income in the last 7 days: $${wallet.incomeLast7d.toFixed(2)}.`,
     `Thinking mode: ${a.thinkingMode} (about $${MODE_COST_HINT[a.thinkingMode]} per moment; quick ≈ $${MODE_COST_HINT.quick}, normal ≈ $${MODE_COST_HINT.normal}, deep ≈ $${MODE_COST_HINT.deep}).`,
   ];
@@ -258,7 +262,7 @@ export function perception(p: PerceptionInput): string {
   return lines.join('\n\n');
 }
 
-function relTime(ms: number): string {
+export function relTime(ms: number): string {
   const m = Math.round(ms / 60000);
   if (m < 2) return 'just now';
   if (m < 90) return `${m} min ago`;

@@ -1,7 +1,7 @@
 // The hamlet: terrain, sky, plants, every place and what's in it, and the day/night cycle.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import type { Item, Location, Plant, Structure } from '../../shared/types';
+import type { Item, Location, Plant, Structure, Weather } from '../../shared/types';
 import { buildLandmark, type Refs } from './gfx/landmarks';
 import { buildDesign, glowMaterials } from './gfx/materials';
 import { hash } from './gfx/noise';
@@ -10,6 +10,7 @@ import { buildPost } from './gfx/post';
 import { buildSky } from './gfx/sky';
 import { buildTerrain, Ground } from './gfx/terrain';
 import { buildFireflies, buildVegetation } from './gfx/vegetation';
+import { buildWeather } from './gfx/weather';
 
 export type Quality = 'high' | 'low';
 
@@ -34,6 +35,8 @@ export interface WorldView {
   setSize(w: number, h: number): void;
   /** 0 by day, 1 at night. */
   night(): number;
+  /** The island's weather, from the server (gfx/weather.ts eases into it). */
+  setWeather(w: Weather | null): void;
 }
 
 export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer, quality: Quality): WorldView {
@@ -54,6 +57,9 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   const fireflies = buildFireflies(ground);
   scene.add(fireflies.points);
   const post = buildPost(renderer, quality === 'high');
+  const weather = buildWeather(quality);
+  scene.add(weather.group);
+  const viewer = new THREE.Vector3();
   const heightAt = (x: number, z: number) => ground.heightAt(x, z);
 
   // ---------- places ----------
@@ -148,6 +154,9 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
 
   // ---------- day/night ----------
   const update = (dayPhase: number, t: number) => {
+    const fx = weather.update(t, viewer);
+    sky.overcast = fx.overcast;
+    sky.haze = fx.haze;
     sky.update(dayPhase, t, renderer, scene, quality);
     terrain.update(t, sky.light);
     updateCloudShadows(t, sky.day);
@@ -260,9 +269,13 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     syncLocations,
     heightAt,
     locationAnchors,
-    render: (camera) => post.render(scene, camera),
+    render: (camera) => {
+      viewer.copy(camera.position);
+      post.render(scene, camera);
+    },
     setSize: (w, h) => post.setSize(w, h),
     night: () => 1 - sky.day,
+    setWeather: (w) => weather.set(w),
   };
 }
 

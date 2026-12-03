@@ -5,6 +5,7 @@ import { coastOffset, PlaceLayout } from './layout';
 import { groundGrain } from './textures';
 import { seaMaterial, type SeaLight } from './water';
 import { withCloudShadows } from './cloud-shadow';
+import { addSeason } from './season';
 
 export { COAST_REACH, coastOffset, ISLAND_R } from './layout';
 
@@ -181,6 +182,7 @@ export function buildTerrain(ground: Ground): Terrain {
   const grain = groundGrain();
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 1 });
   withCloudShadows(groundMat);
+  addSeason(groundMat, 0.85);
   const mesh = new THREE.Mesh(geo, groundMat);
   mesh.receiveShadow = true;
 

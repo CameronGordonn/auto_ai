@@ -3,6 +3,7 @@ import { ART_PROGRAM_SCHEMA, renderArt } from '../../studio/art.js';
 import { GALLERY_SLOTS, validateCodeFiles } from '../../studio/artifacts.js';
 import { photographSvg } from '../../studio/photo.js';
 import { type Aim, AIMS, describeShot, FRAMINGS, type Framing, frameShot } from '../photograph.js';
+import { WEATHER_PHRASE } from '../weather.js';
 import { fail, okr, repeatNote, str, type Tool } from './tool.js';
 
 export const MAX_CREATIONS_PER_DAY = 12;
@@ -96,13 +97,16 @@ export const makingTools: Tool[] = [
       const { svg, seen } = photographSvg(shot.scene);
       const inIt = describeShot(shot, seen);
       const place = world.loc(a.locationId).name;
+      const weatherNote = shot.scene.weather ? `, ${shot.scene.weather.state.replace('_', ' ')}` : '';
       const photo = ctx.studio.create(
         {
           kind: 'art',
           title,
           statement: String(input.statement ?? '').slice(0, 1000),
           content: svg,
-          source: JSON.stringify({ photograph: { place: a.locationId, aim, framing, sky: shot.scene.sky } }),
+          source: JSON.stringify({
+            photograph: { place: a.locationId, aim, framing, sky: shot.scene.sky, weather: shot.scene.weather?.state },
+          }),
         },
         now,
       );
@@ -117,12 +121,12 @@ export const makingTools: Tool[] = [
       });
       memory.add(
         'event',
-        `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}. In it: ${inIt}.`,
+        `I took a photograph called "${title}" (#${photo.id}) at ${place}, ${aim === 'here' ? 'of the place itself' : `looking ${aim}`}, in the ${shot.scene.sky === 'day' ? 'daylight' : shot.scene.sky === 'dusk' ? 'low light' : 'dark'}${shot.scene.weather ? ` ${WEATHER_PHRASE[shot.scene.weather.state]}` : ''}. In it: ${inIt}.`,
         6,
         now,
       );
       return okr(
-        `took photograph #${photo.id} (${shot.scene.sky}, ${framing}${world.vantageAt(a.locationId, now) !== null ? ', from up high' : ''}). In the picture: ${inIt}.` +
+        `took photograph #${photo.id} (${shot.scene.sky}${weatherNote}, ${framing}${world.vantageAt(a.locationId, now) !== null ? ', from up high' : ''}). In the picture: ${inIt}.` +
           repeatNote(ctx, title, photo.id),
       );
     },
