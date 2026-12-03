@@ -1,5 +1,5 @@
 // The being's wallet. Every thought is charged here; hard limits live in code, not in the prompt.
-import type { DB } from '../db.js';
+import { ownedByBeing, type DB } from '../db.js';
 import type { Usage } from '../llm/provider.js';
 import { envNumber } from '../settings.js';
 
@@ -114,6 +114,7 @@ export class Ledger {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
       kind TEXT NOT NULL, amount REAL NOT NULL, detail TEXT NOT NULL
     )`);
+    ownedByBeing(db, 'ledger');
     const started = db.prepare("SELECT 1 FROM ledger WHERE kind = 'start' LIMIT 1").get();
     if (!started) this.record('start', cfg.startUsd, 'initial allocation', now);
   }
@@ -236,7 +237,7 @@ export class Ledger {
   }
 
   recent(limit = 50): LedgerEntry[] {
-    return this.db.prepare('SELECT * FROM ledger ORDER BY id DESC LIMIT ?').all(limit) as LedgerEntry[];
+    return this.db.prepare('SELECT id, at, kind, amount, detail FROM ledger ORDER BY id DESC LIMIT ?').all(limit) as LedgerEntry[];
   }
 
   static msUntilTomorrow(now: number): number {

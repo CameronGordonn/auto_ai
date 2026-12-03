@@ -1,7 +1,7 @@
 // A trace of each model call the brain makes: what it thought, which tools it called with what, and whether they worked.
 // For the keeper's desk only (routes/admin.ts). Thoughts and tool results can quote visitors or mentions, so nothing
 // here may ever reach a public route, the review, the digest or the feed (rule 6). Kept for 14 days, pruned on write.
-import type { DB } from '../db.js';
+import { ownedByBeing, type DB } from '../db.js';
 
 /** A moment, a reflection, or its nightly tidy of its memory (#191). */
 export type TraceKind = 'moment' | 'reflection' | 'tidy';
@@ -73,6 +73,7 @@ export class Traces {
       );
       CREATE INDEX IF NOT EXISTS moments_at ON moments (at);
     `);
+    ownedByBeing(db, 'moments');
   }
 
   /** Records one trace and drops those older than the retention window. */

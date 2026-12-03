@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { MURMEL } from '../../shared/beings.js';
 import type { WorldEvent } from '../../shared/types.js';
 
 export type DB = Database.Database;
@@ -26,9 +27,22 @@ export function openDb(path: string): DB {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL
     );
   `);
+  ownedByBeing(db, 'memories');
+  ownedByBeing(db, 'journal');
   retirableMemories(db);
   indexMemories(db);
   return db;
+}
+
+/**
+ * Marks whose a row is (#186): a `being` column, set on every row from before beings had ids to Murmel, whose they are.
+ * Adding the column is the whole migration: no row is rewritten or removed, and running it again changes nothing.
+ * New rows written without a being are Murmel's, as before.
+ */
+export function ownedByBeing(db: DB, table: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'being')) db.exec(`ALTER TABLE ${table} ADD COLUMN being TEXT NOT NULL DEFAULT '${MURMEL}'`);
+  db.exec(`CREATE INDEX IF NOT EXISTS ${table}_being ON ${table} (being)`);
 }
 
 /**

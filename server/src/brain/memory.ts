@@ -4,6 +4,9 @@ import type { DB } from '../db.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
 
+/** The columns a MemoryRow reads; whose a memory is (#186) is kept out of the rows the brain and the desk see. */
+const MEMORY_COLS = 'id, at, kind, text, importance, last_accessed, retired_at, retired_why';
+
 export interface MemoryRow {
   id: number;
   at: number;
@@ -128,7 +131,7 @@ export class Memory {
 
   /** The n memories that weigh most in recall before any situation is known: importance plus recency. Oldest first. */
   strongest(n: number, now = Date.now()): MemoryRow[] {
-    const rows = this.db.prepare(`SELECT * FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
     return rows
       .map((m) => ({ m, s: score(m, 0, now) }))
       .sort((a, b) => b.s - a.s || b.m.id - a.m.id)
@@ -138,7 +141,7 @@ export class Memory {
   }
 
   get(id: number): MemoryRow | undefined {
-    return this.db.prepare('SELECT * FROM memories WHERE id = ?').get(id) as MemoryRow | undefined;
+    return this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE id = ?`).get(id) as MemoryRow | undefined;
   }
 
   /** Marks a memory retired: kept in the record with why, but never recalled again. */
@@ -148,7 +151,7 @@ export class Memory {
 
   /** Top-k memories for a query; marks them as accessed. */
   recall(query: string, k: number, now = Date.now()): MemoryRow[] {
-    const rows = this.db.prepare(`SELECT * FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${CANDIDATE}`).all() as MemoryRow[];
     const rel = this.relevance(query);
     const top = varied(
       rows.map((m) => ({ m, s: score(m, rel.get(m.id) ?? 0, now) })),
@@ -182,7 +185,7 @@ export class Memory {
   }
 
   since(at: number): MemoryRow[] {
-    return this.db.prepare('SELECT * FROM memories WHERE at > ? AND retired_at IS NULL ORDER BY at').all(at) as MemoryRow[];
+    return this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE at > ? AND retired_at IS NULL ORDER BY at`).all(at) as MemoryRow[];
   }
 
   /** Sum of importance of non-reflection memories since a time; drives reflection. */

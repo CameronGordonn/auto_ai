@@ -11,3 +11,5 @@ server/assets/
 *.css
 deploy/
 *.yml
+# Golden snapshots, written by the tests byte for byte (#186)
+tests/fixtures/

@@ -1,7 +1,7 @@
 // Projects (#192): work it holds across days, as a title and a few steps it marks done one at a time. Kept in the
 // database, so they outlive a restart; finished and set-aside ones stay in the record. Titles and steps are public
 // (the panel's journal page), so the tools that write them check them as public text. Step notes and reasons are not.
-import type { DB } from '../db.js';
+import { ownedByBeing, type DB } from '../db.js';
 
 export const MAX_OPEN_PROJECTS = 2;
 export const MIN_PROJECT_STEPS = 2;
@@ -63,6 +63,7 @@ export class Projects {
       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, steps TEXT NOT NULL, status TEXT NOT NULL,
       started_at INTEGER NOT NULL, ended_at INTEGER, reason TEXT
     )`);
+    ownedByBeing(db, 'projects');
   }
 
   private row(r: Record<string, unknown>): Project {
