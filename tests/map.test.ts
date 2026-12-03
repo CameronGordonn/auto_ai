@@ -130,6 +130,19 @@ describe('a map that grows round what the being made', () => {
     expect(mapPlaces()).toEqual(LOCATIONS);
   });
 
+  it('leaves out a map landmark a big founded landmark would overlap, even beyond the plain gap', () => {
+    const [big, other] = [...LOCATIONS].sort((x, y) => footprint(y) - footprint(x));
+    const gap = footprint(big) + footprint(other) + 1;
+    expect(gap).toBeGreaterThan(MIN_PLACE_GAP);
+    const at = (d: number) => ({
+      ...big,
+      id: 'mine-3',
+      position: [other.position[0] + d, 0, other.position[2]] as [number, number, number],
+    });
+    expect(mapPlaces([at(gap - 0.5)]).map((p) => p.id)).not.toContain(other.id);
+    expect(mapPlaces([at(gap + 0.5)]).map((p) => p.id)).toContain(other.id);
+  });
+
   it('joins places left cut off to the nearest one still reached', () => {
     // Without the cove, the shrine's only path is gone.
     const cove = LOCATIONS.find((l) => l.id === 'cove')!;

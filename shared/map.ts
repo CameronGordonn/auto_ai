@@ -2,6 +2,7 @@
 // it to the next, and its centerpiece. The server (world.ts) and the island scene (client/src/gfx/layout.ts, terrain)
 // both read this, so adding a place is a row below, not edits in four files. Pure data and numbers; no three.js.
 // A place drawn from parts needs no new model: it is a 'clearing' with a `landmark` design, like the ones the being founds.
+import { footprint } from './spots.js';
 import type { Design, DesignMaterial, DesignShape, Location, Vec3 } from './types.js';
 
 /** The island's usable radius from its middle, in metres. The coast adds up to COAST_REACH beyond it on headlands, and the
@@ -13,6 +14,8 @@ export const COAST_REACH = 7;
 export const WORLD_REACH = ISLAND_RADIUS + COAST_REACH - 1;
 /** New places sit at least this far from any other place. */
 export const MIN_PLACE_GAP = 11;
+/** Extra room kept between a founded place's landmark and a map landmark, on top of both footprints. */
+const PLACE_MARGIN = 1;
 
 const part = (shape: DesignShape, at: Vec3, size: Vec3, color: string, material: DesignMaterial = 'matte', rot: Vec3 = [0, 0, 0]) => ({
   shape,
@@ -225,9 +228,16 @@ export const LOCATIONS: Location[] = [...HAMLET, ...OUTSKIRTS];
  * covers or replaces what the being made. Any place left cut off from the burrow by that is joined to the nearest one
  * that is not. Without founded places it returns LOCATIONS as they are.
  */
-export function mapPlaces(founded: Array<Pick<Location, 'id' | 'position'>> = []): Location[] {
+export function mapPlaces(
+  founded: Array<Pick<Location, 'id' | 'position'> & Partial<Pick<Location, 'kind' | 'ground' | 'landmark'>>> = [],
+): Location[] {
   const clash = (l: Location) =>
-    founded.some((f) => f.id === l.id || Math.hypot(f.position[0] - l.position[0], f.position[2] - l.position[2]) < MIN_PLACE_GAP);
+    founded.some(
+      (f) =>
+        f.id === l.id ||
+        Math.hypot(f.position[0] - l.position[0], f.position[2] - l.position[2]) <
+          Math.max(MIN_PLACE_GAP, footprint(l) + footprint({ kind: 'clearing', ...f }) + PLACE_MARGIN),
+    );
   const kept = LOCATIONS.filter((l) => !clash(l));
   const ids = new Set(kept.map((l) => l.id));
   const out = kept.map((l) => ({ ...l, neighbors: l.neighbors.filter((n) => ids.has(n)) }));

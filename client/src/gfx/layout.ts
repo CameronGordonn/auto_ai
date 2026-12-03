@@ -100,7 +100,9 @@ export interface TreeSpot {
 }
 
 /** Where the island's trees stand: in groves on open ground, never on paths or places. */
-export function treeSpots(layout: PlaceLayout): TreeSpot[] {
+export function treeSpots(layout: PlaceLayout, quality: 'high' | 'low' = 'high'): TreeSpot[] {
+  // The low tier keeps the old, lighter totals; the high tier uses the bigger island's caps.
+  const caps = quality === 'high' ? [48, 38, 34] : [30, 24, 22];
   const r = rng(7);
   const counts = [0, 0, 0];
   const out: TreeSpot[] = [];
@@ -113,7 +115,7 @@ export function treeSpots(layout: PlaceLayout): TreeSpot[] {
     // Trees gather in groves, leaving open meadows between.
     if (fbm(x * 0.045 + 50, z * 0.045 - 20, 3) < 0.5) continue;
     const style = r() < 0.45 ? 0 : r() < 0.6 ? 1 : 2;
-    if (counts[style] >= [48, 38, 34][style]) continue;
+    if (counts[style] >= caps[style]) continue;
     const k = 0.75 + r() * 0.6;
     const yaw = r() * Math.PI * 2;
     const tall = 0.85 + r() * 0.3;

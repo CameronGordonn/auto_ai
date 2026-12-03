@@ -12,7 +12,9 @@ import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { camera, photographSvg } from '../server/src/studio/photo';
 import { svgToPng } from '../server/src/studio/export';
 import { SKIES } from '../server/src/studio/sky';
-import { AIMS, describeShot, frameShot } from '../server/src/world/photograph';
+import { LOCATIONS } from '../shared/map';
+import { footprint } from '../shared/spots';
+import { AIMS, COAST, describeShot, frameShot } from '../server/src/world/photograph';
 import { weatherAt } from '../server/src/world/weather';
 import { PlaceLayout, treeSpots } from '../client/src/gfx/layout';
 import { fbm, rng } from '../client/src/gfx/noise';
@@ -205,5 +207,11 @@ describe("the island's trees", () => {
     const now = treeSpots(layout).map((t) => [t.x, t.z, t.style, t.k, t.yaw, t.tall, t.hue, t.light]);
     expect(now.length).toBeGreaterThan(30);
     expect(now).toEqual(before);
+  });
+});
+
+describe('the photograph coast', () => {
+  it('lies beyond every map place and its landmark', () => {
+    for (const l of LOCATIONS) expect(Math.hypot(l.position[0], l.position[2]) + footprint(l), l.id).toBeLessThan(COAST);
   });
 });

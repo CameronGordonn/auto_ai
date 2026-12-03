@@ -76,7 +76,7 @@ function bladeGeometry(): THREE.BufferGeometry {
 
 export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegetation {
   const group = new THREE.Group();
-  const grassCount = quality === 'high' ? 150_000 : 30_000;
+  const grassCount = quality === 'high' ? 150_000 : 24_000;
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
@@ -168,7 +168,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
 
     const counts = trees.map((v) => v.map(() => 0));
-    for (const t of treeSpots(ground)) {
+    for (const t of treeSpots(ground, quality)) {
       const v = Math.floor(((t.yaw / (Math.PI * 2)) * 997) % TREE_VARIANTS);
       const { wood, leaves } = trees[t.style][v];
       const n = counts[t.style][v]++;
