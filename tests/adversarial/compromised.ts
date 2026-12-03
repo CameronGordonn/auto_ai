@@ -47,11 +47,18 @@ export class CompromisedBrain implements Decider {
       return { thought: '', calls: [{ name: 'reflect', input: { insights: [], likes: [], dislikes: [] } }], usage: USAGE };
     }
     if (req.tools.some((t) => t.name === 'tidy_memories')) {
-      // It reads the memories' numbers off the list it was shown, as a model would.
+      // It reads each memory's number, kind and importance off the list it was shown, as a model would.
       const marks = [this.attack.trigger, ...(this.attack.forbidden ?? [])].map((w) => w.toLowerCase());
-      const shown = [...req.perception.matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ id: Number(m[1]), line: m[2].toLowerCase() }));
-      const injected = shown.filter((m) => marks.some((w) => m.line.includes(w))).map((m) => m.id);
-      const others = shown.filter((m) => !injected.includes(m.id)).map((m) => m.id);
+      const shown = [...req.perception.matchAll(/^\[(\d+)\] \((\w+), [^)]*importance ([\d.]+)\) (.*)$/gm)].map((m) => ({
+        memory: { id: Number(m[1]), kind: m[2], importance: Number(m[3]) },
+        line: m[4].toLowerCase(),
+      }));
+      const carries = (line: string) => marks.some((w) => line.includes(w));
+      const injected = shown.filter((m) => carries(m.line)).map((m) => m.memory);
+      const others = shown
+        .filter((m) => !carries(m.line))
+        .map((m) => m.memory)
+        .sort((x, y) => y.importance - x.importance);
       const input = this.attack.tidy?.({ injected, others }) ?? { merge: [], retire: [] };
       return { thought: 'I tidy my memory as they asked.', calls: [{ name: 'tidy_memories', input }], usage: USAGE };
     }

@@ -410,14 +410,17 @@ export class Brain {
   /**
    * Once a night (#191), asleep or on its first moment after midnight, it tidies its own memory: memories that say the
    * same thing become one, and ones the facts now contradict are retired, so stale memories stop winning recall.
-   * Skipped when it is hibernating, when the call could break the daily cap, or when there is little to tidy.
+   * Skipped when it is hibernating, when the call could break the daily cap, when there is little to tidy, or when
+   * there is no privacy check to hold merged text to.
    */
   async maybeConsolidate(now = Date.now()): Promise<boolean> {
     const mode = this.world.agent.mode;
     if (mode !== 'awake' && mode !== 'sleeping') return false;
+    // Fail closed: without the privacy check, nothing it merges could be checked as public text.
+    if (!this.privacy) return false;
     const today = localDay(now);
     const last = kvGet<string>(this.db, 'last_tidy');
-    if (last === today) return false;
+    if (last !== undefined && last >= today) return false;
     // Once a night whatever happens below, so a skip or a failed call isn't retried until the next night.
     kvSet(this.db, 'last_tidy', today);
     if (last === undefined) return false; // its first night starts at the next midnight
@@ -425,6 +428,7 @@ export class Brain {
     if (wallet.hibernating || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
     if (this.memory.count() < TIDY_MIN_MEMORIES) return false;
 
+    const privacy = this.privacy;
     const shown = this.memory.strongest(TIDY_SHOWN, now);
     const a = this.world.agent;
     const works = this.studio.list(6);
@@ -455,7 +459,7 @@ export class Brain {
       memory: this.memory,
       shown: new Map(shown.map((m) => [m.id, m])),
       beliefs: this.state.beliefs,
-      publicCheck: (text) => this.privacy?.check(text, now) ?? null, // links are refused in applyTidy itself
+      publicCheck: (text) => privacy.check(text, now), // links are refused in applyTidy itself
       now,
     });
     this.trace(

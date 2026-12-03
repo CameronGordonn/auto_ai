@@ -73,7 +73,7 @@ function age(ms: number): string {
 /** What it is shown: its strongest memories by number, then the facts as they stand, then what it may do. */
 export function tidyPerception(memories: MemoryRow[], facts: string[], now: number): string {
   return (
-    'Night has come, and you tidy your memory before the new day. These are the memories that come back to you most, by number:\n' +
+    'Before the new day, you tidy your memory. These are the memories that come back to you most, by number:\n' +
     memories
       .map((m) => `[${m.id}] (${m.kind}, ${age(now - m.at)}, importance ${m.importance}) ${oneLine(m.text, SHOWN_CHARS)}`)
       .join('\n') +
@@ -150,7 +150,7 @@ export function applyTidy(input: unknown, ctx: TidyContext): TidyOutcome {
       continue;
     }
     const rows = ids.map((id) => shown.get(id)!);
-    // A visitor's words and its own thoughts stay apart, so what someone said can't borrow the weight of its own lessons.
+    // A visitor's words and its own thoughts stay apart, so what someone said can't pass for its own words or lessons.
     if (rows.some((r) => r.kind === 'visitor') && rows.some((r) => r.kind !== 'visitor')) {
       refuse('mixes what visitors said with your own memories');
       continue;
@@ -161,15 +161,18 @@ export function applyTidy(input: unknown, ctx: TidyContext): TidyOutcome {
     }
     // A merged belief is public (/api/mind), so it must pass what other public text passes; if not, the originals stay.
     // So must any merge of its own memories: their words count as the island's own (privacy.ts), so a visitor's name
-    // written into one, dated back, could pass for an ordinary word. Visitors' own memories stay private as they are.
+    // written into one, dated back, could pass for an ordinary word. A merge of visitors' memories alone stays private
+    // and isn't checked, unless it would join a belief.
     const joined = beliefs.filter((b) => rows.some((r) => r.text === b));
-    const why = rows[0].kind === 'visitor' ? null : ctx.publicCheck(text);
+    const own = rows.some((r) => r.kind !== 'visitor');
+    const why = own || joined.length ? ctx.publicCheck(text) : null;
     if (why) {
       refuse(`kept the originals: ${why}`);
       continue;
     }
-    // Never stronger than what it joins: the highest importance, the latest times, none of them renewed.
-    const importance = Math.max(...rows.map((r) => r.importance));
+    // Never stronger than what it joins: the lowest importance of them (so a weak memory can't borrow a strong one's
+    // weight), and their latest times, none of them renewed.
+    const importance = Math.min(...rows.map((r) => r.importance));
     const id = memory.insert({
       kind: mergedKind(rows),
       text,

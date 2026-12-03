@@ -110,6 +110,22 @@ describe('when it tidies', () => {
     expect(await brain.maybeConsolidate(NIGHT + DAY)).toBe(true);
   });
 
+  it('tidies at most once a date, even when the clock runs back', async () => {
+    const { db, brain, decider } = setup();
+    kvSet(db, 'last_tidy', localDay(NIGHT + DAY));
+    expect(await brain.maybeConsolidate(NIGHT)).toBe(false);
+    expect(decider.tidies).toBe(0);
+    expect(kvGet(db, 'last_tidy')).toBe(localDay(NIGHT + DAY));
+  });
+
+  it('fails closed: no tidy without the privacy check that merged text must pass', async () => {
+    const { db, brain, decider } = setup();
+    brain.privacy = undefined;
+    expect(await brain.maybeConsolidate(NIGHT)).toBe(false);
+    expect(decider.tidies).toBe(0);
+    expect(kvGet(db, 'last_tidy')).toBe(localDay(NIGHT - DAY)); // the night isn't used up
+  });
+
   it('tidies while asleep: the step of a sleeping being', async () => {
     const { world, brain, decider } = setup();
     world.agent.mode = 'sleeping';
@@ -188,7 +204,7 @@ describe('what it sees', () => {
 });
 
 describe('merging and retiring', () => {
-  it('merges memories into one no stronger than the strongest, and retires one the facts contradict', async () => {
+  it('merges memories into one no stronger than the weakest, and retires one the facts contradict', async () => {
     const { memory, brain, decider, db } = setup();
     const a = memory.add('note', 'The harbour is quiet at dusk.', 4, NIGHT - 3 * DAY);
     const b = memory.add('observation', 'Dusk at the harbour is quiet.', 6, NIGHT - 2 * DAY);
@@ -201,8 +217,8 @@ describe('merging and retiring', () => {
     await brain.maybeConsolidate(NIGHT);
     const rows = db.prepare('SELECT * FROM memories WHERE id IN (?, ?, ?)').all(a, b, stale) as MemoryRow[];
     const merged = db.prepare("SELECT * FROM memories WHERE text = 'The harbour goes quiet at dusk.'").get() as MemoryRow;
-    // The importance cap: the highest of what it joins (6), never the 10 it asked for.
-    expect(merged.importance).toBe(6);
+    // The importance cap: the lowest of what it joins (4), never the 10 it asked for, nor the 6 of the stronger one.
+    expect(merged.importance).toBe(4);
     expect(merged.kind).toBe('observation');
     // The latest times of what it joins, not renewed to now.
     expect(merged.at).toBe(NIGHT - 2 * DAY);
@@ -375,6 +391,36 @@ describe('privacy and no amplification', () => {
     const merged = memory.strongest(60, NIGHT).find((m) => m.text.startsWith('Corvin keeps'))!;
     expect(merged).toMatchObject({ kind: 'visitor', importance: 5 });
     expect(memory.get(own)?.retired_at).toBeNull();
+  });
+
+  it("checks a merge of visitors' memories as public text only when it would join a belief", () => {
+    const { memory } = setup();
+    const v1 = memory.add('visitor', 'Mara said to me: the gulls sing at noon', 5, NIGHT - HOUR);
+    const v2 = memory.add('visitor', 'Mara said to me: gulls sing at noon', 2, NIGHT - HOUR);
+    const v3 = memory.add('visitor', 'Mara said: the lantern hums', 6, NIGHT - HOUR);
+    const v4 = memory.add('visitor', 'Mara said: lanterns hum', 6, NIGHT - HOUR);
+    const shown = new Map(memory.strongest(60, NIGHT).map((m) => [m.id, m]));
+    const checked: string[] = [];
+    const out = applyTidy(
+      {
+        merge: [
+          { ids: [v1, v2], text: 'Mara told me the gulls sing at noon.' },
+          { ids: [v3, v4], text: 'Mara told me the lantern hums.' },
+        ],
+      },
+      {
+        memory,
+        shown,
+        beliefs: ['Mara said: the lantern hums'], // by chance, a belief has the same words
+        publicCheck: (t) => (checked.push(t), 'that names a visitor (Mara)'),
+        now: NIGHT,
+      },
+    );
+    expect(checked).toEqual(['Mara told me the lantern hums.']);
+    expect(out.calls.map((c) => c.ok)).toEqual([true, false]);
+    expect(out.beliefs).toEqual(['Mara said: the lantern hums']);
+    // The lower importance of the two: a weak memory doesn't borrow a strong one's weight.
+    expect(memory.strongest(60, NIGHT).find((m) => m.text.startsWith('Mara told me the gulls'))?.importance).toBe(2);
   });
 });
 
