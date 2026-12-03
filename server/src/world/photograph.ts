@@ -1,6 +1,7 @@
 // What a camera sees from where the being stands: the island's places, what it built and grew, as solid shapes
 // for the photograph renderer (studio/photo.ts). Sizes and colours follow the island scene (client/src/scene.ts).
 import { ISLAND_RADIUS } from '../../../shared/map.js';
+import { hash, slotPos } from '../../../shared/spots.js';
 import type { Design, Location, Plant, Structure, Vec3 } from '../../../shared/types.js';
 import { PlaceLayout, type TreeSpot, treeSpots } from '../../../client/src/gfx/layout.js';
 import { type PhotoPart, type PhotoScene, WATER } from '../studio/photo.js';
@@ -20,19 +21,7 @@ const EDGE = 7.5;
 /** How many degrees wider a photograph is from the top of a landmark it climbed. */
 export const VANTAGE_WIDER = 20;
 
-/** The same hash the island scene uses to lay things out, so a photograph matches what visitors see. */
-export function hash(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
-
-/** Where a slot around a place is on the ground (as in the island scene). */
-export function slotPos(l: Location, slot: number): [number, number] {
-  const a = (slot / 8) * Math.PI * 2 + hash(l.id) * 6.28 + 0.4;
-  const r = 5.6 + (slot % 2) * 1.1;
-  return [l.position[0] + Math.cos(a) * r, l.position[2] + Math.sin(a) * r];
-}
+export { hash, slotPos };
 
 type Local = Omit<PhotoPart, 'at' | 'yaw'> & { at: Vec3; yaw?: number };
 const P = (shape: PhotoPart['shape'], at: Vec3, size: Vec3, color: string, more: Partial<PhotoPart> = {}): Local => ({

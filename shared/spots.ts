@@ -377,3 +377,26 @@ export function along(route: XZ[], k: number): { at: XZ; heading: number } {
   }
   return { at: [...route[route.length - 1]] as XZ, heading };
 }
+
+/** The same hash the island scene uses to lay things out, so a photograph matches what visitors see. */
+export function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/** Where a slot around a place is on the ground (as in the island scene). */
+export function slotPos(l: Pick<Location, 'id' | 'position'>, slot: number): XZ {
+  const a = (slot / 8) * Math.PI * 2 + hash(l.id) * 6.28 + 0.4;
+  const r = 5.6 + (slot % 2) * 1.1;
+  return [l.position[0] + Math.cos(a) * r, l.position[2] + Math.sin(a) * r];
+}
+
+/**
+ * What a structure or plant in a slot takes up, as a small clearing for standing spots to keep clear of (a
+ * structure is up to 2.5 m across; a clearing reaches FOOTPRINT.clearing).
+ */
+export function decorPlace(l: Pick<Location, 'id' | 'position'>, slot: number): Location {
+  const [x, z] = slotPos(l, slot);
+  return { id: `${l.id}#${slot}`, name: '', description: '', position: [x, l.position[1], z], neighbors: [], kind: 'clearing' };
+}
