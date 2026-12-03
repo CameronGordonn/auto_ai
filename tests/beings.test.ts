@@ -38,7 +38,7 @@ describe('per-being rows', () => {
     const [t1, t2] = [new Traces(db), new Traces(db, undefined, 'wren')];
     const trace = {
       at: T0,
-      kind: 'think' as const,
+      kind: 'moment' as const,
       mode: 'quick',
       model: 'm',
       inputTokens: 1,
