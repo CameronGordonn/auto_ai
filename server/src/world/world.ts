@@ -9,6 +9,7 @@ import type {
   Travel,
   Vec3,
   VisitorRecord,
+  Weather,
   WorldEvent,
   WorldSnapshot,
 } from '../../../shared/types.js';
@@ -25,8 +26,10 @@ import {
   standRadius,
 } from '../../../shared/spots.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
 import { LOCATIONS, initialItems } from './map.js';
+import { newWeatherSeed, weatherAt } from './weather.js';
 
 /** The island's usable radius (the client draws beach and sea beyond it). */
 export const ISLAND_RADIUS = 46;
@@ -121,6 +124,8 @@ export class World {
   readonly structures = new Map<string, Structure>();
   readonly plants = new Map<string, Plant>();
   readonly visitors = new Map<string, VisitorRecord>();
+  /** Work it holds across days (#192). */
+  readonly projects: Projects;
   /** Names of visitors connected right now (display name → connection count). */
   readonly present = new Map<string, number>();
   agent: AgentState;
@@ -132,11 +137,14 @@ export class World {
   private lastWildAt: Record<string, number>;
   /** How much being met has lifted mood today (in memory; a restart starts the day afresh). */
   private metToday = { day: '', total: 0 };
+  /** The island's own weather seed, kept so a restart doesn't change the weather. */
+  readonly weatherSeed: number;
 
   constructor(
     private db: DB,
     now = Date.now(),
   ) {
+    this.projects = new Projects(db);
     for (const l of LOCATIONS) this.locations.set(l.id, { ...l, neighbors: [...l.neighbors] });
     // Places and paths the being made.
     for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) this.locations.set(l.id, { ...l, neighbors: [] });
@@ -160,6 +168,8 @@ export class World {
     // A fresh clock starts now, so a restart never makes food appear at once.
     const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
     this.lastWildAt = Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now]));
+    this.weatherSeed = kvGet<number>(db, 'weatherSeed') ?? newWeatherSeed();
+    kvSet(db, 'weatherSeed', this.weatherSeed);
     this.save();
   }
 
@@ -199,6 +209,11 @@ export class World {
   static dayPhase(now: number): number {
     const d = new Date(now);
     return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400;
+  }
+
+  /** The weather on the island now (world/weather.ts). */
+  weather(now = Date.now()): Weather {
+    return weatherAt(now, this.weatherSeed);
   }
 
   /** Shortest path (by hops) between two locations, inclusive of both ends. */
@@ -371,6 +386,7 @@ export class World {
       plants: [...this.plants.values()],
       agent: this.agent,
       dayPhase: World.dayPhase(now),
+      weather: this.weather(now),
       recentEvents: recentEvents(this.db, 60),
     };
   }

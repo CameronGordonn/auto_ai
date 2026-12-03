@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deploy the current commit to the server: back up the world, upload the code, rebuild, restart, check.
+# Deploy the current commit to the server: back up the world, upload the code, keep the running image, rebuild,
+# restart, check. If the new version misbehaves, deploy/rollback.sh goes back to the kept image.
 # Run from your own computer, in the repo:  ./deploy/deploy.sh
 # Uses DEPLOY_HOST (default hamlet@193.180.215.52). Uploads committed code only (git archive), never .env.
 set -euo pipefail
@@ -17,6 +18,9 @@ ssh -o BatchMode=yes "$HOST" 'cd ~/auto_ai/deploy && ./backup.sh 2>&1 | tail -1'
 
 echo "== upload $COMMIT"
 git archive --format=tar HEAD | ssh -o BatchMode=yes "$HOST" 'cd ~/auto_ai && tar -x -C .'
+
+echo "== keep the running image (for deploy/rollback.sh)"
+ssh -o BatchMode=yes "$HOST" 'bash -s' <deploy/keep-image.sh
 
 echo "== build and restart"
 ssh -o BatchMode=yes "$HOST" "cd ~/auto_ai/deploy && GIT_COMMIT=$COMMIT docker compose build -q 2>&1 | tail -2 && docker compose up -d 2>&1 | tail -1"

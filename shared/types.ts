@@ -217,6 +217,25 @@ export interface WorldEvent {
   data?: Record<string, unknown>;
 }
 
+// ---------- Weather ----------
+
+export const WEATHER_STATES = ['clear', 'cloudy', 'fog', 'light_rain', 'rain', 'wind', 'storm', 'snow'] as const;
+export type WeatherState = (typeof WEATHER_STATES)[number];
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
+export type Season = (typeof SEASONS)[number];
+
+/** The island's weather (server/src/world/weather.ts). The amounts are 0..1 and move smoothly between spells. */
+export interface Weather {
+  state: WeatherState;
+  season: Season;
+  temp: 'cold' | 'cool' | 'mild' | 'warm';
+  cloud: number;
+  rain: number;
+  snow: number;
+  fog: number;
+  wind: number;
+}
+
 export interface WorldSnapshot {
   locations: Location[];
   items: Item[];
@@ -224,6 +243,7 @@ export interface WorldSnapshot {
   plants: Plant[];
   agent: AgentState;
   dayPhase: number; // 0..1, 0 = midnight, 0.5 = noon
+  weather: Weather;
   recentEvents: WorldEvent[];
 }
 
@@ -231,7 +251,7 @@ export interface WorldSnapshot {
 
 export type ServerMessage =
   | { type: 'snapshot'; snapshot: WorldSnapshot }
-  | { type: 'agent'; agent: AgentState; dayPhase: number }
+  | { type: 'agent'; agent: AgentState; dayPhase: number; weather: Weather }
   | { type: 'items'; items: Item[] }
   | { type: 'world'; locations: Location[]; structures: Structure[]; plants: Plant[] }
   | { type: 'event'; event: WorldEvent };

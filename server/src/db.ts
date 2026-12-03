@@ -16,6 +16,7 @@ export function openDb(path: string): DB {
       at INTEGER NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL,
       text TEXT NOT NULL, data TEXT
     );
+    CREATE INDEX IF NOT EXISTS events_at ON events(at);
     CREATE TABLE IF NOT EXISTS memories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -25,8 +26,19 @@ export function openDb(path: string): DB {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL
     );
   `);
+  retirableMemories(db);
   indexMemories(db);
   return db;
+}
+
+/**
+ * A memory its nightly tidy retired (#191) stays in the table, marked with when and why; recall leaves it out.
+ * Older worlds get the two columns added on start.
+ */
+function retirableMemories(db: DB): void {
+  const cols = new Set((db.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>).map((c) => c.name));
+  if (!cols.has('retired_at')) db.exec('ALTER TABLE memories ADD COLUMN retired_at INTEGER');
+  if (!cols.has('retired_why')) db.exec('ALTER TABLE memories ADD COLUMN retired_why TEXT');
 }
 
 /**

@@ -10,6 +10,7 @@ import { contactShadow } from './creature/shadow';
 import { fadeUp } from './gfx/textures';
 import { helloText } from './hello';
 import { MiniMap } from './minimap';
+import { ReplayPlayer } from './replay';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
@@ -303,6 +304,9 @@ const sizeMap = () => (narrow.matches ? minimap.setSizes(76, 230) : minimap.setS
 narrow.addEventListener('change', sizeMap);
 sizeMap();
 
+// "While you were away": the last day at speed, offered once the island is up (replay.ts).
+const replay = new ReplayPlayer({ world: () => world, follow: (on) => nav.findBeing(on ? 30 : near()) });
+
 function flyToPlace(id: string) {
   const anchor = world?.locationAnchors.get(id);
   if (anchor) nav.flyTo(() => anchor.clone(), 24, false);
@@ -503,6 +507,7 @@ function connect() {
       agent = m.agent;
       dayPhase = m.dayPhase;
       islandClock.observe(m.dayPhase, performance.now());
+      world?.setWeather(m.weather);
       ensureCreature(agent);
       renderAgent(agent);
     } else if (m.type === 'items') world?.setItems(m.items as Item[]);
@@ -543,12 +548,14 @@ function onSnapshot(s: WorldSnapshot) {
     camera.position.set(45, 70, 75);
     controls.target.set(0, 0, 0);
     setTimeout(() => nav.findBeing(near(1.15)), 400);
+    void replay.load();
   }
   minimap.setLocations(s.locations);
   world.syncLocations(s.locations);
   world.setItems(s.items);
   world.setDecor(s.structures, s.plants);
   world.setPlaceNames(s.locations);
+  world.setWeather(s.weather);
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   agent = s.agent;
   dayPhase = s.dayPhase;
@@ -684,56 +691,61 @@ renderer.setAnimationLoop((ts) => {
   timer.update(ts);
   const dt = Math.min(timer.getDelta(), 0.1);
   const t = timer.getElapsed();
-  if (world && agent && creature) {
-    // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route.
-    const place = snapshotLocations.get(agent.locationId);
+  // While the replay plays, the being and clock shown are the replayed ones; `agent` stays the live being (the chat uses it).
+  const [shownAgent, shownPhase] = agent && replay.playing ? replay.frame(agent, dayPhase) : [agent, dayPhase];
+  if (world && shownAgent && creature) {
+    // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route. Not in a
+    // replay: those positions are on the replay's clock, so it is shown just where the replay has it.
+    const live = !replay.playing;
+    const place = snapshotLocations.get(shownAgent.locationId);
     const clock = islandClock.now(performance.now());
-    const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null;
-    const home: XZ = [agent.position[0], agent.position[2]];
+    const idle = live && shownAgent.mode === 'awake' && !shownAgent.travel && !!place && clock !== null;
+    const home: XZ = [shownAgent.position[0], shownAgent.position[2]];
     const pose = idle
       ? wanderPose({
           place: place!,
           home,
           others: [...snapshotLocations.values()].filter((o) => o !== place),
-          locomotion: agent.identity.form.locomotion,
+          locomotion: shownAgent.identity.form.locomotion,
           idle,
           clock: clock!,
         })
       : { at: home, heading: null, moving: false };
-    const now = agent.travel ? 'travel' : idle ? 'idle' : 'still';
+    const now = !live ? 'replay' : shownAgent.travel ? 'travel' : idle ? 'idle' : 'still';
     if (now !== doing) {
-      if (aimed) glide = { from: aimed, at: t };
+      if (aimed && live) glide = { from: aimed, at: t };
       doing = now;
     }
+    if (!live) glide = null;
     let aim = pose.at;
     if (glide) {
       aim = handoff(glide.from, aim, t - glide.at);
       if (t - glide.at > HANDOFF_S) glide = null;
     }
     aimed = aim;
-    target.set(aim[0], agent.position[1], aim[1]);
+    target.set(aim[0], shownAgent.position[1], aim[1]);
     shownPos.lerp(target, 1 - Math.exp(-dt * 6));
-    let dh = (pose.heading ?? agent.heading) - shownHeading;
+    let dh = (pose.heading ?? shownAgent.heading) - shownHeading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     shownHeading += dh * (1 - Math.exp(-dt * 5));
-    const asleep = agent.mode !== 'awake';
+    const asleep = shownAgent.mode !== 'awake';
     const groundY = Math.max(world.heightAt(shownPos.x, shownPos.z), -0.2);
     creature.group.position.set(
       shownPos.x,
-      groundY + creature.rideHeight * (asleep && agent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1),
+      groundY + creature.rideHeight * (asleep && shownAgent.identity.form.locomotion !== 'fly' ? 0.6 : asleep ? 0.25 : 1),
       shownPos.z,
     );
     creature.group.rotation.y = shownHeading;
-    creature.update(asleep ? t * 0.3 : t, !!agent.travel || pose.moving, asleep);
+    creature.update(asleep ? t * 0.3 : t, !!shownAgent.travel || pose.moving, asleep);
     creature.setNight(world.night());
-    world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : dayPhase, t);
+    world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : shownPhase, t);
     if (t - themeClock > 1) {
       themeClock = t;
       syncTheme(world.night());
     }
-    marker.visible = agent.mode !== 'unborn';
+    marker.visible = shownAgent.mode !== 'unborn';
     marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
-    creatureShadow.mesh.visible = agent.mode !== 'unborn';
+    creatureShadow.mesh.visible = shownAgent.mode !== 'unborn';
     creatureShadow.place(shownPos.x, shownPos.z, groundAt, creature.group.position.y, world.night());
     wisp.visible = !nav.following && nav.walkedRecently();
     if (wisp.visible) {

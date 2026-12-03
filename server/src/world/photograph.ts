@@ -368,6 +368,7 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number)
       coast: COAST,
       parts,
       seed: Math.floor(now / 1000) ^ Math.floor(hash(`${aim}${framing}${a.locationId}`) * 1e9),
+      weather: world.weather(now),
     },
     labels,
     sea,
