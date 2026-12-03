@@ -2,6 +2,10 @@
 // lives a few hundred moments, and every request it sends the model (system prompt, perception, tool definitions,
 // thinking mode), the world snapshot and the public routes' JSON must match what main produced before the refactor.
 // The file snapshot was written on main; a refactor that moves a byte of any of them fails here.
+// To update: when a prompt, tool, route or world change is intended, regenerate with
+//   npx vitest run tests/being-golden.test.ts -u
+// and review the fixture diff. A mismatch diff shows the request line (its index and mode, e.g. "think system=...")
+// in requests.txt, or the route path in routes.json, that differs.
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -10,7 +14,10 @@ import type { Decider } from '../server/src/brain/loop';
 import { MockProvider } from '../server/src/llm/mock';
 import type { DecideRequest, Decision } from '../server/src/llm/provider';
 
-const T0 = new Date(2027, 0, 10, 9, 0, 0).getTime();
+// The world reads local time (dayPhase, season, day keys), so the process zone is pinned: the fixtures are the same everywhere.
+process.env.TZ = 'UTC';
+
+const T0 = Date.UTC(2027, 0, 10, 9);
 const MOMENTS = 300;
 const ROUTES = [
   '/api/journal',

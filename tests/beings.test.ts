@@ -73,7 +73,13 @@ describe('per-being rows', () => {
 });
 
 describe('per-being settings', () => {
-  const env = { THINK_INTERVAL_S: '30', DAILY_CAP_USD: '2', BRAIN_ALL: 'mock', WREN_DAILY_CAP_USD: '0.5', WREN_THINK_INTERVAL_S: '90' };
+  const env = {
+    THINK_INTERVAL_S: '30',
+    DAILY_CAP_USD: '2',
+    BRAIN_ALL: 'mock',
+    BEING_WREN_DAILY_CAP_USD: '0.5',
+    BEING_WREN_THINK_INTERVAL_S: '90',
+  };
 
   it("Murmel's settings are the server's, exactly as before", () => {
     const s = beingSettings(env);
@@ -91,5 +97,13 @@ describe('per-being settings', () => {
     expect(s.env.BRAIN_ALL).toBe('mock');
     expect(envFor(env, MURMEL).DAILY_CAP_USD).toBe('2');
     expect(() => envFor(env, '../x')).toThrow();
+  });
+
+  it('a being named like a shared setting does not pick it up', () => {
+    const e = { ADMIN_TOKEN: 'secret', BEING_ADMIN_DAILY_CAP_USD: '1' };
+    expect(envFor(e, 'admin').ADMIN_TOKEN).toBe('secret');
+    expect(envFor(e, 'admin').TOKEN).toBeUndefined();
+    expect(envFor(e, 'admin').DAILY_CAP_USD).toBe('1');
+    expect(envFor({ ADMIN_TOKEN: 'secret' }, 'admin').TOKEN).toBeUndefined();
   });
 });

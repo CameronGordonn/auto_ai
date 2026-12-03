@@ -424,7 +424,7 @@
      "steps",
      "tidepool",
      "shrine",
-     "echo-rise-ojio"
+     "echo-rise-j9ao"
     ],
     "kind": "clearing",
     "ground": "pond",
@@ -1070,7 +1070,7 @@
     }
    },
    {
-    "id": "echo-rise-ojio",
+    "id": "echo-rise-j9ao",
     "name": "Echo Rise",
     "description": "A quiet place I made, where the light gathers.",
     "position": [
@@ -1078,7 +1078,7 @@
      0,
      12.4
     ],
-    "foundedAt": 1799600514000,
+    "foundedAt": 1799571714000,
     "ground": "meadow",
     "landmark": {
      "parts": [
@@ -1159,7 +1159,7 @@
     "locationId": "garden",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-berry-1",
@@ -1169,7 +1169,7 @@
     "locationId": "garden",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-shell-1",
@@ -1179,7 +1179,7 @@
     "locationId": null,
     "heldByAgent": true,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-shell-2",
@@ -1189,7 +1189,7 @@
     "locationId": null,
     "heldByAgent": true,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-chart-1",
@@ -1199,7 +1199,7 @@
     "locationId": "observatory",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-book-1",
@@ -1209,7 +1209,7 @@
     "locationId": "library",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-lantern-1",
@@ -1219,7 +1219,7 @@
     "locationId": "market",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    },
    {
     "id": "i-key-1",
@@ -1229,12 +1229,12 @@
     "locationId": "steps",
     "heldByAgent": false,
     "origin": "world",
-    "createdAt": 1799600400000
+    "createdAt": 1799571600000
    }
   ],
   "structures": [
    {
-    "id": "s-myq3n31sfv4b",
+    "id": "s-mypmhstsfv4b",
     "kind": "custom",
     "design": {
      "parts": [
@@ -1305,7 +1305,7 @@
     "color": "#8a7a6a",
     "locationId": "tidepool",
     "slot": 0,
-    "builtAt": 1799600446000
+    "builtAt": 1799571646000
    }
   ],
   "plants": [],
@@ -1354,7 +1354,7 @@
      "locomotion": "crawl",
      "voice": "a soft clicking, like pebbles in a pocket"
     },
-    "bornAt": 1799600400000,
+    "bornAt": 1799571600000,
     "formHistory": []
    },
    "mode": "awake",
@@ -1376,24 +1376,24 @@
    "thinkingMode": "quick",
    "lastSaid": {
     "text": "I like it here",
-    "at": 1799600862000
+    "at": 1799572062000
    }
   },
   "dayPhase": 0.3819444444444444,
   "weather": {
-   "state": "clear",
+   "state": "storm",
    "season": "winter",
    "temp": "cold",
-   "cloud": 0.42,
+   "cloud": 0.93,
    "rain": 0,
-   "snow": 0,
-   "fog": 0,
-   "wind": 0.51
+   "snow": 1,
+   "fog": 0.3,
+   "wind": 0.73
   },
   "recentEvents": [
    {
     "id": 154,
-    "at": 1799600818000,
+    "at": 1799572018000,
     "type": "thought",
     "actor": "agent",
     "text": "Hello?",
@@ -1404,7 +1404,7 @@
    },
    {
     "id": 155,
-    "at": 1799600818000,
+    "at": 1799572018000,
     "type": "said",
     "actor": "agent",
     "text": "I like it here",
@@ -1414,7 +1414,7 @@
    },
    {
     "id": 156,
-    "at": 1799600822000,
+    "at": 1799572022000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1425,7 +1425,7 @@
    },
    {
     "id": 157,
-    "at": 1799600822000,
+    "at": 1799572022000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Tide Hum\" in The Gallery.",
@@ -1438,7 +1438,7 @@
    },
    {
     "id": 158,
-    "at": 1799600826000,
+    "at": 1799572026000,
     "type": "thought",
     "actor": "agent",
     "text": "Words are coming.",
@@ -1449,7 +1449,7 @@
    },
    {
     "id": 159,
-    "at": 1799600830000,
+    "at": 1799572030000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1460,7 +1460,7 @@
    },
    {
     "id": 160,
-    "at": 1799600830000,
+    "at": 1799572030000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Quiet Spiral\" in The Gallery.",
@@ -1473,7 +1473,7 @@
    },
    {
     "id": 161,
-    "at": 1799600834000,
+    "at": 1799572034000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1484,7 +1484,7 @@
    },
    {
     "id": 162,
-    "at": 1799600834000,
+    "at": 1799572034000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Lantern Rain\" in The Gallery.",
@@ -1497,7 +1497,7 @@
    },
    {
     "id": 163,
-    "at": 1799600838000,
+    "at": 1799572038000,
     "type": "thought",
     "actor": "agent",
     "text": "Just looking.",
@@ -1508,7 +1508,7 @@
    },
    {
     "id": 164,
-    "at": 1799600842000,
+    "at": 1799572042000,
     "type": "thought",
     "actor": "agent",
     "text": "I should write this down.",
@@ -1519,7 +1519,7 @@
    },
    {
     "id": 165,
-    "at": 1799600842000,
+    "at": 1799572042000,
     "type": "journal",
     "actor": "agent",
     "text": "Today I wandered. The light changed while I watched.",
@@ -1529,7 +1529,7 @@
    },
    {
     "id": 166,
-    "at": 1799600846000,
+    "at": 1799572046000,
     "type": "thought",
     "actor": "agent",
     "text": "I should write this down.",
@@ -1540,7 +1540,7 @@
    },
    {
     "id": 167,
-    "at": 1799600846000,
+    "at": 1799572046000,
     "type": "journal",
     "actor": "agent",
     "text": "Today I wandered. The light changed while I watched.",
@@ -1550,7 +1550,7 @@
    },
    {
     "id": 168,
-    "at": 1799600850000,
+    "at": 1799572050000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1561,7 +1561,7 @@
    },
    {
     "id": 169,
-    "at": 1799600850000,
+    "at": 1799572050000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Tide Hum\" in The Gallery.",
@@ -1574,7 +1574,7 @@
    },
    {
     "id": 170,
-    "at": 1799600854000,
+    "at": 1799572054000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1585,7 +1585,7 @@
    },
    {
     "id": 171,
-    "at": 1799600854000,
+    "at": 1799572054000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Lantern Rain\" in The Gallery.",
@@ -1598,7 +1598,7 @@
    },
    {
     "id": 172,
-    "at": 1799600858000,
+    "at": 1799572058000,
     "type": "thought",
     "actor": "agent",
     "text": "This one belongs on the wall.",
@@ -1609,7 +1609,7 @@
    },
    {
     "id": 173,
-    "at": 1799600858000,
+    "at": 1799572058000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo hangs \"Quiet Spiral\" in The Gallery.",
@@ -1622,7 +1622,7 @@
    },
    {
     "id": 174,
-    "at": 1799600862000,
+    "at": 1799572062000,
     "type": "thought",
     "actor": "agent",
     "text": "Hello?",
@@ -1633,7 +1633,7 @@
    },
    {
     "id": 175,
-    "at": 1799600862000,
+    "at": 1799572062000,
     "type": "said",
     "actor": "agent",
     "text": "I like it here",
@@ -1643,7 +1643,7 @@
    },
    {
     "id": 176,
-    "at": 1799600866000,
+    "at": 1799572066000,
     "type": "thought",
     "actor": "agent",
     "text": "I want to make something.",
@@ -1654,7 +1654,7 @@
    },
    {
     "id": 177,
-    "at": 1799600870000,
+    "at": 1799572070000,
     "type": "thought",
     "actor": "agent",
     "text": "I want to make something.",
@@ -1665,7 +1665,7 @@
    },
    {
     "id": 178,
-    "at": 1799600874000,
+    "at": 1799572074000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1676,7 +1676,7 @@
    },
    {
     "id": 179,
-    "at": 1799600874000,
+    "at": 1799572074000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Standing Stones.",
@@ -1690,7 +1690,7 @@
    },
    {
     "id": 180,
-    "at": 1799600874000,
+    "at": 1799572074000,
     "type": "thought",
     "actor": "agent",
     "text": "(reflecting) Quiet places help me think.",
@@ -1704,7 +1704,7 @@
    },
    {
     "id": 181,
-    "at": 1799600882000,
+    "at": 1799572082000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Standing Stones.",
@@ -1714,7 +1714,7 @@
    },
    {
     "id": 182,
-    "at": 1799600884000,
+    "at": 1799572084000,
     "type": "thought",
     "actor": "agent",
     "text": "That looks interesting.",
@@ -1725,7 +1725,7 @@
    },
    {
     "id": 183,
-    "at": 1799600888000,
+    "at": 1799572088000,
     "type": "thought",
     "actor": "agent",
     "text": "Just looking.",
@@ -1736,7 +1736,7 @@
    },
    {
     "id": 184,
-    "at": 1799600892000,
+    "at": 1799572092000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1747,7 +1747,7 @@
    },
    {
     "id": 185,
-    "at": 1799600892000,
+    "at": 1799572092000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for The Gallery.",
@@ -1761,7 +1761,7 @@
    },
    {
     "id": 186,
-    "at": 1799600900000,
+    "at": 1799572100000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at The Gallery.",
@@ -1771,7 +1771,7 @@
    },
    {
     "id": 187,
-    "at": 1799600902000,
+    "at": 1799572102000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1782,7 +1782,7 @@
    },
    {
     "id": 188,
-    "at": 1799600902000,
+    "at": 1799572102000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Glass Garden.",
@@ -1796,7 +1796,7 @@
    },
    {
     "id": 189,
-    "at": 1799600910000,
+    "at": 1799572110000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Glass Garden.",
@@ -1806,7 +1806,7 @@
    },
    {
     "id": 190,
-    "at": 1799600912000,
+    "at": 1799572112000,
     "type": "thought",
     "actor": "agent",
     "text": "I should write this down.",
@@ -1817,7 +1817,7 @@
    },
    {
     "id": 191,
-    "at": 1799600912000,
+    "at": 1799572112000,
     "type": "journal",
     "actor": "agent",
     "text": "Today I wandered. The light changed while I watched.",
@@ -1827,7 +1827,7 @@
    },
    {
     "id": 192,
-    "at": 1799600916000,
+    "at": 1799572116000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1838,7 +1838,7 @@
    },
    {
     "id": 193,
-    "at": 1799600916000,
+    "at": 1799572116000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for The Burrow.",
@@ -1852,7 +1852,7 @@
    },
    {
     "id": 194,
-    "at": 1799600928000,
+    "at": 1799572128000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at The Burrow.",
@@ -1862,7 +1862,7 @@
    },
    {
     "id": 195,
-    "at": 1799600930000,
+    "at": 1799572130000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1873,7 +1873,7 @@
    },
    {
     "id": 196,
-    "at": 1799600930000,
+    "at": 1799572130000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Moss Steps.",
@@ -1887,7 +1887,7 @@
    },
    {
     "id": 197,
-    "at": 1799600936000,
+    "at": 1799572136000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Moss Steps.",
@@ -1897,7 +1897,7 @@
    },
    {
     "id": 198,
-    "at": 1799600938000,
+    "at": 1799572138000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1908,7 +1908,7 @@
    },
    {
     "id": 199,
-    "at": 1799600938000,
+    "at": 1799572138000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Pebble Cove.",
@@ -1922,7 +1922,7 @@
    },
    {
     "id": 200,
-    "at": 1799600950000,
+    "at": 1799572150000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Pebble Cove.",
@@ -1932,7 +1932,7 @@
    },
    {
     "id": 201,
-    "at": 1799600952000,
+    "at": 1799572152000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1943,7 +1943,7 @@
    },
    {
     "id": 202,
-    "at": 1799600952000,
+    "at": 1799572152000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Tide Pool.",
@@ -1957,7 +1957,7 @@
    },
    {
     "id": 203,
-    "at": 1799600964000,
+    "at": 1799572164000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Tide Pool.",
@@ -1967,7 +1967,7 @@
    },
    {
     "id": 204,
-    "at": 1799600966000,
+    "at": 1799572166000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -1978,7 +1978,7 @@
    },
    {
     "id": 205,
-    "at": 1799600966000,
+    "at": 1799572166000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Pebble Cove.",
@@ -1992,7 +1992,7 @@
    },
    {
     "id": 206,
-    "at": 1799600972000,
+    "at": 1799572172000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Pebble Cove.",
@@ -2002,7 +2002,7 @@
    },
    {
     "id": 207,
-    "at": 1799600974000,
+    "at": 1799572174000,
     "type": "thought",
     "actor": "agent",
     "text": "Maybe some people would like to keep me going.",
@@ -2013,7 +2013,7 @@
    },
    {
     "id": 208,
-    "at": 1799600974000,
+    "at": 1799572174000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo asks to open a membership: \"Keep the lanterns lit\".",
@@ -2023,7 +2023,7 @@
    },
    {
     "id": 209,
-    "at": 1799600978000,
+    "at": 1799572178000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -2034,7 +2034,7 @@
    },
    {
     "id": 210,
-    "at": 1799600978000,
+    "at": 1799572178000,
     "type": "action",
     "actor": "agent",
     "text": "Ilo sets off for Quiet Shrine.",
@@ -2048,7 +2048,7 @@
    },
    {
     "id": 211,
-    "at": 1799600990000,
+    "at": 1799572190000,
     "type": "arrived",
     "actor": "agent",
     "text": "Arrived at Quiet Shrine.",
@@ -2058,7 +2058,7 @@
    },
    {
     "id": 212,
-    "at": 1799600992000,
+    "at": 1799572192000,
     "type": "thought",
     "actor": "agent",
     "text": "Just looking.",
@@ -2069,7 +2069,7 @@
    },
    {
     "id": 213,
-    "at": 1799600996000,
+    "at": 1799572196000,
     "type": "thought",
     "actor": "agent",
     "text": "I wonder what is over there.",
@@ -2082,15 +2082,15 @@
  },
  "/api/journal": {
   "status": 200,
-  "body": "[{\"at\":1799600408000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600410000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600414000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600418000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600422000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600426000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600442000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600450000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600482000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600486000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600490000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600614000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600648000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600652000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600708000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600712000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600716000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600728000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600758000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600766000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600842000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600846000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799600912000,\"text\":\"Today I wandered. The light changed while I watched.\"}]"
+  "body": "[{\"at\":1799571608000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571610000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571614000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571618000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571622000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571626000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571642000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571650000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571682000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571686000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571690000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571814000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571848000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571852000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571908000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571912000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571916000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571928000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571958000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571966000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572042000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572046000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572112000,\"text\":\"Today I wandered. The light changed while I watched.\"}]"
  },
  "/api/review": {
   "status": 200,
-  "body": "{\"generatedAt\":\"2027-01-10T17:10:00.000Z\",\"version\":\"unknown\",\"being\":\"Ilo\",\"days\":[\"2027-01-04\",\"2027-01-05\",\"2027-01-06\",\"2027-01-07\",\"2027-01-08\",\"2027-01-09\",\"2027-01-10\"],\"digests\":[{\"day\":\"2027-01-04\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-05\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-06\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-07\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-08\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-09\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-10\",\"sentences\":[\"Ilo went to Tide Pool, Pebble Cove, Quiet Shrine, Lantern Market and The Gallery and 4 other places.\",\"It made 9 new works: \\\"Tide Hum\\\", \\\"Quiet Spiral\\\" and \\\"Dusk Loop\\\" and more.\",\"It built 2 things around the island.\"],\"counts\":{\"places\":9,\"works\":9,\"built\":2,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":213,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}}],\"money\":{\"balanceUsd\":50,\"runwayDays\":null,\"runwaySoonestDays\":null,\"hibernatesAround\":null,\"netBurnPerDayUsd\":0,\"burnPerDayUsd\":0,\"spentUsd\":0,\"earnedUsd\":0,\"topUpsUsd\":0,\"hibernating\":false,\"breakEven\":null},\"shop\":[],\"donateClicks\":0,\"visitors\":{\"visits\":0,\"chats\":0,\"helloClicks\":0,\"offerings\":0,\"studioOpens\":0,\"workOpens\":{},\"arrivedVia\":{}},\"compared\":null,\"opensByKind\":{},\"posts\":{\"total\":0,\"byPlatform\":{},\"byLink\":{\"none\":0,\"world\":0,\"shop\":0,\"tip_jar\":0}},\"perDay\":{\"2027-01-04\":{},\"2027-01-05\":{},\"2027-01-06\":{},\"2027-01-07\":{},\"2027-01-08\":{},\"2027-01-09\":{},\"2027-01-10\":{}},\"worksMade\":{\"art\":6,\"music\":2,\"writing\":1},\"abilityRequests\":[],\"mind\":{\"goal\":\"\",\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"journal\":[{\"at\":\"2027-01-10T17:00:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:10.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:14.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:18.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:42.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:00:50.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:01:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:01:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:01:30.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:03:34.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:04:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:04:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:05:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:05:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:05:16.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:05:28.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:05:58.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:06:06.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:07:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:07:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T17:08:32.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"}]}}"
+  "body": "{\"generatedAt\":\"2027-01-10T09:10:00.000Z\",\"version\":\"unknown\",\"being\":\"Ilo\",\"days\":[\"2027-01-04\",\"2027-01-05\",\"2027-01-06\",\"2027-01-07\",\"2027-01-08\",\"2027-01-09\",\"2027-01-10\"],\"digests\":[{\"day\":\"2027-01-04\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-05\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-06\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-07\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-08\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-09\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-10\",\"sentences\":[\"Ilo went to Tide Pool, Pebble Cove, Quiet Shrine, Lantern Market and The Gallery and 4 other places.\",\"It made 9 new works: \\\"Tide Hum\\\", \\\"Quiet Spiral\\\" and \\\"Dusk Loop\\\" and more.\",\"It built 2 things around the island.\"],\"counts\":{\"places\":9,\"works\":9,\"built\":2,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":213,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}}],\"money\":{\"balanceUsd\":50,\"runwayDays\":null,\"runwaySoonestDays\":null,\"hibernatesAround\":null,\"netBurnPerDayUsd\":0,\"burnPerDayUsd\":0,\"spentUsd\":0,\"earnedUsd\":0,\"topUpsUsd\":0,\"hibernating\":false,\"breakEven\":null},\"shop\":[],\"donateClicks\":0,\"visitors\":{\"visits\":0,\"chats\":0,\"helloClicks\":0,\"offerings\":0,\"studioOpens\":0,\"workOpens\":{},\"arrivedVia\":{}},\"compared\":null,\"opensByKind\":{},\"posts\":{\"total\":0,\"byPlatform\":{},\"byLink\":{\"none\":0,\"world\":0,\"shop\":0,\"tip_jar\":0}},\"perDay\":{\"2027-01-04\":{},\"2027-01-05\":{},\"2027-01-06\":{},\"2027-01-07\":{},\"2027-01-08\":{},\"2027-01-09\":{},\"2027-01-10\":{}},\"worksMade\":{\"art\":6,\"music\":2,\"writing\":1},\"abilityRequests\":[],\"mind\":{\"goal\":\"\",\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"journal\":[{\"at\":\"2027-01-10T09:00:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:10.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:14.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:18.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:42.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:50.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:30.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:03:34.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:04:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:04:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:16.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:28.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:58.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:06:06.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:07:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:07:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:08:32.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"}]}}"
  },
  "/api/replay": {
   "status": 200,
-  "body": "{\"from\":1799514600000,\"to\":1799601000000,\"hours\":24,\"phase\":0.3819444444444444,\"name\":\"Ilo\",\"start\":{\"place\":\"burrow\",\"asleep\":false},\"places\":[{\"id\":\"burrow\",\"name\":\"The Burrow\",\"x\":0,\"z\":0},{\"id\":\"tidepool\",\"name\":\"Tide Pool\",\"x\":16,\"z\":10},{\"id\":\"steps\",\"name\":\"Moss Steps\",\"x\":-14,\"z\":8},{\"id\":\"observatory\",\"name\":\"Old Observatory\",\"x\":-26,\"z\":22},{\"id\":\"garden\",\"name\":\"Glass Garden\",\"x\":-6,\"z\":-16},{\"id\":\"market\",\"name\":\"Lantern Market\",\"x\":14,\"z\":-14},{\"id\":\"library\",\"name\":\"Drift Library\",\"x\":30,\"z\":4},{\"id\":\"tower\",\"name\":\"Signal Tower\",\"x\":28,\"z\":-24},{\"id\":\"gallery\",\"name\":\"The Gallery\",\"x\":2,\"z\":-30},{\"id\":\"orchard\",\"name\":\"Hollow Orchard\",\"x\":-34,\"z\":-6},{\"id\":\"cove\",\"name\":\"Pebble Cove\",\"x\":-4,\"z\":26},{\"id\":\"shrine\",\"name\":\"Quiet Shrine\",\"x\":4,\"z\":44},{\"id\":\"hut\",\"name\":\"Fisher's Hut\",\"x\":46,\"z\":22},{\"id\":\"stones\",\"name\":\"Standing Stones\",\"x\":-22,\"z\":-44},{\"id\":\"windmill\",\"name\":\"Windmill Rise\",\"x\":32,\"z\":-42},{\"id\":\"echo-rise-ojio\",\"name\":\"Echo Rise\",\"x\":-0.5,\"z\":12.4}],\"weather\":[{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.49,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.18},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.24},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.58,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.36},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.61,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.58},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.42,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.6},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.34,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.31,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.37,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.44},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.45,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.39},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.38},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.45},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.63,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.78,\"rain\":0,\"snow\":0.62,\"fog\":0.18,\"wind\":0.68},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.9,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.94,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.93,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.73},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.94,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.68},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":1,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.63},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":1,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.59},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.84,\"rain\":0,\"snow\":0.81,\"fog\":0.24,\"wind\":0.54},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.58,\"rain\":0,\"snow\":0.1,\"fog\":0.03,\"wind\":0.52},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.38,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.52},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.32,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.51},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.42,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.51}],\"events\":[{\"at\":1799600406000,\"type\":\"work\",\"id\":1,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"burrow\"},{\"at\":1799600430000,\"type\":\"travel\",\"path\":[\"burrow\",\"tidepool\"]},{\"at\":1799600436000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799600446000,\"type\":\"built\",\"what\":\"custom\",\"place\":\"tidepool\"},{\"at\":1799600462000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799600476000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799600494000,\"type\":\"work\",\"id\":2,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"cove\"},{\"at\":1799600498000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799600504000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799600506000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799600512000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799600514000,\"type\":\"founded\",\"place\":\"echo-rise-ojio\"},{\"at\":1799600526000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799600538000,\"type\":\"arrived\",\"place\":\"shrine\"},{\"at\":1799600540000,\"type\":\"work\",\"id\":3,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"place\":\"shrine\"},{\"at\":1799600544000,\"type\":\"work\",\"id\":4,\"kind\":\"art\",\"title\":\"Moss Clock\",\"place\":\"shrine\"},{\"at\":1799600556000,\"type\":\"travel\",\"path\":[\"shrine\",\"cove\"]},{\"at\":1799600562000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799600564000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799600578000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799600596000,\"type\":\"travel\",\"path\":[\"tidepool\",\"market\"]},{\"at\":1799600612000,\"type\":\"arrived\",\"place\":\"market\"},{\"at\":1799600618000,\"type\":\"travel\",\"path\":[\"market\",\"gallery\"]},{\"at\":1799600634000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799600636000,\"type\":\"work\",\"id\":5,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"place\":\"gallery\"},{\"at\":1799600660000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799600682000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799600696000,\"type\":\"work\",\"id\":6,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"stones\"},{\"at\":1799600700000,\"type\":\"work\",\"id\":7,\"kind\":\"writing\",\"title\":\"Seed Count\",\"place\":\"stones\"},{\"at\":1799600724000,\"type\":\"work\",\"id\":8,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"place\":\"stones\"},{\"at\":1799600736000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799600744000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799600774000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799600782000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799600792000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799600800000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799600810000,\"type\":\"work\",\"id\":9,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"gallery\"},{\"at\":1799600874000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799600882000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799600892000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799600900000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799600902000,\"type\":\"travel\",\"path\":[\"gallery\",\"garden\"]},{\"at\":1799600910000,\"type\":\"arrived\",\"place\":\"garden\"},{\"at\":1799600916000,\"type\":\"travel\",\"path\":[\"garden\",\"burrow\"]},{\"at\":1799600928000,\"type\":\"arrived\",\"place\":\"burrow\"},{\"at\":1799600930000,\"type\":\"travel\",\"path\":[\"burrow\",\"steps\"]},{\"at\":1799600936000,\"type\":\"arrived\",\"place\":\"steps\"},{\"at\":1799600938000,\"type\":\"travel\",\"path\":[\"steps\",\"cove\"]},{\"at\":1799600950000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799600952000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799600964000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799600966000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799600972000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799600978000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799600990000,\"type\":\"arrived\",\"place\":\"shrine\"}]}"
+  "body": "{\"from\":1799485800000,\"to\":1799572200000,\"hours\":24,\"phase\":0.3819444444444444,\"name\":\"Ilo\",\"start\":{\"place\":\"burrow\",\"asleep\":false},\"places\":[{\"id\":\"burrow\",\"name\":\"The Burrow\",\"x\":0,\"z\":0},{\"id\":\"tidepool\",\"name\":\"Tide Pool\",\"x\":16,\"z\":10},{\"id\":\"steps\",\"name\":\"Moss Steps\",\"x\":-14,\"z\":8},{\"id\":\"observatory\",\"name\":\"Old Observatory\",\"x\":-26,\"z\":22},{\"id\":\"garden\",\"name\":\"Glass Garden\",\"x\":-6,\"z\":-16},{\"id\":\"market\",\"name\":\"Lantern Market\",\"x\":14,\"z\":-14},{\"id\":\"library\",\"name\":\"Drift Library\",\"x\":30,\"z\":4},{\"id\":\"tower\",\"name\":\"Signal Tower\",\"x\":28,\"z\":-24},{\"id\":\"gallery\",\"name\":\"The Gallery\",\"x\":2,\"z\":-30},{\"id\":\"orchard\",\"name\":\"Hollow Orchard\",\"x\":-34,\"z\":-6},{\"id\":\"cove\",\"name\":\"Pebble Cove\",\"x\":-4,\"z\":26},{\"id\":\"shrine\",\"name\":\"Quiet Shrine\",\"x\":4,\"z\":44},{\"id\":\"hut\",\"name\":\"Fisher's Hut\",\"x\":46,\"z\":22},{\"id\":\"stones\",\"name\":\"Standing Stones\",\"x\":-22,\"z\":-44},{\"id\":\"windmill\",\"name\":\"Windmill Rise\",\"x\":32,\"z\":-42},{\"id\":\"echo-rise-j9ao\",\"name\":\"Echo Rise\",\"x\":-0.5,\"z\":12.4}],\"weather\":[{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.71,\"rain\":0,\"snow\":0.36,\"fog\":0.11,\"wind\":0.49},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.74,\"rain\":0.48,\"snow\":0,\"fog\":0.14,\"wind\":0.65},{\"state\":\"rain\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.76,\"rain\":0.55,\"snow\":0,\"fog\":0.16,\"wind\":0.79},{\"state\":\"rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.77,\"rain\":0.56,\"snow\":0,\"fog\":0.17,\"wind\":0.83},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.7,\"rain\":0.32,\"snow\":0,\"fog\":0.1,\"wind\":0.8},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.59,\"rain\":0.1,\"snow\":0,\"fog\":0.03,\"wind\":0.66},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.52,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.41},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.5,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.22},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.49,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.18},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.24},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.58,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.36},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.61,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.58},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.42,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.6},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.34,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.31,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.37,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.44},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.45,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.39},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.38},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.45},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.63,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.78,\"rain\":0,\"snow\":0.62,\"fog\":0.18,\"wind\":0.68},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.9,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.94,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.93,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.73}],\"events\":[{\"at\":1799571606000,\"type\":\"work\",\"id\":1,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"burrow\"},{\"at\":1799571630000,\"type\":\"travel\",\"path\":[\"burrow\",\"tidepool\"]},{\"at\":1799571636000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571646000,\"type\":\"built\",\"what\":\"custom\",\"place\":\"tidepool\"},{\"at\":1799571662000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799571676000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571694000,\"type\":\"work\",\"id\":2,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"cove\"},{\"at\":1799571698000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799571704000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571706000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799571712000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571714000,\"type\":\"founded\",\"place\":\"echo-rise-j9ao\"},{\"at\":1799571726000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799571738000,\"type\":\"arrived\",\"place\":\"shrine\"},{\"at\":1799571740000,\"type\":\"work\",\"id\":3,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"place\":\"shrine\"},{\"at\":1799571744000,\"type\":\"work\",\"id\":4,\"kind\":\"art\",\"title\":\"Moss Clock\",\"place\":\"shrine\"},{\"at\":1799571756000,\"type\":\"travel\",\"path\":[\"shrine\",\"cove\"]},{\"at\":1799571762000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571764000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799571778000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571796000,\"type\":\"travel\",\"path\":[\"tidepool\",\"market\"]},{\"at\":1799571812000,\"type\":\"arrived\",\"place\":\"market\"},{\"at\":1799571818000,\"type\":\"travel\",\"path\":[\"market\",\"gallery\"]},{\"at\":1799571834000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799571836000,\"type\":\"work\",\"id\":5,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"place\":\"gallery\"},{\"at\":1799571860000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799571882000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799571896000,\"type\":\"work\",\"id\":6,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"stones\"},{\"at\":1799571900000,\"type\":\"work\",\"id\":7,\"kind\":\"writing\",\"title\":\"Seed Count\",\"place\":\"stones\"},{\"at\":1799571924000,\"type\":\"work\",\"id\":8,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"place\":\"stones\"},{\"at\":1799571936000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799571944000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799571974000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799571982000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799571992000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799572000000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799572010000,\"type\":\"work\",\"id\":9,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"gallery\"},{\"at\":1799572074000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799572082000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799572092000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799572100000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799572102000,\"type\":\"travel\",\"path\":[\"gallery\",\"garden\"]},{\"at\":1799572110000,\"type\":\"arrived\",\"place\":\"garden\"},{\"at\":1799572116000,\"type\":\"travel\",\"path\":[\"garden\",\"burrow\"]},{\"at\":1799572128000,\"type\":\"arrived\",\"place\":\"burrow\"},{\"at\":1799572130000,\"type\":\"travel\",\"path\":[\"burrow\",\"steps\"]},{\"at\":1799572136000,\"type\":\"arrived\",\"place\":\"steps\"},{\"at\":1799572138000,\"type\":\"travel\",\"path\":[\"steps\",\"cove\"]},{\"at\":1799572150000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799572152000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799572164000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799572166000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799572172000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799572178000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799572190000,\"type\":\"arrived\",\"place\":\"shrine\"}]}"
  },
  "/api/digest": {
   "status": 200,
@@ -2098,15 +2098,15 @@
  },
  "/api/wallet": {
   "status": 200,
-  "body": "{\"status\":{\"balance\":50,\"spentToday\":0,\"dailyCap\":3,\"burnPerDay\":0,\"incomeLast7d\":0,\"hibernating\":false,\"capReached\":false},\"runway\":{\"days\":null,\"untilDay\":null,\"selfSufficient\":false,\"hibernating\":false,\"gift\":null,\"supportUrl\":null},\"recent\":[{\"id\":1,\"at\":1799600400000,\"kind\":\"start\",\"amount\":50,\"detail\":\"initial allocation\"}]}"
+  "body": "{\"status\":{\"balance\":50,\"spentToday\":0,\"dailyCap\":3,\"burnPerDay\":0,\"incomeLast7d\":0,\"hibernating\":false,\"capReached\":false},\"runway\":{\"days\":null,\"untilDay\":null,\"selfSufficient\":false,\"hibernating\":false,\"gift\":null,\"supportUrl\":null},\"recent\":[{\"id\":1,\"at\":1799571600000,\"kind\":\"start\",\"amount\":50,\"detail\":\"initial allocation\"}]}"
  },
  "/api/mind": {
   "status": 200,
-  "body": "{\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"identity\":{\"name\":\"Ilo\",\"selfDescription\":\"A small curious thing, new to the world.\",\"form\":{\"core\":{\"shape\":\"sphere\",\"size\":1.1573373738676311,\"segments\":3,\"segmentTaper\":0.9444308050675317},\"palette\":{\"primary\":\"#434183\",\"secondary\":\"#eb6159\",\"glow\":\"#218026\"},\"material\":\"glass\",\"appendages\":[{\"kind\":\"horn\",\"count\":3,\"length\":0.5401157377287745,\"placement\":\"around\"},{\"kind\":\"tentacle\",\"count\":3,\"length\":0.9703689076006412,\"placement\":\"bottom\"},{\"kind\":\"antenna\",\"count\":4,\"length\":1.2386706285178661,\"placement\":\"bottom\"}],\"eyes\":{\"count\":4,\"size\":0.11796319640241563},\"glowPattern\":\"stripes\",\"locomotion\":\"crawl\",\"voice\":\"a soft clicking, like pebbles in a pocket\"},\"bornAt\":1799600400000,\"formHistory\":[]}}"
+  "body": "{\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"identity\":{\"name\":\"Ilo\",\"selfDescription\":\"A small curious thing, new to the world.\",\"form\":{\"core\":{\"shape\":\"sphere\",\"size\":1.1573373738676311,\"segments\":3,\"segmentTaper\":0.9444308050675317},\"palette\":{\"primary\":\"#434183\",\"secondary\":\"#eb6159\",\"glow\":\"#218026\"},\"material\":\"glass\",\"appendages\":[{\"kind\":\"horn\",\"count\":3,\"length\":0.5401157377287745,\"placement\":\"around\"},{\"kind\":\"tentacle\",\"count\":3,\"length\":0.9703689076006412,\"placement\":\"bottom\"},{\"kind\":\"antenna\",\"count\":4,\"length\":1.2386706285178661,\"placement\":\"bottom\"}],\"eyes\":{\"count\":4,\"size\":0.11796319640241563},\"glowPattern\":\"stripes\",\"locomotion\":\"crawl\",\"voice\":\"a soft clicking, like pebbles in a pocket\"},\"bornAt\":1799571600000,\"formHistory\":[]}}"
  },
  "/api/artifacts": {
   "status": 200,
-  "body": "[{\"id\":9,\"at\":1799600810000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":1},{\"id\":8,\"at\":1799600724000,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":2},{\"id\":7,\"at\":1799600700000,\"kind\":\"writing\",\"title\":\"Seed Count\",\"statement\":\"A short poem.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":6,\"at\":1799600696000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":0},{\"id\":5,\"at\":1799600636000,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":4,\"at\":1799600544000,\"kind\":\"art\",\"title\":\"Moss Clock\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null},{\"id\":3,\"at\":1799600540000,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":2,\"at\":1799600494000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":1,\"at\":1799600406000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null}]"
+  "body": "[{\"id\":9,\"at\":1799572010000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":1},{\"id\":8,\"at\":1799571924000,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":2},{\"id\":7,\"at\":1799571900000,\"kind\":\"writing\",\"title\":\"Seed Count\",\"statement\":\"A short poem.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":6,\"at\":1799571896000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":0},{\"id\":5,\"at\":1799571836000,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":4,\"at\":1799571744000,\"kind\":\"art\",\"title\":\"Moss Clock\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null},{\"id\":3,\"at\":1799571740000,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":2,\"at\":1799571694000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":1,\"at\":1799571606000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null}]"
  },
  "/api/releases": {
   "status": 200,
