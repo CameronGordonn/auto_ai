@@ -497,6 +497,7 @@ function connect() {
     else if (m.type === 'agent') {
       agent = m.agent;
       dayPhase = m.dayPhase;
+      world?.setWeather(m.weather);
       ensureCreature(agent);
       renderAgent(agent);
     } else if (m.type === 'items') world?.setItems(m.items as Item[]);
@@ -544,6 +545,7 @@ function onSnapshot(s: WorldSnapshot) {
   world.setItems(s.items);
   world.setDecor(s.structures, s.plants);
   world.setPlaceNames(s.locations);
+  world.setWeather(s.weather);
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   agent = s.agent;
   dayPhase = s.dayPhase;

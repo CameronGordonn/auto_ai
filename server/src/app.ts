@@ -418,7 +418,10 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         void brain.step(now);
       });
       every(200, () => {
-        if (agentDirty) net.broadcast({ type: 'agent', agent: world.agent, dayPhase: World.dayPhase(Date.now()) });
+        if (agentDirty) {
+          const now = Date.now();
+          net.broadcast({ type: 'agent', agent: world.agent, dayPhase: World.dayPhase(now), weather: world.weather(now) });
+        }
         if (itemsDirty) net.broadcast({ type: 'items', items: [...world.items.values()] });
         if (worldDirty)
           net.broadcast({

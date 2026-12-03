@@ -1,6 +1,7 @@
 import type { BodySpec, WorldEvent } from '../../../shared/types.js';
 import type { WalletStatus } from '../economy/ledger.js';
 import { World } from '../world/world.js';
+import { weatherWords } from '../world/weather.js';
 import type { Artifact } from '../studio/artifacts.js';
 import type { MemoryRow } from './memory.js';
 import { CHARTER } from '../abilities/charter.js';
@@ -171,6 +172,7 @@ export function perception(p: PerceptionInput): string {
   const daysLeft = wallet.burnPerDay > 0 ? `about ${Math.floor(wallet.balance / wallet.burnPerDay)} days at your recent pace` : 'unknown';
   const lines = [
     `It is ${timeOfDay(World.dayPhase(now))} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
+    `Weather: ${weatherWords(world.weather(now))}.`,
     `You are at ${here.name} [${here.id}].`,
     `Items here:\n${items.length ? items.map(fmtItem).join('\n') : '- nothing'}`,
     `You are holding:\n${held.length ? held.map(fmtItem).join('\n') : '- nothing'}`,

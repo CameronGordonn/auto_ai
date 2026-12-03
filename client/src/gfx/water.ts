@@ -71,6 +71,7 @@ uniform vec3 moonColor;
 uniform vec3 ambient;
 uniform vec3 skyTop;
 uniform vec3 skyHorizon;
+uniform float chop;
 varying vec4 vColor;
 varying vec3 vWorld;
 
@@ -105,7 +106,7 @@ void main() {
     vec2 dir = vec2(cos(a), sin(a));
     float k = 6.2831853 / len;
     float ph = k * dot(dir, p) - sqrt(9.8 * k) * time * 0.45 + float(i) * 1.7;
-    g += dir * cos(ph) * 0.05 * (1.0 - smoothstep(len * 6.0, len * 30.0, dist));
+    g += dir * cos(ph) * 0.05 * chop * (1.0 - smoothstep(len * 6.0, len * 30.0, dist));
     len *= 0.79;
   }
   // Calmer in the shallows, so the sand reads through.
@@ -153,6 +154,9 @@ export interface SeaMaterial {
   update(t: number, light: SeaLight): void;
 }
 
+/** How choppy the sea is: 1 is a usual day, more in wind (weather.ts sets it). */
+export const seaChop = { value: 1 };
+
 export function seaMaterial(): SeaMaterial {
   const size = 256;
   const depthTex = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size, THREE.RGBAFormat);
@@ -175,6 +179,7 @@ export function seaMaterial(): SeaMaterial {
     ambient: { value: new THREE.Color(1, 1, 1) },
     skyTop: { value: new THREE.Color() },
     skyHorizon: { value: new THREE.Color() },
+    chop: seaChop,
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
