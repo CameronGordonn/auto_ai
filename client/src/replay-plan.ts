@@ -1,6 +1,7 @@
 // "While you were away": how the last hours are fitted into 30 to 60 seconds, and where the being is at each moment.
 // Pure, so it is tested directly (tests/replay.test.ts); replay.ts plays it on the island.
 import type { Replay, ReplayEvent } from '../../shared/replay';
+import type { Weather } from '../../shared/types';
 
 export const MIN_SECONDS = 30;
 export const MAX_SECONDS = 60;
@@ -127,4 +128,11 @@ function along(points: ReadonlyArray<readonly [number, number]>, k: number): [nu
   }
   const last = points.at(-1) ?? [0, 0];
   return [last[0], last[1], 0];
+}
+
+/** The weather the island had at a moment of the replay: the nearest sampled hour (the renderer eases between them). */
+export function replayWeather(r: Replay, at: number): Weather | null {
+  const w = r.weather;
+  if (!w?.length) return null;
+  return w[Math.max(0, Math.min(w.length - 1, Math.round((at - r.from) / 3_600_000)))];
 }

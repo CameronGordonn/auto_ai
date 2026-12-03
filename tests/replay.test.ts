@@ -10,8 +10,9 @@ import { Gateway } from '../server/src/gateway/queue';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
 import { buildReplay, REPLAY_MAX_EVENTS, REPLAY_MAX_HOURS, ReplayCache, replayHours, type Replay } from '../server/src/world/replay';
+import { weatherAt } from '../server/src/world/weather';
 import { World } from '../server/src/world/world';
-import { planReplay, replayStateAt } from '../client/src/replay-plan';
+import { planReplay, replayStateAt, replayWeather } from '../client/src/replay-plan';
 
 const HOUR = 3600_000;
 
@@ -51,7 +52,7 @@ const FIELDS: Record<string, string[]> = {
   woke: ['at', 'type'],
 };
 function expectAllowed(r: Replay) {
-  expect(Object.keys(r).sort()).toEqual(['events', 'from', 'hours', 'name', 'phase', 'places', 'start', 'to']);
+  expect(Object.keys(r).sort()).toEqual(['events', 'from', 'hours', 'name', 'phase', 'places', 'start', 'to', 'weather']);
   expect(Object.keys(r.start).sort()).toEqual(['asleep', 'place']);
   for (const p of r.places) expect(Object.keys(p).sort()).toEqual(['id', 'name', 'x', 'z']);
   for (const e of r.events) {
@@ -81,6 +82,10 @@ describe('the replay of the last hours', () => {
     expectAllowed(r);
     expect(r.name).toBe('Murmel');
     expect(r.hours).toBe(24);
+    // The weather the island had, hour by hour, not today's.
+    expect(r.weather).toHaveLength(25);
+    expect(r.weather[0]).toEqual(weatherAt(r.from, world.weatherSeed));
+    expect(r.weather[5]).toEqual(weatherAt(r.from + 5 * HOUR, world.weatherSeed));
     expect(r.start).toEqual({ place: 'burrow', asleep: false });
     const types = r.events.map((e) => e.type);
     expect(types).toEqual(expect.arrayContaining(['travel', 'arrived', 'work', 'built', 'planted', 'path', 'named', 'slept', 'woke']));
@@ -283,6 +288,7 @@ describe('playing the replay back', () => {
     to: at0 + 24 * HOUR,
     hours: 24,
     phase: 0.25,
+    weather: [],
     name: 'Murmel',
     start: { place: 'burrow', asleep: true },
     places: [
@@ -331,5 +337,16 @@ describe('playing the replay back', () => {
     // The sky: a quarter day in at the start, and a whole day later at the end.
     expect(replayStateAt(replay, plan, 0).phase).toBeCloseTo(0.25);
     expect(replayStateAt(replay, plan, plan.duration).phase).toBeCloseTo(0.25);
+  });
+});
+
+describe('the weather during a replay', () => {
+  it('follows the sampled hours, and is null for an older payload', () => {
+    const w = (cloud: number) => ({ state: 'clear', season: 'winter', temp: 'cold', cloud, rain: 0, snow: 0, fog: 0, wind: 0 }) as const;
+    const r = { from: 0, weather: [w(0), w(0.5), w(1)] } as unknown as Replay;
+    expect(replayWeather(r, 0)).toEqual(w(0));
+    expect(replayWeather(r, 3600_000 * 1.2)).toEqual(w(0.5));
+    expect(replayWeather(r, 3600_000 * 99)).toEqual(w(1));
+    expect(replayWeather({ from: 0 } as unknown as Replay, 5)).toBeNull();
   });
 });

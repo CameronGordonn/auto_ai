@@ -5,6 +5,7 @@
 import { REPLAY_WORK_KINDS as WORK_KINDS, type Replay, type ReplayEvent, type ReplayWorkKind as WorkKind } from '../../../shared/replay.js';
 import { PLANT_KINDS, STRUCTURE_KINDS } from '../../../shared/types.js';
 import { kvGet, type DB } from '../db.js';
+import { weatherAt } from './weather.js';
 import { World } from './world.js';
 
 export type { Replay, ReplayEvent };
@@ -50,6 +51,8 @@ export interface ReplayBase {
   /** Where it last arrived before the stretch, and its last sleep or waking before it. */
   arrivedBefore?: string;
   restBefore?: { type: 'slept' | 'woke'; at: number; minutes: number };
+  /** The world's weather seed: the past weather is worked out from it (deterministic, no stored history). */
+  weatherSeed: number;
   /** Where it was when the stretch was built, for a stretch with no arrival or journey to go by. */
   here: string;
 }
@@ -127,6 +130,7 @@ export function replayBase(db: DB, world: World, now: number, hours: number): Re
     arrivedBefore: known(before.arrivedBefore) ? before.arrivedBefore : undefined,
     restBefore: before.restBefore,
     here,
+    weatherSeed: world.weatherSeed,
   };
 }
 
@@ -147,8 +151,16 @@ export function cutReplay(base: ReplayBase, hours: number): Replay {
     name: base.name,
     start: startAt(base, from),
     places: base.places,
+    weather: hourlyWeather(base.weatherSeed, from, base.to),
     events,
   };
+}
+
+/** The weather at `from` and at every hour after it, up to `to` (an hour's worth is the same size each time). */
+export function hourlyWeather(seed: number, from: number, to: number): Replay['weather'] {
+  const out: Replay['weather'] = [];
+  for (let t = from; t < to + 3600_000; t += 3600_000) out.push(weatherAt(t, seed));
+  return out;
 }
 
 /** Where it was and whether it slept when a stretch began: its last arrival before, else where its first journey set off,

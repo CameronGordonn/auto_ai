@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { XZ } from '../../shared/spots';
-import type { AgentState, ClientMessage, Item, ServerMessage, WorldEvent, WorldSnapshot } from '../../shared/types';
+import type { AgentState, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
@@ -307,7 +307,12 @@ narrow.addEventListener('change', sizeMap);
 sizeMap();
 
 // "While you were away": the last day at speed, offered once the island is up (replay.ts).
-const replay = new ReplayPlayer({ world: () => world, follow: (on) => nav.findBeing(on ? 30 : near()) });
+let liveWeather: Weather | null = null;
+const replay = new ReplayPlayer({
+  world: () => world,
+  follow: (on) => nav.findBeing(on ? 30 : near()),
+  weather: (w) => world?.setWeather(w ?? liveWeather),
+});
 
 function flyToPlace(id: string) {
   const anchor = world?.locationAnchors.get(id);
@@ -509,7 +514,8 @@ function connect() {
       agent = m.agent;
       dayPhase = m.dayPhase;
       islandClock.observe(m.dayPhase, performance.now());
-      world?.setWeather(m.weather);
+      liveWeather = m.weather;
+      if (!replay.playing) world?.setWeather(m.weather);
       ensureCreature(agent);
       renderAgent(agent);
     } else if (m.type === 'items') world?.setItems(m.items as Item[]);
@@ -560,6 +566,7 @@ function onSnapshot(s: WorldSnapshot) {
   world.setItems(s.items);
   world.setDecor(s.structures, s.plants);
   world.setPlaceNames(s.locations);
+  liveWeather = s.weather;
   world.setWeather(s.weather);
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   agent = s.agent;
