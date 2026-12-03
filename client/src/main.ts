@@ -14,7 +14,7 @@ import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
-import { HANDOFF_S, handoff, IslandClock, wanderPose } from './wander';
+import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
@@ -102,6 +102,8 @@ const islandClock = new IslandClock();
 let aimed: XZ | null = null;
 let doing = '';
 let glide: { from: XZ; at: number } | null = null;
+/** It is using its place's landmark (climbing, leaning in, crouching): since when, on the frame clock. */
+let using: { use: LandmarkUse; locationId: string; at: number } | null = null;
 
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
@@ -518,6 +520,8 @@ function connect() {
       for (const o of ($('offer-where') as HTMLSelectElement).options)
         o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
     } else if (m.type === 'event') {
+      const use = m.event.data?.use as LandmarkUse | undefined;
+      if (use && typeof m.event.data?.locationId === 'string') using = { use, locationId: m.event.data.locationId, at: timer.getElapsed() };
       if (m.event.id === -1) toast(m.event.text);
       else addEvent(m.event);
     }
@@ -683,17 +687,20 @@ renderer.setAnimationLoop((ts) => {
     // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route.
     const place = snapshotLocations.get(agent.locationId);
     const clock = islandClock.now(performance.now());
-    const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null;
+    const use = using && using.locationId === agent.locationId && !agent.travel ? usePose(using.use, t - using.at) : null;
+    if (!use) using = null;
+    const idle = agent.mode === 'awake' && !agent.travel && !!place && clock !== null && !use;
     const home: XZ = [agent.position[0], agent.position[2]];
     const pose = idle
       ? wanderPose({ place: place!, home, locomotion: agent.identity.form.locomotion, idle, clock: clock! })
       : { at: home, heading: null, moving: false };
-    const now = agent.travel ? 'travel' : idle ? 'idle' : 'still';
+    const now = agent.travel ? 'travel' : idle ? 'idle' : use ? 'use' : 'still';
     if (now !== doing) {
       if (aimed) glide = { from: aimed, at: t };
       doing = now;
     }
-    let aim = pose.at;
+    // Climbing, it goes in to the landmark and holds on to it.
+    let aim = use && place && use.reach > 0 ? climbAt(place, home, use) : pose.at;
     if (glide) {
       aim = handoff(glide.from, aim, t - glide.at);
       if (t - glide.at > HANDOFF_S) glide = null;
@@ -701,7 +708,9 @@ renderer.setAnimationLoop((ts) => {
     aimed = aim;
     target.set(aim[0], agent.position[1], aim[1]);
     shownPos.lerp(target, 1 - Math.exp(-dt * 6));
-    let dh = (pose.heading ?? agent.heading) - shownHeading;
+    // Using its landmark, it turns to it.
+    const facing = use && place ? Math.atan2(place.position[0] - shownPos.x, place.position[2] - shownPos.z) : null;
+    let dh = (facing ?? pose.heading ?? agent.heading) - shownHeading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     shownHeading += dh * (1 - Math.exp(-dt * 5));
     const asleep = agent.mode !== 'awake';
@@ -713,6 +722,11 @@ renderer.setAnimationLoop((ts) => {
     );
     creature.group.rotation.y = shownHeading;
     creature.update(asleep ? t * 0.3 : t, !!agent.travel || pose.moving, asleep);
+    if (use) {
+      creature.group.position.y += use.lift;
+      creature.body.rotation.x += use.lean;
+      creature.body.scale.y *= use.squash;
+    }
     creature.setNight(world.night());
     world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : dayPhase, t);
     if (t - themeClock > 1) {
