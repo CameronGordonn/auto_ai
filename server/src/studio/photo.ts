@@ -228,7 +228,8 @@ export function photographSvg(scene: PhotoScene): Shot {
       Math.abs(p.size[2] * Math.sin(p.yaw - scene.facing + Math.PI / 2));
     const w = (cam.f * Math.max(0.05, across)) / c.depth;
     const h = (cam.f * p.size[1]) / c.depth;
-    if (c.x + w < 0 || c.x - w > IW || c.y - h > IH + 40) continue;
+    // Anything wholly off the frame is skipped (resvg panics on large translucent shapes that sit far outside it).
+    if (c.x + w / 2 < 0 || c.x - w / 2 > IW || c.y - h > IH + 40) continue;
     seen.add(i);
     const fill = p.glow ? p.color : tint(p.color, c.depth);
     const op = p.glass ? ' opacity="0.45"' : '';
