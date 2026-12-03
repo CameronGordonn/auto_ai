@@ -7,6 +7,7 @@ import {
   along,
   clearRoute,
   detour,
+  routeDepth,
   footprint,
   legRoute,
   outside,
@@ -302,6 +303,33 @@ describe('landmarks that overlap', () => {
     expect(clearRoute(route, [a, b, c])).toBe(true);
     for (let k = 0; k <= 1; k += 0.001)
       for (const l of [a, b, c]) expect(dist(along(route, k).at, l)).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
+  });
+
+  it('keeps straight on a path that squeezes cleanly between two close landmarks, rather than going round both', () => {
+    const a = near(0, 0, 4);
+    const b = near(10, 0, 4); // 2 m of open ground between them, less than the rings it stands on round each
+    const route = [[5, -20] as XZ, ...detour([5, -20], [5, 20], [a, b])];
+    expect(route).toEqual([
+      [5, -20],
+      [5, 20],
+    ]);
+    expect(clearRoute(route, [a, b])).toBe(true);
+  });
+
+  it('with no clear way at all, takes the one that goes least far inside a landmark', () => {
+    // A place shut in by a ring of eight overlapping landmarks: every way in crosses one.
+    const b = near(0, 0, 2);
+    const ring = Array.from({ length: 8 }, (_, i) => near(7 * Math.cos((i * Math.PI) / 4), 7 * Math.sin((i * Math.PI) / 4), 4.5));
+    const a = near(25, 3, 3);
+    const all = [a, b, ...ring];
+    const start = standingSpot(a, b, all);
+    const end = standingSpot(b, a, all);
+    const route = legRoute(a, b, start, all);
+    expect(route[0]).toEqual(start);
+    expect(route[route.length - 1]).toEqual(end);
+    expect(routeDepth(route, all)).toBeGreaterThan(0);
+    expect(routeDepth(route, all)).toBeLessThanOrEqual(routeDepth([start, end], all));
+    expect(routeDepth(route, all)).toBeLessThanOrEqual(routeDepth([start, ...detour(start, end, all)], all));
   });
 });
 
