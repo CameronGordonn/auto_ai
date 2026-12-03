@@ -168,7 +168,7 @@ describe('restore drill', () => {
     expect(counts(join(data, 'world.db'))).toEqual(beforeCounts);
   });
 
-  it('restores a backup from before the memory index (#171): the index is rebuilt on start', async () => {
+  it('restores a simulated pre-#171 world (its memory index dropped from the backup): the index is rebuilt on start', async () => {
     const data = join(root, 'old');
     mkdirSync(data);
     restore(backup, data);

@@ -122,7 +122,7 @@ docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/wor
 docker compose start hamlet
 ```
 
-The `rm` matters: the `-wal` and `-shm` files belong to the world being replaced, and SQLite would replay them onto the backup. CI drills these steps on every pull request (`tests/restore.test.ts`): it takes a backup with `backup.mjs` from a running world, restores it this way over a stale world, and checks that the island boots with the same tables and public pages. It also restores a world from before the memory index (#171), whose index is rebuilt on start.
+The `rm` matters: the `-wal` and `-shm` files belong to the world being replaced, and SQLite would replay them onto the backup. CI drills the file steps on every pull request (`tests/restore.test.ts`): copying the backup over `world.db`, then removing `-wal` and `-shm`. It doesn't run the `docker compose` commands. It takes a backup with `backup.mjs` from a running world, restores it this way over a stale world, and checks that the island boots with the same tables and public pages. It also restores a simulated world from before the memory index (#171), whose index is rebuilt on start.
 
 ## Phone alerts (optional)
 
