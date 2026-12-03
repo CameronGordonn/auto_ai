@@ -71,13 +71,20 @@ if [ -n "$BACKUP" ]; then
   echo "This puts back the island's world as it was in $BACKUP."
   echo "Everything it did, made, earned, posted and remembered since then is lost from the island."
   echo "(A backup of the world as it is now is taken first, so this can be undone the same way.)"
-  read -r -p "Type restore to go on: " answer
+  read -r -p "Type restore to go on: " answer || answer=""
   [ "$answer" = "restore" ] || {
     echo "Stopped; nothing changed."
     exit 1
   }
   echo "== backup of now"
-  on_server './backup.sh 2>&1 | tail -1'
+  # Restore only over a world that was just backed up. If the server can't back up (say the container is down),
+  # stop here: restore by hand with deploy/README.md section 8.
+  if ! out="$(on_server './backup.sh 2>&1')" || ! grep -q '^\[backup\] wrote ' <<<"$out"; then
+    echo "$out" | tail -5 >&2
+    echo "The backup of the world as it is now failed, so nothing was changed." >&2
+    exit 1
+  fi
+  echo "$out" | tail -1
 fi
 
 echo "== roll back to $TARGET"
@@ -85,8 +92,14 @@ ssh -o BatchMode=yes "$HOST" 'bash -s -- --no-prune' <deploy/keep-image.sh
 on_server "docker tag hamlet:$TARGET hamlet:latest"
 if [ -n "$BACKUP" ]; then
   echo "== restore $BACKUP"
-  # The restore steps in deploy/README.md ("Restoring").
-  on_server "docker compose stop hamlet && docker compose cp backups/$BACKUP hamlet:/app/data/world.db && docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm'"
+  # Once it is stopped, the world's own files also go to backups/pre-restore-<time>/ (-wal and -shm when present).
+  # Then the restore steps in deploy/README.md section 8.
+  PRE="backups/pre-restore-$(date -u +%Y-%m-%d_%H-%M-%S)"
+  on_server "docker compose stop hamlet && mkdir -p $PRE && docker compose cp hamlet:/app/data/world.db $PRE/world.db && { docker compose cp hamlet:/app/data/world.db-wal $PRE/ 2>/dev/null || true; } && { docker compose cp hamlet:/app/data/world.db-shm $PRE/ 2>/dev/null || true; } && docker compose cp backups/$BACKUP hamlet:/app/data/world.db && docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'chown node:node /app/data/world.db && rm -f /app/data/world.db-wal /app/data/world.db-shm'" || {
+    echo "The restore failed partway, and the hamlet container may be stopped. The world from before it is in deploy/$PRE on the server; see deploy/README.md section 8." >&2
+    exit 1
+  }
+  echo "the world before the restore: deploy/$PRE"
 fi
 on_server "docker compose up -d --no-build hamlet 2>&1 | tail -1"
 

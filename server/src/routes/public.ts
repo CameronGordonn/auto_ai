@@ -3,6 +3,7 @@
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { Brain } from '../brain/loop.js';
+import { clientOptionsFromEnv } from '../llm/anthropic.js';
 import type { Memory } from '../brain/memory.js';
 import type { DB } from '../db.js';
 import type { Ledger } from '../economy/ledger.js';
@@ -39,11 +40,22 @@ export interface PublicDeps {
   review(days?: number): unknown;
   /** The commit this server was built from (GIT_COMMIT, 12 characters), or 'unknown'. */
   version: string;
+  /** How long the brain loop may go without a tick before /healthz reports it stalled (loopStallMs). */
+  loopStallMs: number;
 }
 
-/** How long the brain loop may go without a tick before /healthz reports it stalled. A model call that
- * times out and retries takes about 6 minutes, so this leaves room for a slow moment. */
-export const LOOP_STALL_MS = 20 * 60_000;
+/** /healthz never calls the loop stalled sooner than this. */
+export const MIN_LOOP_STALL_MS = 20 * 60_000;
+
+/**
+ * How long the brain loop may go without a tick before /healthz reports it stalled. One step can chain a moment, a
+ * reflection and the Sunday look-back: three model calls, each of which may time out on every attempt. With the
+ * defaults (180 s, one retry) that is 18 minutes, plus 2 to spare.
+ */
+export function loopStallMs(env: NodeJS.ProcessEnv = process.env): number {
+  const { maxRetries, timeout } = clientOptionsFromEnv(env);
+  return Math.max(MIN_LOOP_STALL_MS, 3 * (maxRetries + 1) * timeout + 2 * 60_000);
+}
 
 /** GET /healthz: is the server up, does the database answer, is the brain loop turning. No model call, and
  * nothing private: these fields and no others (the uptime workflow reads them; tests pin the list). */
@@ -52,6 +64,7 @@ export function health(
   brain: Pick<Brain, 'lastTickAt'>,
   mode: string,
   version: string,
+  stallMs = MIN_LOOP_STALL_MS,
   now = Date.now(),
 ): { status: 200 | 503; body: { ok: boolean; version: string; db: boolean; loopAgeS: number; hibernating: boolean; asleep: boolean } } {
   let dbOk: boolean;
@@ -61,7 +74,7 @@ export function health(
     dbOk = false; // and never the error: it can name paths
   }
   const loopAgeMs = Math.max(0, now - brain.lastTickAt);
-  const ok = dbOk && loopAgeMs <= LOOP_STALL_MS;
+  const ok = dbOk && loopAgeMs <= stallMs;
   return {
     status: ok ? 200 : 503,
     body: {
@@ -89,6 +102,7 @@ export function publicRoutes({
   publicUrl,
   review,
   version,
+  loopStallMs: stallMs,
 }: PublicDeps): Route[] {
   const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
   const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
@@ -186,7 +200,7 @@ export function publicRoutes({
       method: 'GET',
       path: '/healthz',
       handle: ({ res }) => {
-        const h = health(db, brain, world.agent.mode, version);
+        const h = health(db, brain, world.agent.mode, version, stallMs);
         return json(res, h.status, h.body);
       },
     },

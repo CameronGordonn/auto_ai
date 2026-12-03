@@ -20,7 +20,7 @@ import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { adminTokenMatches, bearer, ClientError, sendJson } from './net/http.js';
 import { adminRoutes } from './routes/admin.js';
-import { publicRoutes } from './routes/public.js';
+import { loopStallMs, publicRoutes } from './routes/public.js';
 import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Alerts } from './notify/alerts.js';
@@ -306,6 +306,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     publicUrl,
     review,
     version: VERSION,
+    loopStallMs: loopStallMs(env),
   });
   const adminTable = adminRoutes({
     world,

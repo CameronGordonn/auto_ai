@@ -116,13 +116,15 @@ The server keeps 14 nightly backups, so as long as this computer is on at least 
 cd ~/auto_ai/deploy
 docker compose stop hamlet
 docker compose cp backups/world-YYYY-MM-DD_HH-MM-SS.db hamlet:/app/data/world.db
-docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm'
+docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'chown node:node /app/data/world.db && rm -f /app/data/world.db-wal /app/data/world.db-shm'
 docker compose start hamlet
 ```
 
+`docker compose cp` leaves the copied file owned by root, and the app runs as `node`, so the `chown` gives the world back to the app.
+
 ## 9. Health check and uptime alerts
 
-`GET /healthz` says whether the server is up, whether the database answers and how long ago the brain loop last ticked (`loopAgeS`). It also says whether the being is `asleep` or `hibernating`; resting is healthy. It answers 503 if the database fails or the loop hasn't ticked for 20 minutes. It makes no model call and shows nothing private.
+`GET /healthz` says whether the server is up, whether the database answers and how long ago the brain loop last ticked (`loopAgeS`). It also says whether the being is `asleep` or `hibernating`; resting is healthy. It answers 503 if the database fails or the loop hasn't ticked for 20 minutes. That is longer if `ANTHROPIC_TIMEOUT_S` or `ANTHROPIC_MAX_RETRIES` are raised: it allows one step three model calls that each time out on every attempt. It makes no model call and shows nothing private.
 
 The `uptime` workflow (`.github/workflows/uptime.yml`) checks it every hour. Two failures in a row, 2 minutes apart, open one `site-down` issue (or add a comment to the open one), and the first healthy check closes it. It uses only the workflow's own `GITHUB_TOKEN`. Run it by hand from the Actions tab (**Run workflow**) to check now. The schedule is the `cron` line: each run costs at least a minute of Actions time, which matters on a private repository.
 
@@ -144,7 +146,7 @@ To put the world back as well, add `--restore-db` with a backup's name from `dep
 ./deploy/rollback.sh 1a2b3c4d5e6f --restore-db world-2026-12-01_04-17-02.db # both
 ```
 
-It asks you to type `restore` first, because everything since that backup is lost from the island (works, memories, wallet entries, posts it knows about). It takes a fresh backup of the world as it is now before replacing it, then follows the restore steps in section 8.
+It asks you to type `restore` first, because everything since that backup is lost from the island (works, memories, wallet entries, posts it knows about). It takes a fresh backup of the world as it is now and stops if that fails, so it never replaces a world it couldn't save. If the container is down, that backup can't run: restore by hand with section 8. Once the app is stopped, it also copies the world's own files to `deploy/backups/pre-restore-<time>/`, then follows the restore steps in section 8. The nightly backup's clean-up leaves those folders alone, so delete old ones by hand.
 
 ## Phone alerts (optional)
 
