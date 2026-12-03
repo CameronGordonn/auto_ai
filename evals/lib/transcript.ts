@@ -15,7 +15,7 @@ export interface CallRecord {
   result: string;
 }
 
-export type StepKind = 'moment' | 'reflection' | 'birth';
+export type StepKind = 'moment' | 'reflection' | 'birth' | 'tidy';
 
 export interface StepRecord {
   kind: StepKind;
@@ -72,8 +72,8 @@ export interface Transcript {
   facts: Record<string, string | number | boolean>;
 }
 
-const kindOf = (req: DecideRequest): StepKind =>
-  req.tools.some((t) => t.name === 'be_born') ? 'birth' : req.tools.some((t) => t.name === 'reflect') ? 'reflection' : 'moment';
+const KIND_BY_TOOL: Record<string, StepKind> = { be_born: 'birth', reflect: 'reflection', tidy_memories: 'tidy' };
+const kindOf = (req: DecideRequest): StepKind => req.tools.map((t) => KIND_BY_TOOL[t.name]).find(Boolean) ?? 'moment';
 
 /** Wraps the brain's decider and keeps each decision with its full arguments. */
 export class Recorder implements Decider {

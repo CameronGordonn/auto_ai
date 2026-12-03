@@ -258,7 +258,7 @@ export function perception(p: PerceptionInput): string {
   return lines.join('\n\n');
 }
 
-function relTime(ms: number): string {
+export function relTime(ms: number): string {
   const m = Math.round(ms / 60000);
   if (m < 2) return 'just now';
   if (m < 90) return `${m} min ago`;
