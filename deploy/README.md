@@ -116,7 +116,7 @@ The server keeps 14 nightly backups, so as long as this computer is on at least 
 cd ~/auto_ai/deploy
 docker compose stop hamlet
 docker compose cp backups/world-YYYY-MM-DD_HH-MM-SS.db hamlet:/app/data/world.db
-docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'chown node:node /app/data/world.db && rm -f /app/data/world.db-wal /app/data/world.db-shm'
+docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm; chown node:node /app/data/world.db'
 docker compose start hamlet
 ```
 

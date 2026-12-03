@@ -36,6 +36,11 @@ function setup(tags: string[], running: string, backup: 'ok' | 'fails' | 'silent
   tool(
     'docker',
     `echo "docker $*" >> "${state}/calls"
+if [ -f "${state}/fail" ] && [[ "$*" == *"$(cat "${state}/fail")"* ]]; then echo "Error: boom" >&2; exit 1; fi
+if [[ "$*" == "compose cp hamlet:/app/data/world.db-"* ]]; then
+  if [ -f "${state}/walerr" ]; then cat "${state}/walerr" >&2; else echo "Error: Could not find the file \${4%% *} in container" >&2; fi
+  exit 1
+fi
 case "$1" in
   image) printf 'PATH=/usr/bin\\nGIT_COMMIT=%s\\n' "$(cat "${state}/latest")" ;;
   images) cat "${state}/tags" ;;
@@ -55,7 +60,11 @@ exit 0`,
   const keep = (args: string[] = []) => execFileSync('bash', [KEEP, ...args], { env, encoding: 'utf8' });
   const calls = () => readFileSync(join(state, 'calls'), 'utf8').trim().split('\n');
   const latest = () => readFileSync(join(state, 'latest'), 'utf8');
-  return { rollback, keep, calls, latest, backups: join(deploy, 'backups') };
+  /** Makes the next docker command containing `part` fail. */
+  const failOn = (part: string) => writeFileSync(join(state, 'fail'), part);
+  /** Makes copying -wal and -shm out fail for a reason other than their absence. */
+  const walUncopyable = () => writeFileSync(join(state, 'walerr'), 'Error: permission denied');
+  return { rollback, keep, calls, latest, failOn, walUncopyable, backups: join(deploy, 'backups') };
 }
 
 describe('keep-image.sh', () => {
@@ -126,17 +135,56 @@ describe('rollback.sh', () => {
     const stop = at((c) => c === 'docker compose stop hamlet');
     const saved = at((c) => /^docker compose cp hamlet:\/app\/data\/world\.db backups\/pre-restore-[\d_-]+\/world\.db$/.test(c));
     const copiedIn = at((c) => c === `docker compose cp backups/${name} hamlet:/app/data/world.db`);
+    // The old -wal and -shm go first, and regardless of whether chown works.
     const fixed = at(
       (c) =>
         c.includes('--user root') &&
-        c.includes('chown node:node /app/data/world.db && rm -f /app/data/world.db-wal /app/data/world.db-shm'),
+        c.endsWith('-c rm -f /app/data/world.db-wal /app/data/world.db-shm; chown node:node /app/data/world.db'),
     );
     expect(calls.indexOf('backup')).toBeLessThan(stop);
     expect(stop).toBeLessThan(saved);
     expect(saved).toBeLessThan(copiedIn);
     expect(copiedIn).toBeLessThan(fixed);
     expect(calls.at(-1)).toBe('docker compose up -d --no-build hamlet');
-    expect(r.stdout).toMatch(/the world before the restore: deploy\/backups\/pre-restore-/);
+    expect(r.stdout).toMatch(/the world before the restore: deploy\/backups\/world-now\.db and deploy\/backups\/pre-restore-[\d_-]+\n/);
+    expect(r.stderr).toBe(''); // -wal and -shm absent after a clean stop: no warning
+  });
+
+  const restoring = (prepare: (t: ReturnType<typeof setup>) => void) => {
+    const name = 'world-2026-12-01_04-17-02.db';
+    const t = setup([NEW, OLD], NEW);
+    writeFileSync(join(t.backups, name), 'x');
+    prepare(t);
+    return { t, r: t.rollback([OLD, '--restore-db', name], 'restore\n') };
+  };
+
+  it('warns when the -wal is there but cannot be copied out, and goes on', () => {
+    const { r } = restoring((t) => t.walUncopyable());
+    expect(r.status).toBe(0);
+    expect(r.stderr).toMatch(
+      /warning: \/app\/data\/world\.db-wal is there but could not be copied to deploy\/backups\/pre-restore-[\d_-]+: Error: permission denied/,
+    );
+  });
+
+  it('names only the fresh backup when the world could not be copied out', () => {
+    const { r } = restoring((t) => t.failOn('cp hamlet:/app/data/world.db backups/pre-restore'));
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('warning: could not copy the world');
+    expect(r.stdout).toMatch(/the world before the restore: deploy\/backups\/world-now\.db\n/);
+  });
+
+  it.each([
+    ['cp backups/world-2026', 'copying world-2026-12-01_04-17-02.db in'],
+    ['--user root', 'removing the old -wal and -shm and giving world.db to the node user'],
+  ])('when %s fails, stops, and says where the world is and what latest now points at', (part, stage) => {
+    const { t, r } = restoring((u) => u.failOn(part));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`The restore stopped at: ${stage}.`);
+    expect(r.stderr).toMatch(/deploy\/backups\/world-now\.db \(the fresh backup\), and its own files in deploy\/backups\/pre-restore-/);
+    expect(r.stderr).toContain(`hamlet:latest now points at ${OLD} (it was ${NEW})`);
+    expect(r.stderr).toContain(`'docker compose start hamlet' starts the stopped container on the image it was made from (${NEW})`);
+    expect(r.stderr).toContain(`'docker compose up -d hamlet' makes a new one on hamlet:latest (${OLD})`);
+    expect(t.calls()).not.toContain('docker compose up -d --no-build hamlet');
   });
 
   it.each(['fails', 'silent'] as const)('touches nothing when the backup of now %s', (backup) => {

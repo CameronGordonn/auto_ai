@@ -85,6 +85,8 @@ if [ -n "$BACKUP" ]; then
     exit 1
   fi
   echo "$out" | tail -1
+  # backup.sh writes into the container's /app/backups, which is deploy/backups on the server.
+  NOW_BACKUP="deploy/backups/$(sed -n 's/^\[backup\] wrote //p' <<<"$out" | tail -1 | xargs basename)"
 fi
 
 echo "== roll back to $TARGET"
@@ -92,14 +94,35 @@ ssh -o BatchMode=yes "$HOST" 'bash -s -- --no-prune' <deploy/keep-image.sh
 on_server "docker tag hamlet:$TARGET hamlet:latest"
 if [ -n "$BACKUP" ]; then
   echo "== restore $BACKUP"
-  # Once it is stopped, the world's own files also go to backups/pre-restore-<time>/ (-wal and -shm when present).
-  # Then the restore steps in deploy/README.md section 8.
   PRE="backups/pre-restore-$(date -u +%Y-%m-%d_%H-%M-%S)"
-  on_server "docker compose stop hamlet && mkdir -p $PRE && docker compose cp hamlet:/app/data/world.db $PRE/world.db && { docker compose cp hamlet:/app/data/world.db-wal $PRE/ 2>/dev/null || true; } && { docker compose cp hamlet:/app/data/world.db-shm $PRE/ 2>/dev/null || true; } && docker compose cp backups/$BACKUP hamlet:/app/data/world.db && docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'chown node:node /app/data/world.db && rm -f /app/data/world.db-wal /app/data/world.db-shm'" || {
-    echo "The restore failed partway, and the hamlet container may be stopped. The world from before it is in deploy/$PRE on the server; see deploy/README.md section 8." >&2
+  SAVED=""
+  restore_failed() {
+    echo "The restore stopped at: $1." >&2
+    echo "The world from before it: $NOW_BACKUP (the fresh backup)${SAVED:+, and its own files in deploy/$PRE}, on the server." >&2
+    echo "The hamlet container may be stopped, and hamlet:latest now points at $TARGET (it was ${RUNNING:-unknown})." >&2
+    echo "'docker compose start hamlet' starts the stopped container on the image it was made from (${RUNNING:-unknown});" >&2
+    echo "'docker compose up -d hamlet' makes a new one on hamlet:latest ($TARGET). Either opens whatever /app/data/world.db" >&2
+    echo "holds now, with any -wal or -shm beside it: if those may be stale, remove them first (deploy/README.md section 8)." >&2
     exit 1
   }
-  echo "the world before the restore: deploy/$PRE"
+  on_server "docker compose stop hamlet" || restore_failed "stopping the app"
+  # Once it is stopped, the world's own files also go to backups/pre-restore-<time>/, as well as the fresh backup.
+  if on_server "mkdir -p $PRE && docker compose cp hamlet:/app/data/world.db $PRE/world.db"; then
+    SAVED=1
+    for f in world.db-wal world.db-shm; do
+      # Usually absent after a clean stop. Present but not copied is worth knowing.
+      if ! err="$(on_server "docker compose cp hamlet:/app/data/$f $PRE/$f 2>&1 >/dev/null")" && ! grep -q 'Could not find the file' <<<"$err"; then
+        echo "warning: /app/data/$f is there but could not be copied to deploy/$PRE: $err" >&2
+      fi
+    done
+  else
+    echo "warning: could not copy the world's files to deploy/$PRE; the fresh backup $NOW_BACKUP still holds it." >&2
+  fi
+  # The restore steps in deploy/README.md section 8. The old -wal and -shm go even if chown fails.
+  on_server "docker compose cp backups/$BACKUP hamlet:/app/data/world.db" || restore_failed "copying $BACKUP in"
+  on_server "docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm; chown node:node /app/data/world.db'" ||
+    restore_failed "removing the old -wal and -shm and giving world.db to the node user"
+  echo "the world before the restore: $NOW_BACKUP${SAVED:+ and deploy/$PRE}"
 fi
 on_server "docker compose up -d --no-build hamlet 2>&1 | tail -1"
 
