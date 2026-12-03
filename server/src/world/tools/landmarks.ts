@@ -177,7 +177,7 @@ const USES: Record<Location['kind'], Use> = {
       const made = here.foundedAt ? ` You founded it ${ago(now, here.foundedAt)} ago` : '';
       const re = here.redesignedAt ? ` and rebuilt its centerpiece ${ago(now, here.redesignedAt)} ago` : '';
       const things = world.structuresAt(here.id).length + world.plantsAt(here.id).length;
-      return `You walk round the centerpiece of ${here.name}: ${parts ? `${parts} parts of your own design` : 'bare ground'}.${made}${re}${made ? '.' : ''} ${things ? `${things} things you built or grew stand round it.` : 'Nothing else stands here yet.'}`;
+      return `You walk round the centerpiece of ${here.name}: ${parts ? (here.foundedAt ? `${parts} parts of your own design` : `its ${parts} parts, which were here before you`) : 'bare ground'}.${made}${re}${made ? '.' : ''} ${things ? `${things} things you built or grew stand round it.` : 'Nothing else stands here yet.'}`;
     },
   },
 };

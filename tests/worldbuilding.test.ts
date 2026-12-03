@@ -116,13 +116,13 @@ describe('world-building', () => {
 
   it('refuses to found where there is no open ground', () => {
     const { world, act } = setup();
-    world.agent.locationId = 'observatory'; // far west; west of it is the sea
-    world.agent.position = [...world.loc('observatory').position];
+    world.agent.locationId = 'hut'; // the far east shore; east of it is the sea
+    world.agent.position = [...world.loc('hut').position];
     expect(
       act('found_place', {
         name: 'Sea Edge',
         description: 'Right at the edge of the sea.',
-        direction: 'southwest',
+        direction: 'east',
         ground: 'sand',
         landmark: tower,
       }).result,

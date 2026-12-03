@@ -1,11 +1,13 @@
 // The island's layout as plain numbers: its coastline, where places and paths are, and where its trees stand.
 // Shared by the island scene and the server's photographs, so both agree on what is where. No three.js here.
 import type { GroundKind, Location } from '../../../shared/types';
+import { COAST_REACH, ISLAND_RADIUS, WORLD_REACH } from '../../../shared/map';
 import { fbm, noise2, rng, smoothstep } from './noise';
 
-export const ISLAND_R = 52;
-/** How far the coast reaches past the old round shore, at most. */
-export const COAST_REACH = 7;
+// The island's size comes from the shared map (shared/map.ts), as the server reads it.
+export { COAST_REACH, ISLAND_RADIUS };
+/** The island's whole reach, headlands included. */
+export const ISLAND_R = WORLD_REACH;
 
 /**
  * How far the coast reaches out past the island's old round shore in this direction: 0 in the coves, up to
@@ -33,7 +35,7 @@ export class PlaceLayout {
   protected segs: Seg[] = [];
 
   setLocations(locations: Location[]) {
-    this.places = locations.map((l) => ({ x: l.position[0], z: l.position[2], ground: l.ground, founded: !!l.foundedAt }));
+    this.places = locations.map((l) => ({ x: l.position[0], z: l.position[2], ground: l.ground, founded: !!l.foundedAt || !!l.ground }));
     const byId = new Map(locations.map((l) => [l.id, l]));
     const seen = new Set<string>();
     this.segs = [];
@@ -77,7 +79,7 @@ export class PlaceLayout {
 
   /** Is this spot clear for a tree, rock or tuft of grass? */
   clearAt(x: number, z: number, pathMargin = 1.4, placeMargin = 6): boolean {
-    if (Math.hypot(x, z) - coastOffset(x, z) > ISLAND_R - 6) return false;
+    if (Math.hypot(x, z) - coastOffset(x, z) > ISLAND_RADIUS) return false;
     if (this.pathDist(x, z) < pathMargin) return false;
     return this.nearestPlace(x, z).d > placeMargin;
   }
@@ -98,20 +100,22 @@ export interface TreeSpot {
 }
 
 /** Where the island's trees stand: in groves on open ground, never on paths or places. */
-export function treeSpots(layout: PlaceLayout): TreeSpot[] {
+export function treeSpots(layout: PlaceLayout, quality: 'high' | 'low' = 'high'): TreeSpot[] {
+  // The low tier keeps the old, lighter totals; the high tier uses the bigger island's caps.
+  const caps = quality === 'high' ? [48, 38, 34] : [30, 24, 22];
   const r = rng(7);
   const counts = [0, 0, 0];
   const out: TreeSpot[] = [];
-  for (let tries = 0; tries < 600; tries++) {
+  for (let tries = 0; tries < 1100; tries++) {
     const a = r() * Math.PI * 2;
-    const d = 6 + Math.sqrt(r()) * 40;
+    const d = 6 + Math.sqrt(r()) * (ISLAND_RADIUS - 6);
     const x = Math.cos(a) * d;
     const z = Math.sin(a) * d;
     if (!layout.clearAt(x, z, 3.2, 9.5)) continue;
     // Trees gather in groves, leaving open meadows between.
     if (fbm(x * 0.045 + 50, z * 0.045 - 20, 3) < 0.5) continue;
     const style = r() < 0.45 ? 0 : r() < 0.6 ? 1 : 2;
-    if (counts[style] >= [30, 24, 22][style]) continue;
+    if (counts[style] >= caps[style]) continue;
     const k = 0.75 + r() * 0.6;
     const yaw = r() * Math.PI * 2;
     const tall = 0.85 + r() * 0.3;

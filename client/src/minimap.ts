@@ -1,7 +1,8 @@
 // A small top-down map: every place, the paths between them, where the being is and where it's heading.
 import type { AgentState, Location } from '../../shared/types';
+import { ISLAND_R } from './gfx/layout';
 
-const WORLD_R = 52; // matches the island radius in scene.ts
+const WORLD_R = ISLAND_R; // the island's reach, from the shared map
 
 export interface MiniMapHandlers {
   onPlace(id: string): void;

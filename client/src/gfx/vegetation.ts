@@ -5,7 +5,7 @@ import { fbm, rng } from './noise';
 import { photo, photoMaterial } from './photo';
 import { growTree, TREE_VARIANTS, type TreeStyle } from './trees';
 import { glowDot, leafCluster, needleSpray } from './textures';
-import { treeSpots } from './layout';
+import { COAST_REACH, ISLAND_RADIUS, treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
 import { withCloudShadows } from './cloud-shadow';
 import { addSeason } from './season';
@@ -76,7 +76,7 @@ function bladeGeometry(): THREE.BufferGeometry {
 
 export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegetation {
   const group = new THREE.Group();
-  const grassCount = quality === 'high' ? 110_000 : 24_000;
+  const grassCount = quality === 'high' ? 150_000 : 24_000;
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
@@ -102,9 +102,9 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   const trees = ([0, 1, 2] as TreeStyle[]).map((style) =>
     Array.from({ length: TREE_VARIANTS }, (_, v) => {
       const geo = growTree(style, v);
-      const wood = new THREE.InstancedMesh(geo.wood, barkMat, 30);
+      const wood = new THREE.InstancedMesh(geo.wood, barkMat, 48);
       const k = style === 1 ? 1 : 0;
-      const leaves = new THREE.InstancedMesh(geo.leaves, leafMats[k], 30);
+      const leaves = new THREE.InstancedMesh(geo.leaves, leafMats[k], 48);
       leaves.customDepthMaterial = leafDepth[k];
       wood.castShadow = wood.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
       wood.name = leaves.name = ['broadleaf', 'pine', 'bush'][style];
@@ -146,8 +146,8 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     let r = rng(42);
     let n = 0;
     for (let tries = 0; n < grassCount && tries < grassCount * 4; tries++) {
-      const x = (r() * 2 - 1) * 50;
-      const z = (r() * 2 - 1) * 50;
+      const x = (r() * 2 - 1) * ISLAND_RADIUS;
+      const z = (r() * 2 - 1) * ISLAND_RADIUS;
       if (!ground.clearAt(x, z, 0.9, 6.8)) continue;
       const dens = fbm(x * 0.06, z * 0.06, 3);
       if (r() > dens * 1.5) continue;
@@ -168,7 +168,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
 
     const counts = trees.map((v) => v.map(() => 0));
-    for (const t of treeSpots(ground)) {
+    for (const t of treeSpots(ground, quality)) {
       const v = Math.floor(((t.yaw / (Math.PI * 2)) * 997) % TREE_VARIANTS);
       const { wood, leaves } = trees[t.style][v];
       const n = counts[t.style][v]++;
@@ -189,12 +189,12 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
 
     r = rng(13);
     let k = 0;
-    for (let tries = 0; tries < 800 && k < 70; tries++) {
-      const x = (r() * 2 - 1) * 57; // as far as the furthest headland
-      const z = (r() * 2 - 1) * 57;
+    for (let tries = 0; tries < 1400 && k < 70; tries++) {
+      const x = (r() * 2 - 1) * (ISLAND_RADIUS + COAST_REACH); // as far as the furthest headland
+      const z = (r() * 2 - 1) * (ISLAND_RADIUS + COAST_REACH);
       const shore = Math.hypot(x, z) - coastOffset(x, z);
-      if (!(shore > 44 && shore < 51) && !ground.clearAt(x, z, 1.8, 6.5)) continue;
-      if (r() < 0.5 && shore < 44) continue;
+      if (!(shore > ISLAND_RADIUS - 2 && shore < ISLAND_RADIUS + 5) && !ground.clearAt(x, z, 1.8, 6.5)) continue;
+      if (r() < 0.5 && shore < ISLAND_RADIUS - 2) continue;
       const sc = 0.3 + r() * 0.9;
       q.setFromEuler(new THREE.Euler(r() * 0.4, r() * 6, r() * 0.4));
       rocks.setMatrixAt(k++, m4.compose(p.set(x, ground.heightAt(x, z) - sc * 0.2, z), q, s.set(sc * (1 + r() * 0.6), sc, sc)));
@@ -207,8 +207,8 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     let f = 0;
     for (let tries = 0; tries < 6000 && f < flowers.count; tries++) {
       // Flowers come in little patches.
-      const cx = (r() * 2 - 1) * 46;
-      const cz = (r() * 2 - 1) * 46;
+      const cx = (r() * 2 - 1) * ISLAND_RADIUS;
+      const cz = (r() * 2 - 1) * ISLAND_RADIUS;
       if (fbm(cx * 0.05 + 30, cz * 0.05, 2) < 0.55) continue;
       const col = palette[Math.floor(r() * palette.length)];
       for (let j = 0; j < 8 && f < flowers.count; j++) {

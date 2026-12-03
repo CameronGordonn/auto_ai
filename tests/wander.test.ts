@@ -70,7 +70,7 @@ describe('wandering round its place', () => {
           expect(clearance, `${l.id} from ${from} by ${locomotion}`).toBeGreaterThanOrEqual(0);
           expect(farthest).toBeLessThanOrEqual(reach + 1e-9);
         }
-  });
+  }, 90_000);
 
   it('keeps clear of the Tide Pool beside the Drift Library, where the two stand close', () => {
     // The spot an old save from before standing spots lands on at the library.

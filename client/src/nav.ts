@@ -118,7 +118,7 @@ export class CameraNav {
   }
 
   overview() {
-    this.flyTo(() => new THREE.Vector3(0, 0, 0), 95, false, 0.85);
+    this.flyTo(() => new THREE.Vector3(0, 0, 0), 125, false, 0.85);
   }
 
   /** Call once per frame, before controls.update(). */

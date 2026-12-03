@@ -1,24 +1,25 @@
 // The island: rolling ground that flattens around places, paths worn into it, a beach, and the sea.
 import * as THREE from 'three';
 import { fbm, noise2, smoothstep } from './noise';
-import { coastOffset, PlaceLayout } from './layout';
+import { coastOffset, ISLAND_RADIUS as R, PlaceLayout } from './layout';
 import { groundGrain } from './textures';
 import { seaMaterial, type SeaLight } from './water';
 import { withCloudShadows } from './cloud-shadow';
 import { addSeason } from './season';
 
-export { COAST_REACH, coastOffset, ISLAND_R } from './layout';
+export { COAST_REACH, coastOffset, ISLAND_R, ISLAND_RADIUS } from './layout';
 
-const SIZE = 150; // the ground (and seabed) is a square this wide
-const SEG = 300;
+// Every distance below is the island's radius R (shared/map.ts) plus or minus a little, so the shore moves with the map.
+const SIZE = 2 * (R + 29); // the ground (and seabed) is a square this wide
+const SEG = Math.round(SIZE * 1.8);
 export const SEA_LEVEL = -0.28;
 
 /** The island's broad shape: a low dome rising inland with a few soft rises, easing down to the beach. */
 export function landAt(x: number, z: number): number {
   const r = Math.hypot(x, z) - coastOffset(x, z);
   const rises = Math.max(0, fbm(x * 0.024 + 11, z * 0.024 - 4, 3) - 0.38) * 7;
-  const dome = 1.6 * (1 - smoothstep(6, 40, r));
-  return (dome + rises) * (1 - smoothstep(32, 44, r));
+  const dome = 1.6 * (1 - smoothstep(6, R - 6, r));
+  return (dome + rises) * (1 - smoothstep(R - 14, R - 2, r));
 }
 
 /** Everything the ground shape depends on: where places are and where paths run. */
@@ -56,7 +57,7 @@ export class Ground extends PlaceLayout {
     let h = base + hills + 0.02; // inland ground stays above the sea
     h -= 0.07 * (1 - smoothstep(0.5, 1.1, pd)); // paths are worn slightly into the ground
     // The shore: down a sloping beach, then the sea floor.
-    h = h * (1 - smoothstep(42, 49, r)) - smoothstep(44, 54, r) * 0.6 - smoothstep(53, 72, r) * 4;
+    h = h * (1 - smoothstep(R - 4, R + 3, r)) - smoothstep(R - 2, R + 8, r) * 0.6 - smoothstep(R + 7, R + 26, r) * 4;
     return h;
   }
 
@@ -92,9 +93,9 @@ export class Ground extends PlaceLayout {
     const pd = this.pathDist(x, z);
     out.lerp(C.path, (1 - smoothstep(0.55, 1.25, pd)) * 0.92);
     // Dune grass, then the beach, damp and darker toward the water, then the sea floor darkening with depth.
-    out.lerp(C.dune, smoothstep(40.5, 43.5 + n * 1.5, r) * 0.7);
-    out.lerp(C.sand, smoothstep(43.5, 46.5 + n * 1.5, r));
-    out.lerp(C.wet, (1 - smoothstep(SEA_LEVEL + 0.02, SEA_LEVEL + 0.2, h)) * smoothstep(44, 47, r) * 0.7);
+    out.lerp(C.dune, smoothstep(R - 5.5, R - 2.5 + n * 1.5, r) * 0.7);
+    out.lerp(C.sand, smoothstep(R - 2.5, R + 0.5 + n * 1.5, r));
+    out.lerp(C.wet, (1 - smoothstep(SEA_LEVEL + 0.02, SEA_LEVEL + 0.2, h)) * smoothstep(R - 2, R + 1, r) * 0.7);
     if (h < SEA_LEVEL) out.lerp(C.deep, smoothstep(0, 3.5, SEA_LEVEL - h));
     return out;
   }
@@ -146,7 +147,7 @@ const SEA = {
 /** How see-through the sea is at a distance from the middle: clear enough over the shallows for the sand to show,
  * then opaque well before the square seabed ends, so its corners never show through as pale wedges. */
 export function seaAlpha(r: number): number {
-  return SEA_CLARITY + (1 - SEA_CLARITY) * smoothstep(60, SIZE / 2 - 2, r);
+  return SEA_CLARITY + (1 - SEA_CLARITY) * smoothstep(R + 14, SIZE / 2 - 2, r);
 }
 const SEA_CLARITY = 0.82;
 
@@ -167,7 +168,7 @@ export function seaGeometry(ground: Ground, radius = 600): THREE.BufferGeometry 
     const depth = SEA_LEVEL - ground.heightAt(x, z);
     c.copy(SEA.shallow)
       .lerp(SEA.sea, smoothstep(0.1, 1.6, depth))
-      .lerp(SEA.deep, smoothstep(70, 220, r));
+      .lerp(SEA.deep, smoothstep(R + 24, R + 174, r));
     col.set([c.r, c.g, c.b, seaAlpha(r)], i * 4);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 4)); // with alpha: the vertex colours carry the sea's clarity

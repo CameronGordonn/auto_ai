@@ -28,15 +28,14 @@ import {
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
-import { LOCATIONS, initialItems } from './map.js';
+import { ISLAND_RADIUS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
+import { initialItems } from './map.js';
 import { newWeatherSeed, weatherAt } from './weather.js';
 
-/** The island's usable radius (the client draws beach and sea beyond it). */
-export const ISLAND_RADIUS = 46;
-export const MAX_PLACES = 24;
+export { ISLAND_RADIUS, MIN_PLACE_GAP };
+export const MAX_PLACES = 32;
 /** New places sit this far from where they're founded, and at least MIN_PLACE_GAP from any other place. */
 export const FOUND_DISTANCE: [number, number] = [14, 20];
-export const MIN_PLACE_GAP = 11;
 export const MAX_PATH_LENGTH = 26;
 export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
 export type Compass = (typeof COMPASS)[number];
@@ -149,11 +148,13 @@ export class World {
     now = Date.now(),
   ) {
     this.projects = new Projects(db);
-    for (const l of LOCATIONS) this.locations.set(l.id, { ...l, neighbors: [...l.neighbors] });
+    // The map's places (shared/map.ts), less any a founded place already holds the ground of, then the being's own.
+    const founded = kvGet<Location[]>(db, 'foundedPlaces') ?? [];
+    for (const l of mapPlaces(founded)) this.locations.set(l.id, l);
     // Places and paths the being made.
-    for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) this.locations.set(l.id, { ...l, neighbors: [] });
+    for (const l of founded) this.locations.set(l.id, { ...l, neighbors: [] });
     for (const [x, y] of kvGet<Array<[string, string, number]>>(db, 'paths') ?? []) this.connect(x, y);
-    for (const l of kvGet<Location[]>(db, 'foundedPlaces') ?? []) {
+    for (const l of founded) {
       const here = this.locations.get(l.id)!;
       for (const n of l.neighbors) if (this.locations.has(n) && !here.neighbors.includes(n)) this.connect(l.id, n);
     }

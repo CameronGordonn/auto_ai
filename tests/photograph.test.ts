@@ -12,9 +12,11 @@ import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { camera, photographSvg } from '../server/src/studio/photo';
 import { svgToPng } from '../server/src/studio/export';
 import { SKIES } from '../server/src/studio/sky';
-import { AIMS, describeShot, frameShot } from '../server/src/world/photograph';
+import { LOCATIONS } from '../shared/map';
+import { footprint } from '../shared/spots';
+import { AIMS, COAST, describeShot, frameShot } from '../server/src/world/photograph';
 import { weatherAt } from '../server/src/world/weather';
-import { PlaceLayout, treeSpots } from '../client/src/gfx/layout';
+import { ISLAND_RADIUS, PlaceLayout, treeSpots } from '../client/src/gfx/layout';
 import { fbm, rng } from '../client/src/gfx/noise';
 
 // 2026-11-19, so the hours below are the island's local hours.
@@ -185,25 +187,31 @@ describe('photographs', () => {
 
 describe("the island's trees", () => {
   it('stand where they always have now the island and photographs share their layout', () => {
-    // The scatter as the island scene did it before (client/src/gfx/vegetation.ts), step for step.
+    // The scatter as the island scene does it (client/src/gfx/vegetation.ts, high tier), step for step.
     const layout = new PlaceLayout();
     layout.setLocations([...new World(openDb(':memory:'), at(12)).locations.values()]);
     const r = rng(7);
     const counts = [0, 0, 0];
     const before: number[][] = [];
-    for (let tries = 0; tries < 600; tries++) {
+    for (let tries = 0; tries < 1100; tries++) {
       const a = r() * Math.PI * 2;
-      const d = 6 + Math.sqrt(r()) * 40;
+      const d = 6 + Math.sqrt(r()) * (ISLAND_RADIUS - 6);
       const [x, z] = [Math.cos(a) * d, Math.sin(a) * d];
       if (!layout.clearAt(x, z, 3.2, 9.5)) continue;
       if (fbm(x * 0.045 + 50, z * 0.045 - 20, 3) < 0.5) continue;
       const style = r() < 0.45 ? 0 : r() < 0.6 ? 1 : 2;
-      if (counts[style] >= [30, 24, 22][style]) continue;
+      if (counts[style] >= [48, 38, 34][style]) continue;
       before.push([x, z, style, 0.75 + r() * 0.6, r() * Math.PI * 2, 0.85 + r() * 0.3, (r() - 0.5) * 0.06, (r() - 0.5) * 0.2]);
       counts[style]++;
     }
     const now = treeSpots(layout).map((t) => [t.x, t.z, t.style, t.k, t.yaw, t.tall, t.hue, t.light]);
     expect(now.length).toBeGreaterThan(30);
     expect(now).toEqual(before);
+  });
+});
+
+describe('the photograph coast', () => {
+  it('lies beyond every map place and its landmark', () => {
+    for (const l of LOCATIONS) expect(Math.hypot(l.position[0], l.position[2]) + footprint(l), l.id).toBeLessThan(COAST);
   });
 });

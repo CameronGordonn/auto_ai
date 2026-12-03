@@ -1,5 +1,6 @@
 // What a camera sees from where the being stands: the island's places, what it built and grew, as solid shapes
 // for the photograph renderer (studio/photo.ts). Sizes and colours follow the island scene (client/src/scene.ts).
+import { ISLAND_RADIUS } from '../../../shared/map.js';
 import type { Design, Location, Plant, Structure, Vec3 } from '../../../shared/types.js';
 import { PlaceLayout, type TreeSpot, treeSpots } from '../../../client/src/gfx/layout.js';
 import { type PhotoPart, type PhotoScene, WATER } from '../studio/photo.js';
@@ -11,8 +12,8 @@ export type Framing = keyof typeof FRAMINGS;
 export type Aim = 'here' | Compass;
 export const AIMS: readonly Aim[] = ['here', ...COMPASS];
 
-/** Where land meets sea, for the camera (the coast runs about 46–53 from the middle). */
-const COAST = 49;
+/** Where land meets sea, for the camera: the coast runs up to about 3 m past the island's radius. */
+export const COAST = ISLAND_RADIUS + 3;
 const EYE = 1.6;
 /** How far from a place's middle its edge is, where the being stands to look out. */
 const EDGE = 7.5;
