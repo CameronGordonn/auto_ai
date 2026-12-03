@@ -17,7 +17,9 @@ export interface WeatherEffects {
 
 export interface WeatherView {
   group: THREE.Group;
-  set(w: Weather | null): void;
+  /** `fast`: true while a replay plays (ease at its pace), false once it ends (catch up fast to live, then go slow
+   * again); left out by the live feed, which keeps whichever it was. */
+  set(w: Weather | null, fast?: boolean): void;
   /** Ease toward the weather and move the rain and snow around the viewer. */
   update(t: number, viewer: THREE.Vector3): WeatherEffects;
 }
@@ -51,6 +53,9 @@ export function weatherOverride(search: string): Weather | null {
 const BOX = 48; // the width of the falling weather around the viewer
 const HIGH = 26;
 
+/** How much faster the weather eases while a replay plays (its hours pass in a second or two). */
+const REPLAY_EASE = 15;
+
 export function buildWeather(quality: 'high' | 'low'): WeatherView {
   const group = new THREE.Group();
   const pinned = import.meta.env.DEV ? weatherOverride(globalThis.location?.search ?? '') : null;
@@ -58,6 +63,8 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
   const shown = { cloud: 0, rain: 0, snow: 0, fog: 0, wind: 0.3, cover: 0 };
   const tint = new THREE.Color(1, 1, 1);
   let snapped = !!pinned;
+  let hurry = false;
+  let replaying = false;
   let last = -1;
 
   // Rain: short streaks.
@@ -94,8 +101,12 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
 
   return {
     group,
-    set(w) {
+    set(w, fast) {
       if (pinned) return;
+      if (fast !== undefined) {
+        replaying = fast;
+        if (fast) hurry = true;
+      }
       // The first weather from the server is shown at once, not faded into from a clear sky; later changes ease.
       if (!target && w) snapped = true;
       target = w;
@@ -105,10 +116,11 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
       last = t;
       const w = target;
       if (w) {
+        const quick = hurry ? REPLAY_EASE : 1;
         // About ten seconds to pass from one spell to the next; snow takes a minute or two to settle, and lies longer.
-        const k = snapped ? 1 : 1 - Math.exp(-dt / 10);
+        const k = snapped ? 1 : 1 - Math.exp((-dt * quick) / 10);
         const cover = w.season === 'winter' ? Math.min(1, w.snow * 1.4) : 0;
-        const kc = snapped ? 1 : 1 - Math.exp(-dt / (cover > shown.cover ? 90 : 600));
+        const kc = snapped ? 1 : 1 - Math.exp((-dt * quick) / (cover > shown.cover ? 90 : 600));
         shown.cloud += (w.cloud - shown.cloud) * k;
         shown.rain += (w.rain - shown.rain) * k;
         shown.snow += (w.snow - shown.snow) * k;
@@ -117,6 +129,11 @@ export function buildWeather(quality: 'high' | 'low'): WeatherView {
         shown.cover += (cover - shown.cover) * kc;
         tint.lerp(SEASON_TINT[w.season], snapped ? 1 : 1 - Math.exp(-dt / 20));
         snapped = false;
+        // After a replay, the quick pace holds until the weather and the snow cover are near the live ones.
+        if (hurry && !replaying) {
+          const near = (a: number, b: number) => Math.abs(a - b) < 0.03;
+          if (near(shown.cover, cover) && near(shown.cloud, w.cloud) && near(shown.rain, w.rain) && near(shown.snow, w.snow)) hurry = false;
+        }
       }
       seasonUniforms.uSeasonTint.value.copy(tint);
       seasonUniforms.uSnowCover.value = shown.cover;

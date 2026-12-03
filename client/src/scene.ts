@@ -36,7 +36,7 @@ export interface WorldView {
   /** 0 by day, 1 at night. */
   night(): number;
   /** The island's weather, from the server (gfx/weather.ts eases into it). */
-  setWeather(w: Weather | null): void;
+  setWeather(w: Weather | null, fast?: boolean): void;
 }
 
 export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer, quality: Quality): WorldView {
@@ -275,7 +275,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     },
     setSize: (w, h) => post.setSize(w, h),
     night: () => 1 - sky.day,
-    setWeather: (w) => weather.set(w),
+    setWeather: (w, fast) => weather.set(w, fast),
   };
 }
 

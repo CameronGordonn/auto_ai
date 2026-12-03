@@ -14,7 +14,7 @@ export interface ReplayHost {
   /** Follow the being with the camera, close for the replay or at the usual distance after it. */
   follow(replaying: boolean): void;
   /** Show this weather, or the live weather again for null. */
-  weather(w: Weather | null): void;
+  weather(w: Weather | null, fast: boolean): void;
 }
 
 const SEEN_KEY = 'replaySeen';
@@ -132,7 +132,7 @@ export class ReplayPlayer {
     while (this.next < plan.cues.length && plan.cues[this.next].start <= this.t) this.cue(plan.cues[this.next++]);
     for (const p of this.pops) p.obj.element.classList.toggle('gone', this.t > p.until);
     const s = replayStateAt(r, plan, this.t);
-    this.host.weather(replayWeather(r, s.at));
+    this.host.weather(replayWeather(r, s.at), true);
     this.bar.querySelector('.clock')!.textContent = clockOf(s.phase);
     (this.bar.querySelector('.replay-track span') as HTMLElement).style.width = `${(this.t / plan.duration) * 100}%`;
     const shown: AgentState = {
@@ -160,7 +160,7 @@ export class ReplayPlayer {
     document.body.classList.remove('replaying');
     for (const p of this.pops) p.obj.removeFromParent();
     this.pops = [];
-    this.host.weather(null);
+    this.host.weather(null, false);
     this.host.follow(false);
     toast(`That was ${this.data?.name || 'its'} day. This is the island now.`);
   }

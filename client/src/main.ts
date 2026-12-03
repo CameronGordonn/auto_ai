@@ -311,7 +311,7 @@ let liveWeather: Weather | null = null;
 const replay = new ReplayPlayer({
   world: () => world,
   follow: (on) => nav.findBeing(on ? 30 : near()),
-  weather: (w) => world?.setWeather(w ?? liveWeather),
+  weather: (w, fast) => world?.setWeather(w ?? liveWeather, fast),
 });
 
 function flyToPlace(id: string) {
