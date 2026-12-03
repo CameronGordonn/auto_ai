@@ -112,6 +112,8 @@ The server keeps 14 nightly backups, so as long as this computer is on at least 
 
 ### Restoring
 
+Each backup is a single, self-contained SQLite file (no `-wal` or `-shm` beside it). To restore one kept only on your own computer, copy it up first: `scp ~/hamlet-backups/world-….db hamlet@SERVER_IP:auto_ai/deploy/backups/`. Then, on the server:
+
 ```bash
 cd ~/auto_ai/deploy
 docker compose stop hamlet
@@ -121,6 +123,8 @@ docker compose start hamlet
 ```
 
 `docker compose cp` leaves the copied file owned by root, and the app runs as `node`, so the `chown` gives the world back to the app.
+
+The `rm` matters: the `-wal` and `-shm` files belong to the world being replaced, and SQLite would replay them onto the backup. CI drills the file steps on every pull request (`tests/restore.test.ts`): copying the backup over `world.db`, then removing `-wal` and `-shm`. It doesn't run the `docker compose` commands. It takes a backup with `backup.mjs` from a running world, restores it this way over a stale world, and checks that the island boots with the same tables and public pages. It also restores a simulated world from before the memory index (#171), whose index is rebuilt on start.
 
 ## 9. Health check and uptime alerts
 
