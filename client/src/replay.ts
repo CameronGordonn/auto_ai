@@ -57,9 +57,6 @@ export class ReplayPlayer {
   private skipping = false;
   private last = 0;
   private next = 0;
-  /** The last live being and clock the server sent, handed back when the replay ends. */
-  private live: { agent: AgentState; phase: number } | null = null;
-  private shown: { agent: AgentState; phase: number } | null = null;
   private pops: Array<{ obj: CSS2DObject; until: number }> = [];
   private readonly offer = document.createElement('div');
   private readonly bar = document.createElement('div');
@@ -117,10 +114,9 @@ export class ReplayPlayer {
     this.host.follow(true);
   }
 
-  /** Called each frame while playing: takes the live being and clock, returns the ones to show. */
+  /** Called each frame while playing: takes the live being and clock, returns the ones to show this frame. The live
+   * ones are left as they are, so the rest of the page (the chat, for one) still knows how it really is. */
   frame(agent: AgentState, phase: number): [AgentState, number] {
-    // A fresh being from the server comes with its clock; otherwise it is the one this showed last frame.
-    if (agent !== this.shown?.agent) this.live = { agent, phase };
     const r = this.data!;
     const plan = this.plan!;
     // By the wall clock, so it lasts as long on a slow machine as on a fast one.
@@ -129,16 +125,15 @@ export class ReplayPlayer {
     this.last = now;
     if (this.skipping || this.t >= plan.duration) {
       this.finish();
-      return [this.live!.agent, this.live!.phase];
+      return [agent, phase];
     }
     while (this.next < plan.cues.length && plan.cues[this.next].start <= this.t) this.cue(plan.cues[this.next++]);
     for (const p of this.pops) p.obj.element.classList.toggle('gone', this.t > p.until);
     const s = replayStateAt(r, plan, this.t);
     this.bar.querySelector('.clock')!.textContent = clockOf(s.phase);
     (this.bar.querySelector('.replay-track span') as HTMLElement).style.width = `${(this.t / plan.duration) * 100}%`;
-    const live = this.live!.agent;
     const shown: AgentState = {
-      ...live,
+      ...agent,
       mode: s.asleep ? 'sleeping' : 'awake',
       locationId: s.place,
       position: [s.x, 0, s.z],
@@ -146,7 +141,6 @@ export class ReplayPlayer {
       travel: s.moving ? { path: [s.place], leg: 0, legProgress: 0 } : null,
       lastSaid: null,
     };
-    this.shown = { agent: shown, phase: s.phase };
     return [shown, s.phase];
   }
 
@@ -182,7 +176,7 @@ export class ReplayPlayer {
       case 'work':
         return `made ${WORK_WORD[e.kind] ?? 'something'}: “${e.title}”.`;
       case 'built':
-        return `built ${e.what === 'custom' ? 'something of its own design' : `a ${e.what.replace('_', ' ')}`} at ${at(e.place)}.`;
+        return `built ${e.what === 'custom' ? 'something of its own design' : `a ${e.what.replaceAll('_', ' ')}`} at ${at(e.place)}.`;
       case 'founded':
         return `founded a new place: ${at(e.place)}.`;
       case 'centerpiece':
@@ -190,7 +184,7 @@ export class ReplayPlayer {
       case 'path':
         return `laid a path from ${at(e.place)} to ${at(e.to)}.`;
       case 'planted':
-        return `planted a ${e.plant.replace('_', ' ')} at ${at(e.place)}.`;
+        return `planted a ${e.plant.replaceAll('_', ' ')} at ${at(e.place)}.`;
       case 'named':
         return `named a place ${at(e.place)}.`;
       case 'slept':

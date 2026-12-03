@@ -39,27 +39,55 @@ const parse = (r: Pick<Row, 'data'>): Record<string, unknown> => {
   }
 };
 
+/** The moments of a stretch, before it is cut to the hours asked for. */
+export interface ReplayBase {
+  from: number;
+  to: number;
+  name: string;
+  places: Replay['places'];
+  /** Every moment in the stretch, in order of time and not yet capped. */
+  events: ReplayEvent[];
+  /** Where it last arrived before the stretch, and its last sleep or waking before it. */
+  arrivedBefore?: string;
+  restBefore?: { type: 'slept' | 'woke'; at: number; minutes: number };
+  /** Where it was when the stretch was built, for a stretch with no arrival or journey to go by. */
+  here: string;
+}
+
+/** The replay of the last `hours` before `now`. */
 export function buildReplay(db: DB, world: World, now: number, hours: number): Replay {
+  return cutReplay(replayBase(db, world, now, hours), hours);
+}
+
+/** Reads the moments of the last `hours` once; cutReplay() then makes the replay for any shorter stretch from it. */
+export function replayBase(db: DB, world: World, now: number, hours: number): ReplayBase {
   const to = now;
   const from = now - hours * 3600_000;
   const known = (id: unknown): id is string => typeof id === 'string' && world.locations.has(id);
   const rows = db
-    .prepare(`SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY id`)
+    .prepare(
+      `SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY at, id`,
+    )
     .all(from, to, ...READ_TYPES) as Row[];
 
   const title = worksById(
     db,
     rows.map((r) => parse(r).artifactId),
   );
-  const start = startOf(db, world, from, rows);
-  let place = start.place;
+  const before = lastBefore(db, from);
+  const here = known(world.agent.locationId) ? world.agent.locationId : 'burrow';
+  const isTrip = (d: Record<string, unknown>): d is { path: string[] } =>
+    Array.isArray(d.path) && d.path.length >= 2 && d.path.every(known);
+  const firstTrip = rows.map(parse).find(isTrip)?.path[0];
+  // The same start as cutReplay() gives the whole stretch, so works are placed where it was.
+  let place: string = known(before.arrivedBefore) ? before.arrivedBefore : (firstTrip ?? here);
   const events: ReplayEvent[] = [];
   for (const r of rows) {
     const d = parse(r);
     if (r.type === 'arrived' && known(d.locationId)) {
       place = d.locationId;
       events.push({ at: r.at, type: 'arrived', place });
-    } else if (r.type === 'action' && Array.isArray(d.path) && d.path.length >= 2 && d.path.every(known)) {
+    } else if (r.type === 'action' && isTrip(d)) {
       events.push({ at: r.at, type: 'travel', path: d.path.map(String) });
     } else if (r.type === 'action' && typeof d.artifactId === 'number' && WORK_KINDS.includes(d.kind as WorkKind) && !d.exhibit) {
       const w = title.get(d.artifactId);
@@ -93,13 +121,54 @@ export function buildReplay(db: DB, world: World, now: number, hours: number): R
   return {
     from,
     to,
+    name: world.agent.identity.name || '',
+    places: [...world.locations.values()].map((l) => ({ id: l.id, name: l.name, x: l.position[0], z: l.position[2] })),
+    events,
+    arrivedBefore: known(before.arrivedBefore) ? before.arrivedBefore : undefined,
+    restBefore: before.restBefore,
+    here,
+  };
+}
+
+/** The replay of the last `hours` of a base (no more than the base holds), capped at REPLAY_MAX_EVENTS moments. */
+export function cutReplay(base: ReplayBase, hours: number): Replay {
+  let from = Math.max(base.from, base.to - hours * 3600_000);
+  let events = base.events.filter((e) => e.at >= from);
+  if (events.length > REPLAY_MAX_EVENTS) {
+    // A busier stretch keeps its latest moments, and begins with the first of them.
+    events = events.slice(-REPLAY_MAX_EVENTS);
+    from = events[0].at;
+  }
+  return {
+    from,
+    to: base.to,
     hours,
     phase: World.dayPhase(from),
-    name: world.agent.identity.name || '',
-    start,
-    places: [...world.locations.values()].map((l) => ({ id: l.id, name: l.name, x: l.position[0], z: l.position[2] })),
-    events: events.slice(-REPLAY_MAX_EVENTS),
+    name: base.name,
+    start: startAt(base, from),
+    places: base.places,
+    events,
   };
+}
+
+/** Where it was and whether it slept when a stretch began: its last arrival before, else where its first journey set off,
+ * else where it is now. */
+function startAt(base: ReplayBase, from: number): Replay['start'] {
+  let place = base.arrivedBefore;
+  let rest = base.restBefore;
+  let firstTrip: string | undefined;
+  for (const e of base.events) {
+    if (e.at < from) {
+      if (e.type === 'arrived') place = e.place;
+      else if (e.type === 'slept') rest = { type: 'slept', at: e.at, minutes: e.minutes };
+      else if (e.type === 'woke') rest = { type: 'woke', at: e.at, minutes: 0 };
+    } else if (e.type === 'travel') {
+      firstTrip = e.path[0];
+      break;
+    }
+  }
+  const asleep = rest?.type === 'slept' && rest.at + rest.minutes * 60_000 > from;
+  return { place: place ?? firstTrip ?? base.here, asleep };
 }
 
 /** Each work's id, kind and title (never its text, statement or content). */
@@ -115,18 +184,38 @@ function worksById(db: DB, ids: unknown[]): Map<number, { id: number; kind: Work
   return out;
 }
 
-/** Where it was when the stretch began: its last arrival before, else where its first journey set off, else where it is. */
-function startOf(db: DB, world: World, from: number, rows: Row[]): Replay['start'] {
-  const before = db.prepare("SELECT data FROM events WHERE type = 'arrived' AND at < ? ORDER BY id DESC LIMIT 1").get(from) as
+/** Its last arrival, and its last sleep or waking, before a moment. */
+function lastBefore(db: DB, from: number): Pick<ReplayBase, 'arrivedBefore' | 'restBefore'> {
+  const arrived = db.prepare("SELECT data FROM events WHERE type = 'arrived' AND at < ? ORDER BY at DESC, id DESC LIMIT 1").get(from) as
     Pick<Row, 'data'> | undefined;
-  const last = before ? parse(before).locationId : undefined;
-  const firstTrip = rows.map(parse).find((d) => Array.isArray(d.path))?.path as unknown[] | undefined;
-  const place = [last, firstTrip?.[0], world.agent.locationId].find(
-    (id): id is string => typeof id === 'string' && world.locations.has(id),
-  )!;
   const rest = db
-    .prepare("SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? ORDER BY id DESC LIMIT 1")
+    .prepare("SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? ORDER BY at DESC, id DESC LIMIT 1")
     .get(from) as Row | undefined;
-  const asleep = rest?.type === 'slept' && rest.at + Number(parse(rest).minutes ?? 0) * 60_000 > from;
-  return { place: place ?? 'burrow', asleep };
+  const id = arrived ? parse(arrived).locationId : undefined;
+  const minutes = rest ? Number(parse(rest).minutes ?? 0) : 0;
+  return {
+    arrivedBefore: typeof id === 'string' ? id : undefined,
+    restBefore: rest && { type: rest.type === 'slept' ? 'slept' : 'woke', at: rest.at, minutes: Number.isFinite(minutes) ? minutes : 0 },
+  };
+}
+
+/** Builds the longest replay at most once a minute, and cuts each request's hours from it. Visitors asking for different
+ * hours in turn share one read of the events. */
+export class ReplayCache {
+  private base: ReplayBase | null = null;
+  /** How many times the events have been read: for the tests. */
+  builds = 0;
+  constructor(
+    private readonly db: DB,
+    private readonly world: World,
+    private readonly maxAgeMs = 60_000,
+  ) {}
+
+  get(hours: number, now = Date.now()): Replay {
+    if (!this.base || now - this.base.to > this.maxAgeMs || now < this.base.to) {
+      this.base = replayBase(this.db, this.world, now, REPLAY_MAX_HOURS);
+      this.builds++;
+    }
+    return cutReplay(this.base, Math.min(hours, REPLAY_MAX_HOURS));
+  }
 }

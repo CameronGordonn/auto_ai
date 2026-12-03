@@ -9,7 +9,7 @@ import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { Gateway } from '../server/src/gateway/queue';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
-import { buildReplay, REPLAY_MAX_HOURS, replayHours, type Replay } from '../server/src/world/replay';
+import { buildReplay, REPLAY_MAX_EVENTS, REPLAY_MAX_HOURS, ReplayCache, replayHours, type Replay } from '../server/src/world/replay';
 import { World } from '../server/src/world/world';
 import { planReplay, replayStateAt } from '../client/src/replay-plan';
 
@@ -144,6 +144,45 @@ describe('the replay of the last hours', () => {
     expect(buildReplay(db, world, now, 48).from).toBe(now - 48 * HOUR);
   });
 
+  it('reads the events once a minute for every number of hours asked for, and cuts each from that one read', () => {
+    const { db, world, now } = setup();
+    for (const h of [0.5, 3, 30]) insertEvent(db, { at: now - h * HOUR, type: 'woke', actor: 'agent', text: 'wakes' });
+    const cache = new ReplayCache(db, world);
+    const asked = [1, 24, 48, 6, 24, 1, 48].map((hours, i) => cache.get(hours, now + i * 1000));
+    expect(cache.builds).toBe(1); // alternating hours share one read
+    expect(asked.map((r) => r.events.length)).toEqual([1, 2, 3, 2, 2, 1, 3]);
+    expect(asked[1]).toEqual(buildReplay(db, world, now, 24)); // the same as building that stretch on its own
+    expect(asked[1].from).toBe(now - 24 * HOUR);
+    // Within the minute a new moment waits; after it, the events are read again.
+    insertEvent(db, { at: now + 5000, type: 'woke', actor: 'agent', text: 'wakes' });
+    expect(cache.get(1, now + 30_000).events).toHaveLength(1);
+    expect(cache.get(1, now + 61_000).events).toHaveLength(2);
+    expect(cache.builds).toBe(2);
+  });
+
+  it('starts a shorter stretch where the longer one had brought it', () => {
+    const { db, world, now } = setup();
+    insertEvent(db, { at: now - 50 * HOUR, type: 'arrived', actor: 'agent', text: 'x', data: { locationId: 'tidepool' } });
+    insertEvent(db, { at: now - 30 * HOUR, type: 'arrived', actor: 'agent', text: 'x', data: { locationId: 'garden' } });
+    insertEvent(db, { at: now - 25 * HOUR, type: 'slept', actor: 'agent', text: 'x', data: { minutes: 120 } });
+    insertEvent(db, { at: now - 2 * HOUR, type: 'arrived', actor: 'agent', text: 'x', data: { locationId: 'market' } });
+    const cache = new ReplayCache(db, world);
+    expect(cache.get(48, now).start).toEqual({ place: 'tidepool', asleep: false });
+    expect(cache.get(24, now).start).toEqual({ place: 'garden', asleep: true });
+    expect(cache.get(1, now).start).toEqual({ place: 'market', asleep: false });
+    for (const h of [48, 24, 1]) expect(cache.get(h, now)).toEqual(buildReplay(db, world, now, h));
+  });
+
+  it('keeps the latest moments of a busy stretch, and begins at the first one kept', () => {
+    const { db, world, now } = setup();
+    for (let i = 0; i < REPLAY_MAX_EVENTS + 50; i++)
+      insertEvent(db, { at: now - 10 * HOUR + i * 60_000, type: 'woke', actor: 'agent', text: 'wakes' });
+    const r = buildReplay(db, world, now, 24);
+    expect(r.events).toHaveLength(REPLAY_MAX_EVENTS);
+    expect(r.from).toBe(r.events[0].at);
+    expect(r.from).toBe(now - 10 * HOUR + 50 * 60_000);
+  });
+
   it('is empty on a day when nothing happened', () => {
     const { db, world, now } = setup();
     const r = buildReplay(db, world, now, 24);
@@ -189,6 +228,27 @@ describe('the replay route keeps visitors private (rule 6)', () => {
     w.emit({ type: 'slept', actor: 'agent', text: SECRET_CHAT, data: { minutes: SECRET_NAME } });
     w.emit({ type: 'woke', actor: 'agent', text: SECRET_MENTION, data: { visitor: SECRET_NAME } });
     w.emit({ type: 'action', actor: 'agent', text: SECRET_CHAT, data: { path: ['burrow', SECRET_NAME] } });
+    // A note and a gift for the visitor, through the being's own tools: they write the name into the events' text and data.
+    w.agent.mode = 'awake';
+    const act = (name: string, input: Record<string, unknown>) =>
+      executeAction(
+        { world: w, memory: app.memory, studio: app.studio, gateway: app.gateway, abilities: app.abilities, now: Date.now() },
+        { name, input },
+      );
+    expect(act('leave_note', { text: `For ${SECRET_NAME}: ${SECRET_CHAT}`, to_visitor: SECRET_NAME }).ok).toBe(true);
+    w.items.set('shell-1', {
+      id: 'shell-1',
+      kind: 'shell',
+      name: 'pale shell',
+      description: 'Smooth.',
+      locationId: null,
+      heldByAgent: true,
+      origin: 'agent',
+      createdAt: Date.now(),
+    });
+    expect(act('give_gift', { item_id: 'shell-1', visitor_name: SECRET_NAME, note: SECRET_MENTION }).ok).toBe(true);
+    const seeded = app.db.prepare('SELECT type, data FROM events WHERE data LIKE ?').all(`%${SECRET_NAME}%`) as Array<{ type: string }>;
+    expect(seeded.map((e) => e.type)).toEqual(expect.arrayContaining(['action', 'gift']));
   });
   afterAll(() => app.stop());
 
