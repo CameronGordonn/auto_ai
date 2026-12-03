@@ -1,4 +1,4 @@
-// The panel's pages other than the Studio: the wallet, the journal with its day digest, posts and follow
+// The panel's pages other than the Studio: the wallet, the journal with its day digest and projects, posts and follow
 // links, abilities and the charter, and beliefs. Each fetches a public route and renders it.
 import type { PublicRunway } from '../../../shared/runway';
 import { walletHtml, type WalletView } from '../runway-words';
@@ -41,13 +41,47 @@ async function digestCard(): Promise<string> {
   }
 }
 
+interface ProjectView {
+  id: number;
+  title: string;
+  steps: Array<{ text: string; done: boolean }>;
+  status: 'open' | 'finished' | 'set_aside';
+}
+
+/** Its projects (#192): what it has open, then the last few it finished or set aside, with their progress. */
+async function projectsCard(): Promise<string> {
+  try {
+    const r = await fetch('/api/projects');
+    if (!r.ok) return '';
+    const all: ProjectView[] = await r.json();
+    const shown = [...all.filter((p) => p.status === 'open'), ...all.filter((p) => p.status !== 'open').slice(0, 3)];
+    if (!shown.length) return '';
+    const one = (p: ProjectView) => {
+      const done = p.steps.filter((s) => s.done).length;
+      const state =
+        p.status === 'finished'
+          ? 'finished'
+          : p.status === 'set_aside'
+            ? `set aside after ${done} of ${p.steps.length} steps`
+            : `${done} of ${p.steps.length} steps done`;
+      const steps = p.steps.map((s) => `<li class="${s.done ? 'done' : ''}">${esc(s.text)}</li>`).join('');
+      return `<details class="project"><summary><b>${esc(p.title)}</b> <span class="ev">${esc(state)}</span></summary><ol>${steps}</ol></details>`;
+    };
+    return `<div class="projects"><div class="projects-head">Projects</div>${shown.map(one).join('')}</div>`;
+  } catch {
+    return '';
+  }
+}
+
 export async function loadJournal() {
-  const [entries, card] = await Promise.all([
+  const [entries, card, projects] = await Promise.all([
     (await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>,
     digestCard(),
+    projectsCard(),
   ]);
   $('journal').innerHTML =
     card +
+    projects +
     '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>' +
     (entries.length
       ? entries

@@ -93,7 +93,7 @@ export function variants(text: string): string[] {
 
 const TLDS = 'com|net|org|io|xyz|co|app|dev|me|gg|ly|ai|shop|store|link|site|online|info|biz|us|uk|ca|de|tv|to|cc|sh|gl|page|fun|top|club';
 /** TLDs that are not also everyday words, so "example . com" with spaces still counts but "I came. To the" does not. */
-const STRONG_TLDS = 'com|net|org|io|xyz|app|dev|gg|shop|store|link|site|online|info|biz';
+export const STRONG_TLDS = 'com|net|org|io|xyz|app|dev|gg|shop|store|link|site|online|info|biz';
 const LINKISH = [
   /\b(?:https?|hxxps?|h\s*t\s*t\s*p\s*s?|ftp)\s*[:[(]/i, // http:, hxxp[:], "h t t p :"
   /\bwww\b/i,
