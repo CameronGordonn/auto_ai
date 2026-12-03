@@ -21,7 +21,8 @@
     "live:watch": "tsx scripts/watch-spend.ts",
     "live:dry": "tsx scripts/dry-run.ts",
     "eval": "tsx evals/run.ts",
-    "eval:live": "tsx evals/run.ts --live"
+    "eval:live": "tsx evals/run.ts --live",
+    "eval:trend": "tsx evals/trend.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",
