@@ -1,6 +1,6 @@
 // Where the being stands at a place, and the line it walks between places, so it stands beside each landmark rather
 // than inside it. Pure numbers, shared by the server (where it is) and the island scene (where it is drawn).
-import type { DesignShape, Location } from './types.js';
+import type { Location } from './types.js';
 
 /** A point on the ground: [x, z]. */
 export type XZ = [number, number];
@@ -40,15 +40,12 @@ const CLEAR = 0.3;
 const centre = (l: Place): XZ => [l.position[0], l.position[2]];
 const dist = (p: XZ, q: XZ) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
-/** How far each design shape reaches up and down from its centre, as a share of its height (client/src/gfx/materials.ts). */
-const HALF_HEIGHT: Partial<Record<DesignShape, number>> = { arch: 0.7 }; // the arch's half ring hangs below its box
-
 /** How far this place's landmark reaches across the ground from its middle. */
 export function footprint(l: Place): number {
   if (l.kind !== 'clearing') return FOOTPRINT[l.kind];
   let r = l.ground === 'pond' ? POND_REACH : FOOTPRINT.clearing;
   for (const p of l.landmark?.parts ?? []) {
-    const halfY = (HALF_HEIGHT[p.shape] ?? 0.5) * p.size[1];
+    const halfY = p.size[1] / 2; // every shape spans its box (client/src/gfx/materials.ts)
     // A part tipped over on x or z may lie along any of its sides, so it gets its whole reach.
     const tipped = p.rot[0] % 180 !== 0 || p.rot[2] % 180 !== 0;
     const reach = tipped ? Math.hypot(p.size[0] / 2, halfY, p.size[2] / 2) : Math.hypot(p.size[0], p.size[2]) / 2;
@@ -206,9 +203,10 @@ function roundAll(group: readonly Place[], enter: XZ, leave: XZ, p: XZ, dir: XZ,
 }
 
 /**
- * The straight line from `p` to `q`, bent round any landmark of `places` it comes near: where it meets the circle it
- * stands on round that place, it follows the circle to where the line comes out. Where those circles overlap, it goes
- * round them together, on whichever side keeps outside every landmark. Points after `p`.
+ * The straight line from `p` to `q`, bent round any landmark of `places` it would cut through: where it meets the
+ * circle it stands on round that place, it follows the circle to where the line comes out. A line that only passes
+ * close (between two landmarks, say) is left straight. Where those circles overlap, it goes round them together, on
+ * whichever side keeps outside every landmark. Points after `p`.
  */
 export function detour(p: XZ, q: XZ, places: readonly Place[]): XZ[] {
   const dir: XZ = [q[0] - p[0], q[1] - p[1]];
@@ -221,8 +219,8 @@ export function detour(p: XZ, q: XZ, places: readonly Place[]): XZ[] {
     const r = standRadius(l);
     // Where the line meets the circle of radius r round the place: p + (q - p)·t for t = t0 ± h, within the line.
     const t0 = ((c[0] - p[0]) * dir[0] + (c[1] - p[1]) * dir[1]) / len2;
-    const near = at(Math.max(0, Math.min(1, t0)));
-    if (dist(near, c) >= r - 1e-6) continue;
+    // Only where the line would cut through the landmark itself; passing within its ring is fine.
+    if (dist(at(Math.max(0, Math.min(1, t0))), c) >= footprint(l) - 1e-6) continue;
     const miss2 = dist(at(t0), c) ** 2;
     const h = Math.sqrt((r * r - miss2) / len2);
     // The side of the line its way round bulges to: where the line passes the middle.
@@ -252,39 +250,66 @@ export function detour(p: XZ, q: XZ, places: readonly Place[]): XZ[] {
 
 /** Whether the straight step from `p` to `q` keeps outside every landmark of `places`. */
 function clearStep(p: XZ, q: XZ, places: readonly Place[]): boolean {
+  return stepDepth(p, q, places) <= 1e-6;
+}
+
+/** How far the straight step from `p` to `q` comes inside any landmark of `places`, in metres (0 if it doesn't). */
+function stepDepth(p: XZ, q: XZ, places: readonly Place[]): number {
   const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
   const len2 = dx * dx + dz * dz;
+  let deepest = 0;
   for (const l of places) {
     const c = centre(l);
     const t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((c[0] - p[0]) * dx + (c[1] - p[1]) * dz) / len2));
-    if (dist([p[0] + dx * t, p[1] + dz * t], c) < footprint(l) - 1e-6) return false;
+    deepest = Math.max(deepest, footprint(l) - dist([p[0] + dx * t, p[1] + dz * t], c));
   }
-  return true;
+  return deepest;
+}
+
+/** How far a route comes inside any landmark of `places`, in metres (0 if it keeps outside them all). */
+export function routeDepth(route: XZ[], places: readonly Place[]): number {
+  let deepest = 0;
+  for (let i = 1; i < route.length; i++) deepest = Math.max(deepest, stepDepth(route[i - 1], route[i], places));
+  return deepest;
 }
 
 /** Whether a whole route keeps outside every landmark of `places`. */
 export function clearRoute(route: XZ[], places: readonly Place[]): boolean {
-  for (let i = 1; i < route.length; i++) if (!clearStep(route[i - 1], route[i], places)) return false;
-  return true;
+  return routeDepth(route, places) <= 1e-6;
 }
+
+/** The most landmarks threadThrough looks for a way round, nearest the way first, and the most steps it tries. */
+const THREAD_PLACES = 6;
+const THREAD_CHECKS = 40_000;
 
 /**
  * The shortest way from `p` to `q` that keeps outside every landmark, for where landmarks crowd together and going
  * round each in turn would not do: through points on two rings round each landmark near the way (where it stands,
- * and a squeeze closer in), joined wherever the straight step between them is clear. Null if there is none.
+ * and a squeeze closer in), joined wherever the straight step between them is clear. This only bends one leg between
+ * two places already joined by a path; it never changes which places connect.
+ *
+ * Limits: it rings only the THREAD_PLACES landmarks nearest the way and gives up after THREAD_CHECKS steps tried, so
+ * its cost stays small (a few milliseconds) however crowded the island gets; and it only finds ways through points on
+ * those rings. Null when it finds none within those limits; legRoute then takes whichever way goes inside least.
  */
 function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
   const span = dist(p, q);
-  const near = places.filter((l) => Math.min(dist(p, centre(l)), dist(q, centre(l))) < span + standRadius(l) + 4);
+  const reach = (l: Place) => Math.min(dist(p, centre(l)), dist(q, centre(l))) - standRadius(l);
+  // What it could bump into on the way, and the few landmarks nearest the way that it looks for a way round.
+  const obstacles = places.filter((l) => reach(l) < span + 12);
+  const ringed = obstacles
+    .filter((l) => reach(l) < span + 4)
+    .sort((x, y) => reach(x) - reach(y))
+    .slice(0, THREAD_PLACES);
   const nodes: XZ[] = [p, q];
   const n = Math.ceil((Math.PI * 2) / ARC_STEP);
-  for (const l of near) {
+  for (const l of ringed) {
     const [cx, cz] = centre(l);
     for (const r of [standRadius(l), footprint(l) + CLEAR + 0.1])
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
         const at: XZ = [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
-        if (places.every((o) => dist(at, centre(o)) >= footprint(o))) nodes.push(at);
+        if (obstacles.every((o) => dist(at, centre(o)) >= footprint(o))) nodes.push(at);
       }
   }
   // Shortest paths from p (Dijkstra), with a step wherever it is clear.
@@ -292,6 +317,7 @@ function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
   const prev = nodes.map(() => -1);
   const done = nodes.map(() => false);
   best[0] = 0;
+  let checks = 0;
   for (;;) {
     let u = -1;
     for (let i = 0; i < nodes.length; i++) if (!done[i] && best[i] < Infinity && (u < 0 || best[i] < best[u])) u = i;
@@ -301,7 +327,9 @@ function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
     for (let v = 0; v < nodes.length; v++) {
       if (done[v]) continue;
       const d = best[u] + dist(nodes[u], nodes[v]);
-      if (d < best[v] && clearStep(nodes[u], nodes[v], places)) [best[v], prev[v]] = [d, u];
+      if (d >= best[v]) continue;
+      if (++checks > THREAD_CHECKS) return null;
+      if (clearStep(nodes[u], nodes[v], obstacles)) [best[v], prev[v]] = [d, u];
     }
   }
   const out: XZ[] = [];
@@ -312,8 +340,9 @@ function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
 /**
  * One leg of a journey from place `a` to its neighbour `b`, as a line of points: from where it stood at `a`, round
  * a's landmark to the side facing `b`, then along the path to its standing spot at `b`, going round any landmark of
- * `places` (these two included) that the path comes near. Where landmarks crowd so close that this would cut through
- * one, it threads the shortest clear way between them instead.
+ * `places` (these two included) that the path would cut through. Where landmarks crowd so close that this would
+ * still cut through one, it threads the shortest clear way between them instead; and if it can find no clear way at
+ * all, it takes whichever of its ways goes least far inside a landmark.
  */
 export function legRoute(a: Place, b: Place, start: XZ, places: readonly Place[] = []): XZ[] {
   const exit = standingSpot(a, b, places);
@@ -323,7 +352,9 @@ export function legRoute(a: Place, b: Place, start: XZ, places: readonly Place[]
   const route = [start, ...round, ...detour(exit, arrive, places)];
   if (clearRoute(route, places)) return route;
   const threaded = threadThrough(start, arrive, places);
-  return threaded ? [start, ...threaded] : route;
+  if (threaded) return [start, ...threaded];
+  const ways = [route, [start, ...detour(start, arrive, places)], [start, arrive]];
+  return ways.reduce((x, y) => (routeDepth(y, places) < routeDepth(x, places) ? y : x));
 }
 
 export function routeLength(route: XZ[]): number {
