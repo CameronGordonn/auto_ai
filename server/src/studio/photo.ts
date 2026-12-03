@@ -1,7 +1,7 @@
 // Photographs: a view of the island drawn from what is really there, in perspective, as a small instant print.
 // The being chooses where to stand, which way to look and how wide to frame; this draws what that camera sees.
 // Plain shapes only, from numbers and #rrggbb colours: no text, links or outside references.
-import type { DesignShape, Vec3 } from '../../../shared/types.js';
+import type { DesignShape, Vec3, Weather } from '../../../shared/types.js';
 import { SKIES, type Sky } from './sky.js';
 
 /** One solid thing in the world, in world coordinates (metres; y is up, `at` is its centre). */
@@ -30,6 +30,8 @@ export interface PhotoScene {
   coast: number;
   parts: PhotoPart[];
   seed: number;
+  /** The weather and season when it was taken (world/weather.ts): overcast light, fog, rain or snow, the grass's colour. */
+  weather?: Weather;
 }
 
 export const PRINT = 1000;
@@ -40,6 +42,15 @@ const HORIZON = IH * 0.56;
 
 const PAPER = '#f4f1e8';
 const GRASS = { day: '#7fa36a', dusk: '#5d6a4f', night: '#14201c' } as const;
+/** How each season turns the grass: ochre in autumn, a paler, browner green in winter. */
+const SEASON_GRASS = {
+  spring: ['#8fbf5a', 0.15],
+  summer: ['#9aa85a', 0.12],
+  autumn: ['#b39a4f', 0.35],
+  winter: ['#8e9a86', 0.35],
+} as const;
+const OVERCAST = '#9aa6ad';
+const SNOW = '#eef2f4';
 const NIGHT_INK = '#0b1220';
 
 function rng(seed: number) {
@@ -106,7 +117,18 @@ export interface Shot {
 
 /** Draw the photograph. 1000×1000: the picture on an instant print, wider at the bottom. */
 export function photographSvg(scene: PhotoScene): Shot {
-  const sky = SKIES[scene.sky];
+  const wx = scene.weather;
+  // Overcast light: the sky and its glints grey over as the cloud thickens.
+  const grey = wx ? Math.max(0, Math.min(0.7, (wx.cloud - 0.45) * 1.6)) : 0;
+  const base = SKIES[scene.sky];
+  const sky = grey
+    ? {
+        ...base,
+        top: mix(base.top, OVERCAST, grey),
+        horizon: mix(base.horizon, OVERCAST, grey * 0.8),
+        glint: mix(base.glint, OVERCAST, grey),
+      }
+    : base;
   const night = scene.sky === 'night';
   const dusk = scene.sky === 'dusk';
   const cam = camera(scene);
@@ -128,18 +150,19 @@ export function photographSvg(scene: PhotoScene): Shot {
         `<circle cx="${n(r() * IW)}" cy="${n(r() * r() * HORIZON)}" r="${n(0.6 + r() * 1.3)}" fill="#e8eef8" opacity="${n(0.3 + r() * 0.6)}"/>`,
       );
   } else {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 5 + Math.round(grey * 12); i++) {
       const cx = r() * IW;
       const cy = 40 + r() * HORIZON * 0.5;
       const w = 60 + r() * 120;
-      const c = dusk ? '#f6c9a6' : '#ffffff';
+      const c = mix(dusk ? '#f6c9a6' : '#ffffff', OVERCAST, grey);
       for (let k = 0; k < 4; k++)
         out.push(
           `<ellipse cx="${n(cx + (k - 1.5) * w * 0.35)}" cy="${n(cy - (k % 2) * 10)}" rx="${n(w * 0.38)}" ry="${n(w * 0.16)}" fill="${c}" opacity="${dusk ? 0.45 : 0.55}"/>`,
         );
     }
   }
-  if (lamp.depth > 0 && lamp.x > -80 && lamp.x < IW + 80 && lamp.y > -80 && lamp.y < HORIZON + 30) {
+  const hidden = grey > 0.5; // the sun or moon behind thick cloud
+  if (!hidden && lamp.depth > 0 && lamp.x > -80 && lamp.x < IW + 80 && lamp.y > -80 && lamp.y < HORIZON + 30) {
     const big = night ? 22 : dusk ? 34 : 30;
     out.push(`<circle cx="${n(lamp.x)}" cy="${n(lamp.y)}" r="${big * 4}" fill="url(#${id}g)"/>`);
     out.push(`<circle cx="${n(lamp.x)}" cy="${n(lamp.y)}" r="${big}" fill="${sky.light}"/>`);
@@ -158,7 +181,7 @@ export function photographSvg(scene: PhotoScene): Shot {
     coastLine.push(`${n(x)},${n(y)}`);
   }
   out.push(`<polygon points="0,${n(HORIZON)} ${coastLine.join(' ')} ${IW},${n(HORIZON)}" fill="url(#${id}w)"/>`);
-  if (lamp.depth > 0 && lamp.x > 0 && lamp.x < IW) {
+  if (!hidden && lamp.depth > 0 && lamp.x > 0 && lamp.x < IW) {
     // Light on the water under the sun or moon.
     for (let i = 0; i < 9; i++) {
       const y = HORIZON + 2 + i * i * 0.6;
@@ -170,7 +193,13 @@ export function photographSvg(scene: PhotoScene): Shot {
   out.push(`<rect y="${n(HORIZON - 0.5)}" width="${IW}" height="1.2" fill="${sky.horizon}" opacity="0.5"/>`);
 
   // Grass, sparse, bigger nearer the camera.
-  const grass = GRASS[scene.sky];
+  const [seasonGrass, seasonK] = wx ? SEASON_GRASS[wx.season] : [GRASS.day, 0];
+  const lying = wx && wx.season === 'winter' ? Math.min(0.75, wx.snow * 0.9) : 0; // snow lies on the ground
+  const grass = mix(
+    mix(GRASS[scene.sky], seasonGrass, scene.sky === 'night' ? seasonK * 0.3 : seasonK),
+    SNOW,
+    lying * (scene.sky === 'night' ? 0.4 : 1),
+  );
   for (let i = 0; i < 140; i++) {
     const y = HORIZON + 24 + Math.pow(r(), 0.7) * (IH - HORIZON - 24);
     const x = r() * IW;
@@ -186,7 +215,8 @@ export function photographSvg(scene: PhotoScene): Shot {
     let col = c;
     if (night) col = mix(col, NIGHT_INK, 0.72);
     else if (dusk) col = mix(col, '#3a3651', 0.3);
-    return mix(col, sky.horizon, Math.min(0.55, depth / 110));
+    const fog = wx?.fog ?? 0;
+    return mix(col, sky.horizon, Math.min(0.55 + fog * 0.35, depth / (110 - fog * 80)));
   };
   const lightSide = lamp.x < IW / 2 ? -1 : 1;
   const order = scene.parts.map((p, i) => ({ p, i, c: cam.project(p.at) })).filter((o) => o.c.depth > 0.9);
@@ -265,6 +295,7 @@ export function photographSvg(scene: PhotoScene): Shot {
       );
   }
   out.push(...glows);
+  if (wx) out.push(weatherLayer(wx, r, scene.sky, sky.horizon));
 
   const defs =
     `<linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky.top}"/><stop offset="1" stop-color="${sky.horizon}"/></linearGradient>` +
@@ -289,6 +320,31 @@ export function photographSvg(scene: PhotoScene): Shot {
     `<g transform="translate(${MARGIN} ${MARGIN})">${out.join('')}<rect width="${IW}" height="${IH}" fill="url(#${id}v)"/>${border}</g>` +
     `<rect x="${MARGIN}" y="${MARGIN}" width="${IW}" height="${IH}" fill="none" stroke="#000000" stroke-opacity="0.12"/></svg>`;
   return { svg, seen };
+}
+
+/** Fog, rain and snow, laid over the whole picture. */
+function weatherLayer(w: Weather, r: () => number, light: Sky, horizon: string): string {
+  const out: string[] = [];
+  if (w.fog > 0.05) out.push(`<rect width="${IW}" height="${IH}" fill="${horizon}" opacity="${n(Math.min(0.6, w.fog * 0.75))}"/>`);
+  const dark = light === 'night';
+  // Rain: thin streaks, leaning with the wind.
+  const lean = 6 + w.wind * 22;
+  for (let i = 0; i < Math.round(w.rain * 260); i++) {
+    const x = r() * (IW + lean) - lean;
+    const y = r() * IH;
+    const len = 14 + r() * 22;
+    out.push(
+      `<line x1="${n(x)}" y1="${n(y)}" x2="${n(x + (lean * len) / 40)}" y2="${n(y + len)}" stroke="${dark ? '#8fa3b8' : '#e4edf2'}" stroke-width="${n(0.6 + r() * 0.8)}" opacity="${n(0.25 + r() * 0.3)}"/>`,
+    );
+  }
+  // Snow: soft flakes, bigger nearer the bottom (the camera).
+  for (let i = 0; i < Math.round(w.snow * 320); i++) {
+    const y = r() * IH;
+    out.push(
+      `<circle cx="${n(r() * IW)}" cy="${n(y)}" r="${n(0.8 + (y / IH) * 2.6 * r())}" fill="#ffffff" opacity="${n(dark ? 0.45 : 0.75)}"/>`,
+    );
+  }
+  return `<g>${out.join('')}</g>`;
 }
 
 /** The island's water colour, so a pool on the ground gets a little sheen. */

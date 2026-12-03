@@ -3,7 +3,8 @@
 // here may ever reach a public route, the review, the digest or the feed (rule 6). Kept for 14 days, pruned on write.
 import type { DB } from '../db.js';
 
-export type TraceKind = 'moment' | 'reflection';
+/** A moment, a reflection, or its nightly tidy of its memory (#191). */
+export type TraceKind = 'moment' | 'reflection' | 'tidy';
 
 export interface TraceCall {
   name: string;

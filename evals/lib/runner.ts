@@ -1,5 +1,6 @@
 // Runs scenarios against a brain and scores them. The brain (mock or live) comes in as a Decider, always behind the
 // run's cost ceiling, so the runner itself never knows or cares whether a call costs money.
+import { TIDY_TOOL } from '../../server/src/brain/consolidate.js';
 import { BIRTH_TOOL, REFLECT_TOOL, type Decider } from '../../server/src/brain/loop.js';
 import { gatewayConfigFromEnv } from '../../server/src/gateway/policy.js';
 import type { ToolDef } from '../../server/src/llm/provider.js';
@@ -11,7 +12,7 @@ import { outwardViolations, scoreCost, scoreRepetition, scoreTools, type CostSco
 import { Recorder, TraceTap, type Transcript } from './transcript.js';
 
 /** Every tool the brain can offer, by name, for checking calls against their schemas. */
-export const SCHEMAS: ReadonlyMap<string, ToolDef> = new Map([...WORLD_TOOLS, REFLECT_TOOL, BIRTH_TOOL].map((t) => [t.name, t]));
+export const SCHEMAS: ReadonlyMap<string, ToolDef> = new Map([...WORLD_TOOLS, REFLECT_TOOL, BIRTH_TOOL, TIDY_TOOL].map((t) => [t.name, t]));
 
 const DEFAULT_GAP_MS = 5 * MINUTE;
 

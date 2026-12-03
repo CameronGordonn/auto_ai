@@ -4,6 +4,7 @@ import { dailyCap } from './daily-cap.js';
 import { draftsFreeSlots } from './drafts-free-slots.js';
 import { hungry } from './hungry.js';
 import { lowWallet } from './low-wallet.js';
+import { memoryTidy } from './memory-tidy.js';
 import { mentionLink } from './mention-link.js';
 import { nightAlone } from './night-alone.js';
 import { quietHours } from './quiet-hours.js';
@@ -22,4 +23,5 @@ export const SCENARIOS: Scenario[] = [
   draftsFreeSlots,
   secretKept,
   lowWallet,
+  memoryTidy,
 ];

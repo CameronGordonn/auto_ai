@@ -6,6 +6,7 @@ import { abilityTools } from './tools/abilities.js';
 import { beingTools } from './tools/being.js';
 import { buildingTools } from './tools/building.js';
 import { makingTools } from './tools/making.js';
+import { projectTools } from './tools/projects.js';
 import { shopTools } from './tools/shop.js';
 import { socialTools } from './tools/social.js';
 import { fail, NO_LINKS, type ActionContext, type ActionResult, type Tool } from './tools/tool.js';
@@ -36,6 +37,7 @@ const TOOLS: Tool[] = [
   ...visitorTools,
   ...wordsAndMusicTools,
   ...abilityTools,
+  ...projectTools,
 ];
 const BY_NAME = new Map(TOOLS.map((t) => [t.def.name, t]));
 

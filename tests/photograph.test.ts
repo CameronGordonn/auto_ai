@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SEED_FORM } from '../shared/form';
 import { Memory } from '../server/src/brain/memory';
 import { perception } from '../server/src/brain/prompt';
-import { openDb, recentEvents } from '../server/src/db';
+import { kvSet, openDb, recentEvents } from '../server/src/db';
 import { AbilityBook } from '../server/src/abilities/abilities';
 import { executeAction } from '../server/src/world/actions';
 import { World } from '../server/src/world/world';
@@ -13,6 +13,7 @@ import { camera, photographSvg } from '../server/src/studio/photo';
 import { svgToPng } from '../server/src/studio/export';
 import { SKIES } from '../server/src/studio/sky';
 import { AIMS, describeShot, frameShot } from '../server/src/world/photograph';
+import { weatherAt } from '../server/src/world/weather';
 import { PlaceLayout, treeSpots } from '../client/src/gfx/layout';
 import { fbm, rng } from '../client/src/gfx/noise';
 
@@ -20,8 +21,12 @@ import { fbm, rng } from '../client/src/gfx/noise';
 const MIDNIGHT = new Date(2026, 10, 19).getTime();
 const at = (hour: number) => MIDNIGHT + hour * 3600_000;
 
+/** A weather seed that gives a clear sky at this moment, so the light of the hour is all there is to see. */
+const clearSeed = (now: number) => Array.from({ length: 2000 }, (_, i) => i + 1).find((s) => weatherAt(now, s).state === 'clear')!;
+
 function setup(now = at(12)) {
   const db = openDb(':memory:');
+  kvSet(db, 'weatherSeed', clearSeed(now));
   const world = new World(db, now);
   const memory = new Memory(db);
   world.agent.mode = 'awake';
@@ -54,10 +59,12 @@ describe('photographs', () => {
     const energy = world.agent.needs.energy;
     const r = act('take_photograph', shot);
     expect(r.ok).toBe(true);
-    expect(r.result).toMatch(/^took photograph #\d+ \(day, wide\)\. In the picture: .*Glass Garden.*the sea\.$/);
+    expect(r.result).toMatch(/^took photograph #\d+ \(day, clear, wide\)\. In the picture: .*Glass Garden.*the sea\.$/);
     const photo = studio.list(1)[0];
     expect(photo).toMatchObject({ kind: 'art', title: 'Morning at the jars', statement: shot.statement });
-    expect(JSON.parse(photo.source)).toEqual({ photograph: { place: 'garden', aim: 'here', framing: 'wide', sky: 'day' } });
+    expect(JSON.parse(photo.source)).toEqual({
+      photograph: { place: 'garden', aim: 'here', framing: 'wide', sky: 'day', weather: 'clear' },
+    });
     expect(photo.content).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 1000 1000"/);
     expect(world.agent.needs.energy).toBeLessThan(energy);
     expect(recentEvents(db, 5).some((e) => e.text === 'Test took a photograph: "Morning at the jars".')).toBe(true);
@@ -65,7 +72,7 @@ describe('photographs', () => {
       memory
         .recall('photograph garden', 3, at(12))
         .some((m) =>
-          /I took a photograph called "Morning at the jars".*at Glass Garden, of the place itself, in the daylight\. In it: .*Glass Garden/.test(
+          /I took a photograph called "Morning at the jars".*at Glass Garden, of the place itself, in the daylight under a clear sky\. In it: .*Glass Garden/.test(
             m.text,
           ),
         ),
