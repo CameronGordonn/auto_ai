@@ -34,6 +34,7 @@ interface Palette {
   glow: THREE.Color;
 }
 const WHITE = new THREE.Color('#ffffff');
+const GREY = new THREE.Color();
 const cloudTint = new THREE.Color();
 const scratch = new THREE.Color();
 const P = {
@@ -49,6 +50,9 @@ export interface SkyRig {
   day: number;
   /** The sun, moon and sky colours, for the sea's shader. */
   light: SeaLight;
+  /** The weather's part (weather.ts), 0..1: grey sky and a hidden sun, and fog. Set before update(). */
+  overcast: number;
+  haze: number;
   update(dayPhase: number, t: number, renderer: THREE.WebGLRenderer, scene: THREE.Scene, quality: 'high' | 'low'): void;
 }
 
@@ -152,6 +156,8 @@ export function buildSky(): SkyRig {
     group,
     sun,
     day: 1,
+    overcast: 0,
+    haze: 0,
     light: {
       sunDir: new THREE.Vector3(),
       sunColor: new THREE.Color(),
@@ -177,30 +183,38 @@ export function buildSky(): SkyRig {
         .lerp(P.day.horizon, day)
         .lerp(P.dusk.horizon, dusk * 0.75);
       pal.glow.copy(P.night.glow).lerp(P.day.glow, day).lerp(P.dusk.glow, dusk);
+      // Under cloud the sky greys over, as dark as the hour.
+      const oc = rig.overcast;
+      if (oc > 0) {
+        GREY.set('#8f9ba3').multiplyScalar(0.12 + day * 0.88);
+        pal.top.lerp(GREY, oc * 0.8);
+        pal.horizon.lerp(GREY, oc * 0.6);
+        pal.glow.lerp(GREY, oc * 0.7);
+      }
       uniforms.top.value.copy(pal.top);
       uniforms.horizon.value.copy(pal.horizon);
       uniforms.below.value.copy(pal.horizon).multiplyScalar(0.55);
       uniforms.glow.value.copy(pal.glow);
       uniforms.glowStrength.value = 0.35 + dusk * 0.9;
       uniforms.sunDir.value.copy(sunDir);
-      uniforms.sunDisc.value = THREE.MathUtils.smoothstep(elev, -0.05, 0.02);
+      uniforms.sunDisc.value = THREE.MathUtils.smoothstep(elev, -0.05, 0.02) * (1 - oc);
       const moonDir = sunDir.clone().negate().setZ(-0.3).normalize();
       uniforms.moonDir.value.copy(moonDir);
       uniforms.moonDisc.value = THREE.MathUtils.smoothstep(moonDir.y, -0.02, 0.1) * (1 - day);
 
       sun.position.copy(sunDir).multiplyScalar(120);
       // A golden sun stays on for a while as it sets, so evenings glow rather than going grey.
-      sun.intensity = 2.6 * day + 0.9 * dusk * THREE.MathUtils.smoothstep(elev, -0.04, 0.05);
+      sun.intensity = (2.6 * day + 0.9 * dusk * THREE.MathUtils.smoothstep(elev, -0.04, 0.05)) * (1 - oc * 0.8);
       sun.color.set('#fff1d6').lerp(new THREE.Color('#ffb070'), dusk * 0.65);
-      sun.castShadow = day > 0.02;
+      sun.castShadow = day > 0.02 && oc < 0.75; // no hard shadows under thick cloud
       moon.position.copy(moonDir).multiplyScalar(120);
-      moon.intensity = 0.95 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15);
-      hemi.intensity = 0.42 + 0.61 * day + 0.3 * dusk; // enough sky light after dark for the paths and trees to read
+      moon.intensity = 0.95 * (1 - day) * THREE.MathUtils.smoothstep(moonDir.y, -0.05, 0.15) * (1 - oc * 0.8);
+      hemi.intensity = (0.42 + 0.61 * day + 0.3 * dusk) * (1 - oc * 0.15); // enough sky light after dark for the paths and trees to read
       // Fill light from the whole sky, cooler than the sun: warm light and cool shade keep the greens green at dusk.
       hemi.color.copy(pal.top).lerp(pal.horizon, 0.35).lerp(WHITE, 0.55);
       hemi.groundColor.set('#3e4a30').multiplyScalar(0.4 + day * 0.6);
 
-      starMat.opacity = (1 - day) * 0.95;
+      starMat.opacity = (1 - day) * 0.95 * (1 - oc);
       stars.rotation.y = t * 0.003;
       clouds.rotation.y = t * 0.0015; // they drift round the island, never across it
       cloudTint
@@ -209,7 +223,7 @@ export function buildSky(): SkyRig {
         .lerp(P.dusk.glow, dusk * 0.35);
       for (const m of cloudMats) {
         m.color.copy(cloudTint);
-        m.opacity = 0.55 + day * 0.4;
+        m.opacity = Math.min(1, 0.55 + day * 0.4 + oc * 0.3);
       }
 
       // What the water mirrors and is lit by.
@@ -229,7 +243,7 @@ export function buildSky(): SkyRig {
 
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(pal.horizon).lerp(pal.top, 0.15);
-      fog.density = (quality === 'high' ? 0.0022 : 0.003) * (1 + (1 - day) * 0.6);
+      fog.density = (quality === 'high' ? 0.0022 : 0.003) * (1 + (1 - day) * 0.6) * (1 + rig.haze * 3.5 + oc * 0.8);
 
       // Rebuild reflections when the light has changed noticeably (every few minutes of world time).
       if (Math.abs(dayPhase - envPhase) > 0.004 || !envTarget) {

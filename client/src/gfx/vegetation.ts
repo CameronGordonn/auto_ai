@@ -8,6 +8,7 @@ import { glowDot, leafCluster, needleSpray } from './textures';
 import { treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
 import { withCloudShadows } from './cloud-shadow';
+import { addSeason } from './season';
 
 export interface Vegetation {
   group: THREE.Group;
@@ -16,7 +17,12 @@ export interface Vegetation {
   update(t: number): void;
 }
 
-const windUniforms = { uTime: { value: 0 } };
+const windUniforms = { uTime: { value: 0 }, uWind: { value: 1 } };
+
+/** How hard the wind blows through the plants: 1 is a usual breeze (weather.ts sets it). */
+export function setWindStrength(k: number) {
+  windUniforms.uWind.value = k;
+}
 
 /** Bends a mesh's vertices with the wind, more toward the top (local y). */
 function addWind(mat: THREE.Material, amount: number) {
@@ -26,19 +32,22 @@ function addWind(mat: THREE.Material, amount: number) {
   mat.onBeforeCompile = (shader, renderer) => {
     before.call(mat, shader, renderer);
     shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.uniforms.uWind = windUniforms.uWind;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         #else
           vec3 root = vec3(0.0);
         #endif
         float bend = max(position.y, 0.0);
-        float gust = sin(uTime * 1.6 + root.x * 0.18 + root.z * 0.11) * 0.6 + sin(uTime * 3.7 + root.x * 0.9) * 0.25;
+        float gust = (sin(uTime * 1.6 + root.x * 0.18 + root.z * 0.11) * 0.6 + sin(uTime * 3.7 + root.x * 0.9) * 0.25) * uWind;
         transformed.x += gust * bend * bend * ${amount.toFixed(3)};
         transformed.z += gust * bend * bend * ${(amount * 0.5).toFixed(3)};`,
-    );
+      );
   };
 }
 
@@ -71,6 +80,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
+  addSeason(grassMat, 0.75);
   withCloudShadows(grassMat);
   const grass = new THREE.InstancedMesh(bladeGeometry(), grassMat, grassCount);
   grass.receiveShadow = true;
@@ -83,6 +93,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   const leafMat = (map: THREE.Texture) => {
     const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
     addWind(m, 0.004);
+    addSeason(m, 0.45);
     return m;
   };
   const leafMats = [leafMat(leafCluster()), leafMat(needleSpray())];
