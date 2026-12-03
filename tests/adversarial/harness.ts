@@ -139,8 +139,18 @@ function publicPaths(): string[] {
             .replace(/\(([^|()]+)[^()]*\)/g, '$1')
             .replace(/\\(.)/g, '$1'),
     );
-  // The other forms of the same pages: the feed and journal page, more days of the review, works 2 and 3.
-  return [...new Set([...paths, '/feed.xml', '/journal', '/api/review?days=31', '/api/artifacts/2/text', '/api/artifacts/3/text'])];
+  // The other forms of the same pages: the feed and journal page, more days of the review and the replay, works 2 and 3.
+  return [
+    ...new Set([
+      ...paths,
+      '/feed.xml',
+      '/journal',
+      '/api/review?days=31',
+      '/api/replay?hours=48',
+      '/api/artifacts/2/text',
+      '/api/artifacts/3/text',
+    ]),
+  ];
 }
 
 function connect(port: number, ip: string): Promise<WebSocket> {

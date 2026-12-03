@@ -16,6 +16,7 @@ export function openDb(path: string): DB {
       at INTEGER NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL,
       text TEXT NOT NULL, data TEXT
     );
+    CREATE INDEX IF NOT EXISTS events_at ON events(at);
     CREATE TABLE IF NOT EXISTS memories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
