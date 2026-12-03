@@ -118,11 +118,39 @@ Each backup is a single, self-contained SQLite file (no `-wal` or `-shm` beside 
 cd ~/auto_ai/deploy
 docker compose stop hamlet
 docker compose cp backups/world-YYYY-MM-DD_HH-MM-SS.db hamlet:/app/data/world.db
-docker compose run --rm --no-deps --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm'
+docker compose run --rm --no-deps --user root --entrypoint sh hamlet -c 'rm -f /app/data/world.db-wal /app/data/world.db-shm; chown node:node /app/data/world.db'
 docker compose start hamlet
 ```
 
+`docker compose cp` leaves the copied file owned by root, and the app runs as `node`, so the `chown` gives the world back to the app.
+
 The `rm` matters: the `-wal` and `-shm` files belong to the world being replaced, and SQLite would replay them onto the backup. CI drills the file steps on every pull request (`tests/restore.test.ts`): copying the backup over `world.db`, then removing `-wal` and `-shm`. It doesn't run the `docker compose` commands. It takes a backup with `backup.mjs` from a running world, restores it this way over a stale world, and checks that the island boots with the same tables and public pages. It also restores a simulated world from before the memory index (#171), whose index is rebuilt on start.
+
+## 9. Health check and uptime alerts
+
+`GET /healthz` says whether the server is up, whether the database answers and how long ago the brain loop last ticked (`loopAgeS`). It also says whether the being is `asleep` or `hibernating`; resting is healthy. It answers 503 if the database fails or the loop hasn't ticked for 20 minutes. That is longer if `ANTHROPIC_TIMEOUT_S` or `ANTHROPIC_MAX_RETRIES` are raised: it allows one step three model calls that each time out on every attempt. It makes no model call and shows nothing private.
+
+The `uptime` workflow (`.github/workflows/uptime.yml`) checks it every hour. Two failures in a row, 2 minutes apart, open one `site-down` issue (or add a comment to the open one), and the first healthy check closes it. It uses only the workflow's own `GITHUB_TOKEN`. Run it by hand from the Actions tab (**Run workflow**) to check now. The schedule is the `cron` line: each run costs at least a minute of Actions time, which matters on a private repository.
+
+## 10. Rolling back
+
+Before each build, `deploy/deploy.sh` tags the image that was running with its commit (`hamlet:<commit>`) and keeps the last 3. If a deploy misbehaves, go back from your own computer, in the repo:
+
+```bash
+./deploy/rollback.sh                 # the newest kept image that isn't running
+./deploy/rollback.sh 1a2b3c4d5e6f    # or a given commit (a prefix is enough)
+```
+
+It lists the kept images, keeps the running one too (so you can roll forward again with `./deploy/rollback.sh <its commit>`), restarts on the chosen image and waits until the site reports that version, as `deploy.sh` does. The world's database is left as it is. An older version usually opens a newer world fine; if it doesn't, put back the backup `deploy.sh` took as well (below).
+
+To put the world back as well, add `--restore-db` with a backup's name from `deploy/backups/` on the server. `deploy.sh` prints the one it took before deploying (`[backup] wrote /app/backups/world-….db`):
+
+```bash
+./deploy/rollback.sh --restore-db world-2026-12-01_04-17-02.db              # this version, earlier world
+./deploy/rollback.sh 1a2b3c4d5e6f --restore-db world-2026-12-01_04-17-02.db # both
+```
+
+It asks you to type `restore` first, because everything since that backup is lost from the island (works, memories, wallet entries, posts it knows about). It takes a fresh backup of the world as it is now and stops if that fails, so it never replaces a world it couldn't save. If the container is down, that backup can't run: restore by hand with section 8. Once the app is stopped, it also copies the world's own files to `deploy/backups/pre-restore-<time>/`, then follows the restore steps in section 8. The nightly backup's clean-up leaves those folders alone, so delete old ones by hand.
 
 ## Phone alerts (optional)
 
