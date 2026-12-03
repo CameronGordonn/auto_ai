@@ -10,6 +10,10 @@ vi.mock('../client/src/gfx/textures', async () => {
 import { buildLandmark, type Refs } from '../client/src/gfx/landmarks';
 import { mergeStatic } from '../client/src/gfx/merge';
 import { LOCATIONS } from '../server/src/world/map';
+import { buildDesign } from '../client/src/gfx/materials';
+import { LANDMARK_LIMITS, validateDesign } from '../server/src/world/design';
+import { FOOTPRINT, OVERHEAD, footprint } from '../shared/spots';
+import { DESIGN_SHAPES, type Location } from '../shared/types';
 
 const refs = (): Refs => ({ lanterns: [], beacon: null, water: null, frames: [] });
 const meshes = (o: THREE.Object3D) => {
@@ -51,6 +55,95 @@ describe("the island's landmarks", () => {
     for (const f of night.frames) expect(f.parent).toBe(g);
     const mats = new Set(meshes(g).map((m) => m.material));
     for (const lamp of night.lanterns) expect(mats.has(lamp)).toBe(true);
+  });
+
+  it('stays inside the footprint the being stands outside of (shared/spots.ts), with a little to spare', () => {
+    for (const l of LOCATIONS) {
+      const g = new THREE.Group();
+      buildLandmark(l, g, refs());
+      g.updateMatrixWorld(true);
+      // What it could bump into: everything below head height, and all of the steps, which it would climb.
+      const below = l.kind === 'steps' ? Infinity : OVERHEAD;
+      let reach = 0;
+      const v = new THREE.Vector3();
+      for (const m of meshes(g)) {
+        const p = m.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+          if (v.y < below) reach = Math.max(reach, Math.hypot(v.x, v.z));
+        }
+      }
+      expect(reach, l.kind).toBeLessThanOrEqual(FOOTPRINT[l.kind]);
+      expect(FOOTPRINT[l.kind] - reach, `${l.kind} footprint is loose`).toBeLessThan(0.5);
+    }
+  });
+
+  it("keeps a founded place's centerpiece inside its footprint, whatever shapes it is made of and however they turn", () => {
+    const turns: Array<[number, number, number]> = [
+      [0, 0, 0],
+      [0, 45, 0],
+      [0, 90, 0],
+      [45, 0, 0],
+      [90, 0, 0],
+      [0, 0, 45],
+      [0, 0, 90],
+      [45, 45, 0],
+      [90, 45, 90],
+    ];
+    let checked = 0;
+    for (const shape of DESIGN_SHAPES)
+      for (const rot of turns)
+        for (const [at, size] of [
+          [
+            [0, 0.5, 0],
+            [1, 1, 1],
+          ], // small, in the middle
+          [
+            [3.5, 1, -2],
+            [2.5, 2, 0.6],
+          ], // out to one side, long and thin
+          [
+            [-4, 2.6, 3],
+            [1.5, 1, 3],
+          ], // up near head height: may or may not count
+          [
+            [2, 4, 2],
+            [3, 1, 3],
+          ], // overhead, it walks under it
+          [
+            [2, 3.6, 2],
+            [3, 1, 3],
+          ], // just overhead: its bottom at 3.1 m, unless it is turned
+        ] as Array<[[number, number, number], [number, number, number]]>) {
+          const v = validateDesign({ parts: [{ shape, at, size, rot, color: '#888888', material: 'stone' }] }, LANDMARK_LIMITS);
+          expect(v.ok, `${shape} ${rot} ${at}`).toBe(true);
+          if (!v.ok) continue;
+          const place: Location = {
+            id: 'x',
+            name: 'X',
+            description: '',
+            position: [0, 0, 0],
+            neighbors: [],
+            kind: 'clearing',
+            ground: 'grass',
+            foundedAt: 1,
+            landmark: v.design,
+          };
+          const g = buildDesign(v.design);
+          g.updateMatrixWorld(true);
+          let reach = 0;
+          const p = new THREE.Vector3();
+          for (const m of meshes(g)) {
+            const pos = m.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              p.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+              if (p.y < OVERHEAD) reach = Math.max(reach, Math.hypot(p.x, p.z));
+            }
+          }
+          expect(reach, `${shape} turned ${rot} at ${at}`).toBeLessThanOrEqual(footprint(place) + 1e-6);
+          checked++;
+        }
+    expect(checked).toBe(DESIGN_SHAPES.length * turns.length * 5);
   });
 
   it('builds every starting place in a handful of draw calls', () => {

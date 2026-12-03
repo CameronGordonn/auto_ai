@@ -6,6 +6,7 @@ import type {
   Plant,
   PlantKind,
   Structure,
+  Travel,
   Vec3,
   VisitorRecord,
   Weather,
@@ -13,6 +14,17 @@ import type {
   WorldSnapshot,
 } from '../../../shared/types.js';
 import { SEED_FORM } from '../../../shared/form.js';
+import {
+  type XZ,
+  along,
+  facingLandmark,
+  footprint,
+  legRoute,
+  outside,
+  routeLength,
+  standingSpot,
+  standRadius,
+} from '../../../shared/spots.js';
 import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
@@ -152,6 +164,7 @@ export class World {
       if (l) this.locations.set(id, { ...l, name });
     }
     this.agent = kvGet<AgentState>(db, 'agent') ?? World.newAgent(this.loc('burrow').position);
+    this.standClear(); // saves from before standing spots have it at the place's middle, inside the landmark
     // A fresh clock starts now, so a restart never makes food appear at once.
     const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
     this.lastWildAt = Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now]));
@@ -303,6 +316,7 @@ export class World {
     this.connect(fromId, loc.id);
     this.persistPlaces();
     this.worldChanged();
+    this.standClear(); // the new centerpiece may reach where it stands
     return this.loc(loc.id);
   }
 
@@ -324,6 +338,23 @@ export class World {
     this.locations.set(id, { ...l, landmark, redesignedAt: now });
     this.persistPlaces();
     this.worldChanged();
+    if (this.agent.locationId === id) this.standClear(); // a bigger centerpiece may now reach where it stood
+  }
+
+  /** While it is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over. */
+  standClear(): void {
+    const a = this.agent;
+    const l = this.locations.get(a.locationId);
+    if (a.travel || !l) return;
+    const was: XZ = [a.position[0], a.position[2]];
+    const places = this.places();
+    let at = outside(l, was);
+    const over = places.find((o) => o !== l && Math.hypot(at[0] - o.position[0], at[1] - o.position[2]) < footprint(o));
+    if (over) at = standingSpot(l, over, places); // beside both
+    if (at === was) return;
+    a.position = [at[0], l.position[1], at[1]];
+    a.heading = facingLandmark(l, at);
+    this.agentChanged();
   }
 
   private persistPlaces(): void {
@@ -407,7 +438,12 @@ export class World {
   startTravel(to: string): string[] | null {
     const path = this.findPath(this.agent.locationId, to);
     if (!path || path.length < 2) return path;
-    this.agent.travel = { path, leg: 0, legProgress: 0 };
+    // It sets off from where it stands, if that is beside the place it is at (tests and old saves may not agree).
+    const here = this.loc(path[0]);
+    const stood: XZ = [this.agent.position[0], this.agent.position[2]];
+    const near = Math.hypot(stood[0] - here.position[0], stood[1] - here.position[2]) <= standRadius(here) + 2;
+    const start = near ? outside(here, stood) : standingSpot(here, this.loc(path[1]), this.places());
+    this.agent.travel = { path, leg: 0, legProgress: 0, start };
     this.agentChanged();
     return path;
   }
@@ -572,20 +608,24 @@ export class World {
     let remaining = SPEED[a.identity.form.locomotion] * dt;
     // Bounded loop: float rounding can leave `remaining` at a tiny value that never reaches 0.
     for (let guard = 0; remaining > 1e-6 && t.leg < t.path.length - 1 && guard < 64; guard++) {
-      const from = this.loc(t.path[t.leg]).position;
-      const to = this.loc(t.path[t.leg + 1]).position;
-      const len = Math.hypot(to[0] - from[0], to[2] - from[2]) || 1;
+      const route = this.legRoute(t);
+      const len = routeLength(route) || 1;
       const toEnd = (1 - t.legProgress) * len;
       const move = Math.min(remaining, toEnd);
       t.legProgress = move >= toEnd ? 1 : t.legProgress + move / len;
       remaining -= move;
-      a.heading = Math.atan2(to[0] - from[0], to[2] - from[2]);
-      a.position = [from[0] + (to[0] - from[0]) * t.legProgress, 0, from[2] + (to[2] - from[2]) * t.legProgress];
+      const step = along(route, t.legProgress);
+      a.heading = step.heading;
+      a.position = [step.at[0], 0, step.at[1]];
       if (t.legProgress >= 1 - 1e-9) {
+        const from = this.loc(t.path[t.leg]);
         t.leg++;
         t.legProgress = 0;
         a.locationId = t.path[t.leg];
-        a.position = [...this.loc(a.locationId).position];
+        const here = this.loc(a.locationId);
+        const at = standingSpot(here, from, this.places());
+        a.position = [at[0], here.position[1], at[1]];
+        a.heading = facingLandmark(here, at);
       }
     }
     if (t.leg >= t.path.length - 1) {
@@ -593,6 +633,28 @@ export class World {
       const here = this.loc(a.locationId);
       this.emit({ type: 'arrived', actor: 'agent', text: `Arrived at ${here.name}.`, data: { locationId: here.id } });
     }
+  }
+
+  /**
+   * The line the current leg follows: from where it stood at the leg's first place (where it set off, or where it
+   * arrived from the place before), round that landmark, then along the path to its standing spot at the next,
+   * round any landmark the path runs through on the way.
+   */
+  legRoute(t: Travel): XZ[] {
+    const a = this.loc(t.path[t.leg]);
+    const b = this.loc(t.path[t.leg + 1]);
+    const places = this.places();
+    const start = t.leg > 0 ? standingSpot(a, this.loc(t.path[t.leg - 1]), places) : (t.start ?? standingSpot(a, b, places));
+    // The same leg gives the same route until a place is founded or a centerpiece changes; keep it between ticks.
+    const key = [t.path.join('>'), t.leg, start.join(), ...places.map((l) => `${l.id}@${l.position.join()}:${footprint(l)}`)].join('|');
+    if (this.routeMemo?.key !== key) this.routeMemo = { key, route: legRoute(a, b, start, places) };
+    return this.routeMemo.route;
+  }
+
+  private routeMemo: { key: string; route: XZ[] } | null = null;
+
+  private places(): Location[] {
+    return [...this.locations.values()];
   }
 
   save(): void {

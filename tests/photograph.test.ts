@@ -12,7 +12,7 @@ import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
 import { camera, photographSvg } from '../server/src/studio/photo';
 import { svgToPng } from '../server/src/studio/export';
 import { SKIES } from '../server/src/studio/sky';
-import { AIMS, frameShot } from '../server/src/world/photograph';
+import { AIMS, describeShot, frameShot } from '../server/src/world/photograph';
 import { weatherAt } from '../server/src/world/weather';
 import { PlaceLayout, treeSpots } from '../client/src/gfx/layout';
 import { fbm, rng } from '../client/src/gfx/noise';
@@ -134,6 +134,20 @@ describe('photographs', () => {
     const light = day.studio.list(1)[0].content;
     expect(light).toContain(SKIES.day.top);
     expect(light).not.toMatch(/fill="#e8eef8"/);
+  });
+
+  it('still has the landmark in frame when it walked there and stands beside it, not at its middle', () => {
+    const { world } = setup();
+    for (const id of ['garden', 'tidepool', 'steps', 'observatory', 'market', 'tower']) {
+      world.startTravel(id);
+      for (let i = 0; i < 20000 && world.agent.travel; i++) world.tick(250);
+      const here = world.loc(id);
+      expect(Math.hypot(world.agent.position[0] - here.position[0], world.agent.position[2] - here.position[2])).toBeGreaterThan(4);
+      for (const framing of ['wide', 'close'] as const) {
+        const f = frameShot(world, 'here', framing, at(12));
+        expect(describeShot(f, photographSvg(f.scene).seen)).toContain(here.name);
+      }
+    }
   });
 
   it('frames different pictures for different directions and framings', () => {
