@@ -194,7 +194,21 @@ describe('what it sees', () => {
     expect(p).toContain('nothing is waiting for your keeper');
     expect(p).toContain('- Your goal (set 2 days ago): Make a small zine.');
     expect(p).toContain('- Your recent work: none yet.');
+    expect(p).toContain('- Projects: none open.');
     expect(p).toContain('A memory you do not name stays as it is.');
+  });
+
+  it('which projects are open, so project memories can be read against them (#210)', async () => {
+    const { memory, brain, decider, world } = setup();
+    const p = world.projects.start('Tide zine', ['gather shells', 'draw them', 'bind the pages'], NIGHT - 4 * DAY);
+    world.projects.advance(p.id, NIGHT - 3 * DAY);
+    const done = world.projects.start('Old song', ['hum it', 'write it down'], NIGHT - 9 * DAY);
+    world.projects.setAside(done.id, 'it slipped away', NIGHT - 8 * DAY);
+    memory.add('event', 'I started a project, "Old song", in 2 steps: hum it; write it down', 5, NIGHT - 9 * DAY);
+    await brain.maybeConsolidate(NIGHT);
+    const facts = decider.seen[0].perception.split('How things stand right now (facts, not memories):\n')[1];
+    expect(facts).toContain(`- Projects: #${p.id} "Tide zine", step 2 of 3 ("draw them"), started 4 days ago.`);
+    expect(facts).not.toContain('Old song'); // set aside: not open
   });
 
   it('is told plainly what it may do, with nothing about what it should want or make (rule 9)', () => {

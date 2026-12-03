@@ -7,6 +7,7 @@ import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
 import type { Metrics } from '../world/metrics.js';
 import type { PrivateWords } from '../world/privacy.js';
+import { projectsLine } from '../world/projects.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
@@ -443,6 +444,8 @@ export class Brain {
       this.gateway.reviewSummary(now),
       `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
       `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
+      // Its open projects, so memories of starting or finishing a step can be read against how the projects stand (#210).
+      projectsLine(this.world.projects.open(), now) || 'Projects: none open.',
     ];
     const d = await this.call(
       {
