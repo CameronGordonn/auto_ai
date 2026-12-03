@@ -12,10 +12,15 @@ import {
 import { NO_LINKS, fail, okr, str, type Tool, type Turn } from './tool.js';
 
 const projectId = { type: 'integer', description: 'the number of the project' };
+const JOINS = [' ', '. ', ''];
 
-/** The open project it names, or why not. */
+/** The open project it names ("1" or "#1"), or why not. */
 function openProject({ world, input }: Turn): Project | string {
-  const id = Number(input.project_id);
+  const id = Number(
+    String(input.project_id ?? '')
+      .trim()
+      .replace(/^#/, ''),
+  );
   const p = Number.isInteger(id) ? world.projects.get(id) : undefined;
   if (!p) return `you have no project #${String(input.project_id ?? '')}`;
   if (p.status !== 'open') return `"${p.title}" is already ${p.status === 'finished' ? 'finished' : 'set aside'}`;
@@ -58,6 +63,12 @@ export const projectTools: Tool[] = [
         const why = ctx.privacy?.check(s, now);
         if (why) return fail(why);
       }
+      // They are shown together, so a link or a visitor's words split across lines must not get through either. Each way
+      // of joining them catches a different split ("quillmarsh" + "dot com", "quillmarsh" + "com", "quillmarsh" + ".com").
+      const all = [title, ...steps];
+      if (JOINS.some((j) => NO_LINKS.test(all.join(j)))) return fail('no links, web addresses or contact details in the world');
+      const whyAll = ctx.privacy?.check(all.join('. '), now);
+      if (whyAll) return fail(whyAll);
       const open = world.projects.open();
       if (open.length >= MAX_OPEN_PROJECTS)
         return fail(

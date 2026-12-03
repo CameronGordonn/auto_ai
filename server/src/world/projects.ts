@@ -119,9 +119,12 @@ export class Projects {
     return this.get(id)!;
   }
 
-  /** For the public route and the panel. */
-  publicList(limit = 20): PublicProject[] {
-    return this.list(limit).map((p) => ({
+  /** For the public route and the panel: every open project (there are at most 2), then the newest closed ones. */
+  publicList(closed = 20): PublicProject[] {
+    const rows = this.db.prepare("SELECT * FROM projects WHERE status != 'open' ORDER BY id DESC LIMIT ?").all(closed) as Array<
+      Record<string, unknown>
+    >;
+    return [...this.open().reverse(), ...rows.map((r) => this.row(r))].map((p) => ({
       id: p.id,
       title: p.title,
       steps: p.steps.map((s) => ({ text: s.text, done: s.doneAt !== null })),

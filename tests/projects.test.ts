@@ -68,7 +68,8 @@ describe('the project tools', () => {
     expect(act('advance_project', { project_id: 1, note: 'found a blue one by the jetty' }, NOW + DAY).result).toBe(
       'step 1 of 3 done; next: "draw them"',
     );
-    expect(act('advance_project', { project_id: 1 }, NOW + 2 * DAY).result).toBe('step 2 of 3 done; next: "bind the pages"');
+    // A number written as "#1", as its perception shows it, names the same project.
+    expect(act('advance_project', { project_id: '#1' }, NOW + 2 * DAY).result).toBe('step 2 of 3 done; next: "bind the pages"');
     expect(act('advance_project', { project_id: 1 }, NOW + 3 * DAY).result).toBe('step 3 of 3 done; "Tide zine" is finished');
     const p = world.projects.get(1)!;
     expect(p).toMatchObject({ status: 'finished', endedAt: NOW + 3 * DAY });
@@ -104,6 +105,7 @@ describe('the project tools', () => {
     );
     expect(act('set_aside_project', { project_id: 2 }).result).toBe('"Lantern song" is already set aside');
     expect(act('advance_project', { project_id: 99 }).result).toBe('you have no project #99');
+    expect(act('advance_project', { project_id: 'soon' }).result).toBe('you have no project #soon');
     expect(act('start_project', { title: 'Third', steps: ['a', 'b'] }).ok).toBe(true);
   });
 
@@ -128,6 +130,21 @@ describe('the project tools', () => {
     expect(act('start_project', { title: 'Zine', steps: ['the lighthouse keeper sang to the gulls', 'print'] }).result).toMatch(
       /repeats what a visitor said/,
     );
+    // Split across steps, or between the title and a step, so that no single line gives it away.
+    expect(act('start_project', { title: 'Zine', steps: ['the lighthouse keeper', 'sang to the gulls'] }).result).toMatch(
+      /repeats what a visitor said/,
+    );
+    expect(act('start_project', { title: 'The lighthouse keeper sang', steps: ['to the gulls', 'print'] }).result).toMatch(
+      /repeats what a visitor said/,
+    );
+    for (const steps of [
+      ['visit quillmarsh', 'dot com'],
+      ['visit quillmarsh', 'com'],
+      ['visit quillmarsh', '.com'],
+    ])
+      expect(act('start_project', { title: 'Zine', steps }).result, steps.join(' | ')).toBe(
+        'no links, web addresses or contact details in the world',
+      );
     expect(world.projects.list()).toEqual([]);
   });
 });
@@ -161,18 +178,8 @@ describe('the public view', () => {
     const res = { writeHead: () => res, setHeader: () => res, end: (b: string) => (body = b) };
     void route.handle({ res, url: new URL('http://x/api/projects'), ip: '' } as never);
     const list = JSON.parse(body);
+    // Open ones first, then the newest closed ones.
     expect(list).toEqual([
-      {
-        id: 2,
-        title: 'Lantern song',
-        steps: [
-          { text: 'hum it', done: false },
-          { text: 'write it down', done: false },
-        ],
-        status: 'set_aside',
-        startedAt: NOW,
-        endedAt: NOW,
-      },
       {
         id: 1,
         title: 'Tide zine',
@@ -184,8 +191,32 @@ describe('the public view', () => {
         startedAt: NOW,
         endedAt: null,
       },
+      {
+        id: 2,
+        title: 'Lantern song',
+        steps: [
+          { text: 'hum it', done: false },
+          { text: 'write it down', done: false },
+        ],
+        status: 'set_aside',
+        startedAt: NOW,
+        endedAt: NOW,
+      },
     ]);
     expect(body).not.toContain('private');
+  });
+
+  it('never drops an old open project behind newer closed ones', () => {
+    const { world, act } = setup();
+    act('start_project', { title: 'The long one', steps: ['begin', 'keep going'] }, NOW - 60 * DAY);
+    for (let i = 0; i < 25; i++) {
+      act('start_project', { title: `Short ${i}`, steps: ['try', 'stop'] }, NOW - 50 * DAY + i);
+      act('set_aside_project', { project_id: i + 2 }, NOW - 50 * DAY + i);
+    }
+    const shown = world.projects.publicList(20);
+    expect(shown).toHaveLength(21);
+    expect(shown[0]).toMatchObject({ id: 1, title: 'The long one', status: 'open' });
+    expect(shown[1].title).toBe('Short 24');
   });
 });
 
