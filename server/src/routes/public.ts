@@ -19,6 +19,7 @@ import { fontBytes } from '../studio/fonts.js';
 import { thankYouCardPng } from '../studio/thankyou.js';
 import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
 import { isClickKey, type Metrics } from '../world/metrics.js';
+import { buildReplay, replayHours } from '../world/replay.js';
 import type { World } from '../world/world.js';
 import type { Route } from './route.js';
 
@@ -57,6 +58,7 @@ export function publicRoutes({
   const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
   const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
   let reviewCache: { key: string; at: number; body: unknown } | null = null;
+  let replayCache: { hours: number; at: number; body: unknown } | null = null;
   const pngCache = new Map<number, Buffer>();
 
   // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
@@ -171,6 +173,19 @@ export function publicRoutes({
           reviewCache = { key, at: Date.now(), body: review(days) };
         res.setHeader('cache-control', 'public, max-age=600');
         return json(res, 200, reviewCache.body);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/replay',
+      handle: ({ res, url }) => {
+        // "While you were away": what it did over the last hours, from an allowlist of facts (world/replay.ts). No model call.
+        const hours = replayHours(url.searchParams.get('hours'));
+        const now = Date.now();
+        if (!replayCache || replayCache.hours !== hours || now - replayCache.at > 60_000)
+          replayCache = { hours, at: now, body: buildReplay(db, world, now, hours) };
+        res.setHeader('cache-control', 'public, max-age=60');
+        return json(res, 200, replayCache.body);
       },
     },
     {

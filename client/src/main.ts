@@ -9,6 +9,7 @@ import { contactShadow } from './creature/shadow';
 import { fadeUp } from './gfx/textures';
 import { helloText } from './hello';
 import { MiniMap } from './minimap';
+import { ReplayPlayer } from './replay';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
@@ -295,6 +296,9 @@ const sizeMap = () => (narrow.matches ? minimap.setSizes(76, 230) : minimap.setS
 narrow.addEventListener('change', sizeMap);
 sizeMap();
 
+// "While you were away": the last day at speed, offered once the island is up (replay.ts).
+const replay = new ReplayPlayer({ world: () => world, follow: (on) => nav.findBeing(on ? 30 : near()) });
+
 function flyToPlace(id: string) {
   const anchor = world?.locationAnchors.get(id);
   if (anchor) nav.flyTo(() => anchor.clone(), 24, false);
@@ -533,6 +537,7 @@ function onSnapshot(s: WorldSnapshot) {
     camera.position.set(45, 70, 75);
     controls.target.set(0, 0, 0);
     setTimeout(() => nav.findBeing(near(1.15)), 400);
+    void replay.load();
   }
   minimap.setLocations(s.locations);
   world.syncLocations(s.locations);
@@ -668,6 +673,7 @@ renderer.setAnimationLoop((ts) => {
   timer.update(ts);
   const dt = Math.min(timer.getDelta(), 0.1);
   const t = timer.getElapsed();
+  if (agent && replay.playing) [agent, dayPhase] = replay.frame(agent, dayPhase);
   if (world && agent && creature) {
     target.set(...agent.position);
     shownPos.lerp(target, 1 - Math.exp(-dt * 6));
