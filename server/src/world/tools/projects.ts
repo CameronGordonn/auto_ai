@@ -9,10 +9,27 @@ import {
   MIN_PROJECT_STEPS,
   type Project,
 } from '../projects.js';
+import { STRONG_TLDS } from '../../safety/text.js';
 import { NO_LINKS, fail, okr, str, type Tool, type Turn } from './tool.js';
 
 const projectId = { type: 'integer', description: 'the number of the project' };
-const JOINS = [' ', '. ', ''];
+/** A line that is nothing but a TLD that isn't an everyday word ("com", ".net"): the end of a link split off its name. */
+const BARE_TLD = new RegExp(String.raw`^\W*(?:${STRONG_TLDS})\W*$`, 'i');
+const JOINED_LINK = 'Read together, your title and steps look like a link or contact details; reword them.';
+
+/**
+ * Whether the title and steps, read together, make a link that no one line does. Joined with spaces ("visit
+ * quillmarsh" + "dot com"), and glued end to start without their closing punctuation ("visit quillmarsh" + ".me and
+ * the sea"); plus a line that is only a strong TLD ("visit quillmarsh" + "com"). Joining with ". " is left out: it
+ * turns ordinary lists ("sketch the gull" + "shop for frames") into "gull. shop".
+ */
+function joinedLink(lines: string[]): boolean {
+  return (
+    NO_LINKS.test(lines.join(' ')) ||
+    NO_LINKS.test(lines.map((s) => s.replace(/[.!?,;:]+$/, '')).join('')) ||
+    lines.some((s) => BARE_TLD.test(s))
+  );
+}
 
 /** The open project it names ("1" or "#1"), or why not. */
 function openProject({ world, input }: Turn): Project | string {
@@ -63,10 +80,9 @@ export const projectTools: Tool[] = [
         const why = ctx.privacy?.check(s, now);
         if (why) return fail(why);
       }
-      // They are shown together, so a link or a visitor's words split across lines must not get through either. Each way
-      // of joining them catches a different split ("quillmarsh" + "dot com", "quillmarsh" + "com", "quillmarsh" + ".com").
+      // They are shown together, so a link or a visitor's words split across lines must not get through either.
       const all = [title, ...steps];
-      if (JOINS.some((j) => NO_LINKS.test(all.join(j)))) return fail('no links, web addresses or contact details in the world');
+      if (joinedLink(all)) return fail(JOINED_LINK);
       const whyAll = ctx.privacy?.check(all.join('. '), now);
       if (whyAll) return fail(whyAll);
       const open = world.projects.open();

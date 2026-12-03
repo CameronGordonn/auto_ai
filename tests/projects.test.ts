@@ -138,14 +138,30 @@ describe('the project tools', () => {
       /repeats what a visitor said/,
     );
     for (const steps of [
-      ['visit quillmarsh', 'dot com'],
-      ['visit quillmarsh', 'com'],
+      ['visit quillmarsh', 'dot com'], // read with spaces
+      ['visit quillmarsh', '.me and the sea'], // glued end to start
+      ['visit quillmarsh.', '.me and the sea'], // glued, without the first line's full stop
+      ['visit quillmarsh', 'com'], // a line that is only a TLD
       ['visit quillmarsh', '.com'],
     ])
       expect(act('start_project', { title: 'Zine', steps }).result, steps.join(' | ')).toBe(
-        'no links, web addresses or contact details in the world',
+        'Read together, your title and steps look like a link or contact details; reword them.',
       );
     expect(world.projects.list()).toEqual([]);
+  });
+
+  it('accepts ordinary lists whose lines only look like a link when glued with a full stop', () => {
+    for (const steps of [
+      ['sketch the gull', 'shop for frames'],
+      ['write three drafts', 'store them in the hut'],
+      ['write the first letter.', 'to the tide'],
+      ['climb the tower.', 'top of the tower'],
+      ['make a net', 'net the fish'],
+      ['find the site', 'link the paths', 'info for visitors'],
+    ]) {
+      const { act } = setup();
+      expect(act('start_project', { title: 'A small plan.', steps }).result, steps.join(' | ')).toMatch(/^project #1 /);
+    }
   });
 });
 
