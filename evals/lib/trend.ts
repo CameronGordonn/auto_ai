@@ -53,14 +53,23 @@ export function trendRun(file: string, d: ReportData): TrendRun {
   };
 }
 
-/** The live reports in `dir` (not its mock/ folder), oldest first. A missing folder has none. */
-export function readTrend(dir: string): TrendRun[] {
+/**
+ * The live reports in `dir` (not its mock/ folder), oldest first. A missing folder has none. A file without
+ * embedded numbers isn't a report and is skipped quietly; a report whose numbers lack a date or rows (hand-edited,
+ * or from an older format) is skipped with a warning, so one bad file never stops the trend.
+ */
+export function readTrend(dir: string, warn: (msg: string) => void = (m) => console.warn(m)): TrendRun[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.md'))
     .flatMap((e) => {
       const d = readReportData(readFileSync(join(dir, e.name), 'utf8'));
-      return d ? [trendRun(e.name, d)] : [];
+      if (!d) return [];
+      if (typeof d.meta?.date !== 'string' || !Array.isArray(d.rows)) {
+        warn(`[eval:trend] skipped ${e.name}: its numbers have no date or no rows`);
+        return [];
+      }
+      return [trendRun(e.name, d)];
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.generatedAt - b.generatedAt);
 }

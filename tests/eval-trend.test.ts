@@ -1,15 +1,25 @@
 // The eval trend (#196): reads the numbers the live reports embed, oldest first, and writes a table and a chart.
 // Fixture reports are made by the real renderer (report.ts), so the parser reads exactly what eval:live writes.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderReport, type ReportData, type ScenarioRow } from '../evals/lib/report';
 import type { EvalResult } from '../evals/lib/runner';
 import { readTrend, trendMarkdown, trendSvg, trendRun } from '../evals/lib/trend';
 
 const ROOT = resolve(__dirname, '..');
+const made: string[] = [];
+/** A temp folder, removed after each test. */
+const tmp = (prefix: string) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+};
+afterEach(() => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 /** The real command, in a folder of its own, with no key anywhere in its environment. */
 const trend = (cwd: string) =>
   spawnSync(join(ROOT, 'node_modules', '.bin', 'tsx'), [join(ROOT, 'evals', 'trend.ts')], {
@@ -51,7 +61,7 @@ function data(date: string, sha: string, generatedAt: number, rows: ScenarioRow[
 const report = (d: ReportData) => renderReport(d, { results: [] } as unknown as EvalResult, null);
 
 function fixtures(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'trend-'));
+  const dir = tmp('trend-');
   // Written out of order: a later date, then an earlier one, then a second run on the later day.
   writeFileSync(
     join(dir, '2026-12-10-bbbbbbb.md'),
@@ -95,6 +105,25 @@ describe('eval trend', () => {
     expect(trendRun('y.md', data('2026-11-02', 'b', 1, [row('a', { momentsRun: 0, costUsd: 0 })])).usdPerMoment).toBe(0);
   });
 
+  it('skips, with a warning, a report whose numbers lack a date or rows, and reads the rest', () => {
+    const dir = fixtures();
+    const good = data('2026-12-12', 'eeeeeee', 5000, [row('hungry')]);
+    const { date: _date, ...noDate } = good.meta;
+    const { rows: _rows, ...noRows } = good;
+    const embed = (d: unknown) => `# Eval report\n\n<!-- eval-data ${JSON.stringify(d)} -->\n`; // as report.ts embeds it
+    writeFileSync(join(dir, 'no-date.md'), embed({ ...good, meta: noDate }));
+    writeFileSync(join(dir, 'no-rows.md'), embed(noRows));
+    writeFileSync(join(dir, 'no-meta.md'), embed({ rows: [] }));
+    const warnings: string[] = [];
+    const runs = readTrend(dir, (m) => warnings.push(m));
+    expect(runs.map((r) => r.sha)).toEqual(['aaaaaaa', 'bbbbbbb', 'ccccccc']);
+    expect(warnings.sort()).toEqual([
+      '[eval:trend] skipped no-date.md: its numbers have no date or no rows',
+      '[eval:trend] skipped no-meta.md: its numbers have no date or no rows',
+      '[eval:trend] skipped no-rows.md: its numbers have no date or no rows',
+    ]);
+  });
+
   it('handles a missing report folder', () => {
     expect(readTrend(join(tmpdir(), 'no-such-reports-folder-196'))).toEqual([]);
     const md = trendMarkdown([]);
@@ -131,7 +160,7 @@ describe('eval trend', () => {
   });
 
   it('npm run eval:trend writes TRENDS.md and trend.svg from evals/reports/, offline', () => {
-    const work = mkdtempSync(join(tmpdir(), 'trend-cli-'));
+    const work = tmp('trend-cli-');
     cpSync(fixtures(), join(work, 'evals', 'reports'), { recursive: true });
     const r = trend(work);
     expect(r.stderr).toBe('');
@@ -139,7 +168,7 @@ describe('eval trend', () => {
     expect(readFileSync(join(work, 'evals', 'TRENDS.md'), 'utf8')).toContain('| 2026-12-10 | ccccccc |');
     expect(readFileSync(join(work, 'evals', 'trend.svg'), 'utf8')).toContain('<svg');
 
-    const empty = mkdtempSync(join(tmpdir(), 'trend-empty-'));
+    const empty = tmp('trend-empty-');
     mkdirSync(join(empty, 'evals'));
     const e = trend(empty);
     expect(e.status).toBe(0);
