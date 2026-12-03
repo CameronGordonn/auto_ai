@@ -20,14 +20,14 @@ const JOINED_LINK = 'Read together, your title and steps look like a link or con
 /**
  * Whether the title and steps, read together, make a link that no one line does. Joined with spaces ("visit
  * quillmarsh" + "dot com"), and glued end to start without their closing punctuation ("visit quillmarsh" + ".me and
- * the sea"); plus a line that is only a strong TLD ("visit quillmarsh" + "com"). Joining with ". " is left out: it
- * turns ordinary lists ("sketch the gull" + "shop for frames") into "gull. shop".
+ * the sea"); plus a step that is only a strong TLD ("visit quillmarsh" + "com"), never the title. Joining with
+ * ". " is left out: it turns ordinary lists ("sketch the gull" + "shop for frames") into "gull. shop".
  */
 function joinedLink(lines: string[]): boolean {
   return (
     NO_LINKS.test(lines.join(' ')) ||
     NO_LINKS.test(lines.map((s) => s.replace(/[.!?,;:]+$/, '')).join('')) ||
-    lines.some((s) => BARE_TLD.test(s))
+    lines.slice(1).some((s) => BARE_TLD.test(s)) // steps only: a title has nothing before it to complete
   );
 }
 

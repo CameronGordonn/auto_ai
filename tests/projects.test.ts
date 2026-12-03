@@ -162,6 +162,11 @@ describe('the project tools', () => {
       const { act } = setup();
       expect(act('start_project', { title: 'A small plan.', steps }).result, steps.join(' | ')).toMatch(/^project #1 /);
     }
+    // A one-word title that is also a TLD is just a title: nothing comes before it to make a link.
+    for (const title of ['Shop', 'Link', 'Store', 'Online']) {
+      const { act } = setup();
+      expect(act('start_project', { title, steps: ['sketch the gull', 'frame it'] }).result, title).toMatch(/^project #1 /);
+    }
   });
 });
 
