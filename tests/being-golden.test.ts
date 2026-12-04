@@ -36,13 +36,48 @@ const ROUTES = [
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
+const line = (mode: string, system: string, perception: string, tools: unknown) =>
+  `${mode} system=${sha(system)} perception=${sha(perception)} tools=${sha(JSON.stringify(tools))}`;
+
 class Recorder implements Decider {
   inner = new MockProvider(9);
   requests: string[] = [];
+  /** Each request as it would read with what #188 adds while the beings are near taken out (see withoutMeeting). */
+  apart: string[] = [];
+  /** Whether each request carried anything of the meeting. */
+  near: boolean[] = [];
   async decide(req: DecideRequest): Promise<Decision> {
-    this.requests.push(`${req.mode} system=${sha(req.system)} perception=${sha(req.perception)} tools=${sha(JSON.stringify(req.tools))}`);
+    this.requests.push(line(req.mode, req.system, req.perception, req.tools));
+    const apart = withoutMeeting(req.perception);
+    this.apart.push(line(req.mode, req.system, apart, req.tools));
+    this.near.push(apart !== req.perception);
     return this.inner.decide(req);
   }
+}
+
+/**
+ * A perception with every line #188 adds while two beings are near taken out: the other being's presence, its words
+ * (as heard, and as remembered), its waking the being, and what the say tool reports about who heard. What is left
+ * must be byte for byte the perception Murmel had before the beings could meet.
+ */
+function withoutMeeting(p: string): string {
+  return p
+    .split('\n\n')
+    .filter((para) => !para.startsWith('Another being is near you: '))
+    .map((para) =>
+      para
+        .split('\n')
+        .filter(
+          (l) =>
+            !/^- Another being, ".*", said near you: /.test(l) &&
+            !/ is woken by ".*" speaking nearby\.$/.test(l) &&
+            !/, another being, said near me: /.test(l),
+        )
+        .map((l) => l.replace(/^(- say: said)(?:; .* heard you)?(?:; .* did not hear it)?$/, '$1'))
+        .join('\n'),
+    )
+    .filter((para) => para !== 'Since you last thought:' && para !== 'Things you remember:')
+    .join('\n\n');
 }
 
 /** A small seeded generator in place of Math.random, so the weather seed and every choice repeat exactly. */
@@ -180,7 +215,15 @@ describe("the neighbour living on the island leaves Murmel's requests byte-ident
     expect(neighbourCalls.length).toBeGreaterThan(20);
   });
 
-  it('every request Murmel sent matches the fixture', async () => {
-    await expect(recorder.requests.join('\n') + '\n').toMatchFileSnapshot('fixtures/being-golden/requests.txt');
+  // #188: in this seeded world the neighbour wanders into Murmel's company a few times (9 of its ~113 moments), and
+  // then each perceives the other. The fixture is not regenerated: the requests where they are apart must still match it
+  // byte for byte, and those where they are near must match it once the meeting's own lines are taken out.
+  it('every request Murmel sent matches the fixture, apart from the lines of meeting the neighbour', async () => {
+    await expect(recorder.apart.join('\n') + '\n').toMatchFileSnapshot('fixtures/being-golden/requests.txt');
+  });
+
+  it('the two did meet, so the test above saw meeting lines to take out', () => {
+    expect(recorder.near.filter(Boolean).length).toBeGreaterThan(0);
+    expect(recorder.near.filter(Boolean).length).toBeLessThan(recorder.near.length / 2);
   });
 });

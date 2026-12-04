@@ -128,6 +128,7 @@ client/src/        Three.js world, procedural creature builder, UI, keeper's des
 
 **Untrusted:**
 - everything strangers send: visitor chat, visitor names, offering names and descriptions, social mentions;
+- what another being on the island says (#188), which may itself have been fooled;
 - what stores and platforms send back;
 - **the model's own output.** Strangers' words go into its perception, so the design assumes it can be talked into anything.
 
@@ -142,6 +143,7 @@ Each defence sits in code, outside the model:
 | Social posts (`gateway/social/policy.ts`) | No links in the text (the gateway adds a link of the being's choosing), no @mentions and no engagement bait. At most 3 posts a day per platform, 2 hours apart. One reply per mention. The keeper can pause it. |
 | Public pages (`routes/public.ts`) | Read-only. The server never puts mention text or visitor names in the digest, review or feed itself; their counts are aggregates. Visitors' names and words are kept out of what the being writes (see the tools row). The keeper's routes need the token. |
 | Money (`economy/ledger.ts`) | A daily cap and hibernation, enforced by the ledger rather than the prompt. |
+| Between beings (`world/meeting.ts`, [docs/threat-model-beings.md](docs/threat-model-beings.md)) | Each being's words are a visitor's to the other: cleaned by the same `safety/` function and limit, quoted, and kept from public text by the same privacy check. Names can't be reserved words. They wake the other at most once per `BEINGS_WAKE_MIN_GAP_MIN`, and a pair hears at most `BEINGS_EXCHANGES_PER_HOUR` lines an hour. The neighbour has no way out of the island, and no money moves between wallets. |
 
 **How it's tested:**
 - `tests/security.test.ts` tests each defence on its own.

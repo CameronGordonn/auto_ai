@@ -1,4 +1,5 @@
 // Its body and mind: moving, holding and eating things, speaking, its journal, memory, goal, sleep, thinking mode and form.
+import { hear, nameOf } from '../meeting.js';
 import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../../shared/form.js';
 import { MURMEL, type BeingId } from '../../../../shared/beings.js';
 import { type AgentState, type Item, type ThinkingMode } from '../../../../shared/types.js';
@@ -115,7 +116,7 @@ export const beingTools: Tool[] = [
     },
     publicText: true,
     whileTraveling: true,
-    run: ({ world, now, agent: a, input }) => {
+    run: ({ world, now, being, agent: a, input }) => {
       const text = String(input.text ?? '')
         .slice(0, 280)
         .trim();
@@ -124,7 +125,12 @@ export const beingTools: Tool[] = [
       a.lastSaid = { text, at: now };
       world.agentChanged();
       world.emit({ type: 'said', actor: 'agent', text });
-      return okr('said');
+      // Another being near it hears it too (#188), as untrusted words of its own; apart, nothing more happens.
+      const { heard, capped } = hear(world, being, text, now);
+      const who = (ids: string[]) => ids.map((id) => nameOf(world, id, being)).join(' and ');
+      return okr(
+        `said${heard.length ? `; ${who(heard)} heard you` : ''}${capped.length ? `; ${who(capped)} has heard enough from you for this hour and did not hear it` : ''}`,
+      );
     },
   },
   {

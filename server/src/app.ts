@@ -38,6 +38,7 @@ import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
 import { emptyProjects, setUpNeighbour, type Neighbour } from './neighbour.js';
+import { meetingRulesFromEnv } from './world/meeting.js';
 
 export interface App {
   server: Server;
@@ -379,12 +380,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
 
-  const net = attachWebSocket(
-    server,
-    world,
-    (k) => metrics.bump(k),
-    (b) => (b === MURMEL ? ledger.canThink().ok : b === NEIGHBOUR && !!neighbour?.ledger.canThink().ok),
-  );
+  /** Whether a being may think right now (its ledger's gate): what a visitor's or another being's words may wake. */
+  const mayThink = (b: string) => (b === MURMEL ? ledger.canThink().ok : b === NEIGHBOUR && !!neighbour?.ledger.canThink().ok);
+  const net = attachWebSocket(server, world, (k) => metrics.bump(k), mayThink);
+  // Two beings meeting (#188): how often the other's words may wake it, and how many lines a pair hears an hour.
+  world.meeting = meetingRulesFromEnv(env, mayThink);
 
   // Push changes to clients: events immediately, agent state throttled, items on change.
   let agentDirty = false;

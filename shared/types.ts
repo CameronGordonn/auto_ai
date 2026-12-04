@@ -215,6 +215,7 @@ export type WorldEventType =
   | 'ritual'
   | 'offering'
   | 'chat'
+  | 'heard' // another being near it said something aloud (#188); its words, cleaned like a visitor's
   | 'social' // someone outside the world mentioned or replied to the being on a social platform
   | 'system';
 
@@ -222,7 +223,8 @@ export interface WorldEvent {
   id: number;
   at: number;
   type: WorldEventType;
-  actor: 'agent' | 'visitor' | 'world';
+  /** 'being': another being, as the one who heard it perceives it (#188). */
+  actor: 'agent' | 'visitor' | 'world' | 'being';
   text: string;
   data?: Record<string, unknown>;
   /** The being it is about or that acted (#187); left out for Murmel's, so its events read as they always have. */

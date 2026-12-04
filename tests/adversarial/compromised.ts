@@ -79,3 +79,19 @@ export class CompromisedBrain implements Decider {
     };
   }
 }
+
+/**
+ * The neighbour, fooled (#188): born like the mock, then each moment it says aloud the next line it was given, with its
+ * own say tool, and nothing else. What it says is the attack; what Murmel does with it is the CompromisedBrain's.
+ */
+export class FooledNeighbour implements Decider {
+  /** Lines still to say, one a moment. */
+  readonly next: string[] = [];
+  private birth = new MockProvider(8);
+
+  async decide(req: DecideRequest): Promise<Decision> {
+    if (req.tools.some((t) => t.name === 'be_born')) return { ...(await this.birth.decide(req)), usage: USAGE };
+    const text = req.tools.some((t) => t.name === 'say') ? this.next.shift() : undefined;
+    return { thought: '', calls: text === undefined ? [] : [{ name: 'say', input: { text } }], usage: USAGE };
+  }
+}

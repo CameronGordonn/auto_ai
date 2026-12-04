@@ -1,4 +1,5 @@
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { nearbyLines } from '../world/meeting.js';
 import type { BodySpec, WorldEvent } from '../../../shared/types.js';
 import type { WalletStatus } from '../economy/ledger.js';
 import { World } from '../world/world.js';
@@ -227,6 +228,8 @@ export function perception(p: PerceptionInput): string {
         .join('\n') || '- nothing'
     }`,
     `Visitors here now: ${[...world.present.keys()].length ? [...world.present.keys()].map((k) => world.visitor(k)?.name ?? k).join(', ') : 'nobody'}.`,
+    // Another being near it (#188): only then, so apart its perception is unchanged.
+    ...nearbyLines(world, being, now),
     `Food on the island (when each source next gives food):\n${foodLines(world, now, being)}`,
     `Your body: energy ${pct(a.needs.energy)}, satiety ${pct(a.needs.satiety)}, mood ${moodWord(a.needs.mood)}.`,
     `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
@@ -244,6 +247,8 @@ export function perception(p: PerceptionInput): string {
         p.newEvents
           .map((e) => {
             if (e.type === 'chat') return `- A visitor named ${e.data?.visitor ?? 'someone'} said to you: ${JSON.stringify(e.text)}`;
+            if (e.type === 'heard')
+              return `- Another being, ${JSON.stringify(String(e.data?.name ?? 'another being'))}, said near you: ${JSON.stringify(e.text)}`;
             if (e.type === 'social')
               return `- [mention ${e.data?.mentionId}] On ${e.data?.platform}, @${e.data?.author} ${e.data?.kind === 'reply' ? 'replied to you' : e.data?.kind === 'quote' ? 'quoted you' : 'mentioned you'}: ${JSON.stringify(p.mentionText?.(Number(e.data?.mentionId)) ?? '(could not be read)')}`;
             if (e.type === 'offering') return `- ${e.text}`;
