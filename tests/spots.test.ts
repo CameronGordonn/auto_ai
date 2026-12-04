@@ -3,6 +3,7 @@ import { SEED_FORM } from '../shared/form';
 import {
   FOOTPRINT,
   STAND_OFF,
+  decorPlace,
   type XZ,
   along,
   clearRoute,
@@ -392,5 +393,59 @@ describe('old saves', () => {
     expect(world.agent.position).toEqual([3, 0, -40]); // already clear of a bare clearing
     world.setLandmark(id, { parts: [part([0, 1, 0], [8, 2, 8])] }, NOW);
     expect(dist([world.agent.position[0], world.agent.position[2]], world.loc(id))).toBeGreaterThan(footprint(world.loc(id)));
+  });
+});
+
+describe('standing spots keep clear of what it built and planted', () => {
+  it('is clear of things in any two neighbouring slots, at every starting place', () => {
+    for (const l of LOCATIONS)
+      for (let slot = 0; slot < 8; slot++) {
+        const world = awakeWorld();
+        world.agent.locationId = l.id;
+        world.agent.position = [...l.position];
+        world.standClear();
+        const slots = [slot, (slot + 1) % 8];
+        for (const s of slots) {
+          const st = { id: `s${s}`, kind: 'hut', name: 'x', description: '', color: '#887766', locationId: l.id, slot: s, builtAt: 0 };
+          world.structures.set(st.id, st as never);
+          world.standClear();
+        }
+        const at: XZ = [world.agent.position[0], world.agent.position[2]];
+        expect(dist(at, l), `${l.id} landmark`).toBeGreaterThanOrEqual(footprint(l) - 1e-6);
+        for (const s of slots)
+          expect(dist(at, decorPlace(l, s)), `${l.id} slot ${s}`).toBeGreaterThanOrEqual(footprint(decorPlace(l, s)) - 1e-6);
+      }
+  });
+});
+
+describe('routes with every slot full', () => {
+  it('never cut through a real landmark, at the garden and at the busiest place', () => {
+    const busiest = [...LOCATIONS].sort((a, b) => b.neighbors.length - a.neighbors.length)[0].id;
+    for (const id of ['garden', busiest]) {
+      const world = awakeWorld();
+      for (let s = 0; s < 8; s++)
+        world.structures.set(`s${s}`, {
+          id: `s${s}`,
+          kind: 'hut',
+          name: 'x',
+          description: '',
+          color: '#887766',
+          locationId: id,
+          slot: s,
+          builtAt: 0,
+        } as never);
+      const places = world.places();
+      const real = places.filter((p) => !p.id.includes('#'));
+      for (const n of world.loc(id).neighbors)
+        for (const [a, b] of [
+          [id, n],
+          [n, id],
+        ]) {
+          const A = world.loc(a);
+          const B = world.loc(b);
+          const route = legRoute(A, B, standingSpot(A, B, places), places);
+          expect(routeDepth(route, real), `${a}→${b}`).toBeLessThanOrEqual(1e-6);
+        }
+    }
   });
 });

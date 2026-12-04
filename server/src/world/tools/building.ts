@@ -77,6 +77,7 @@ export const buildingTools: Tool[] = [
         slot,
         builtAt: now,
       });
+      world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
       world.lift(0.05);
       world.agentChanged();
@@ -137,6 +138,7 @@ export const buildingTools: Tool[] = [
         slot,
         builtAt: now,
       });
+      world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
       world.lift(0.06);
       world.agentChanged();
@@ -300,6 +302,7 @@ export const buildingTools: Tool[] = [
       const st = world.structures.get(String(input.structure_id ?? ''));
       if (!st || st.locationId !== a.locationId) return fail('there is no such structure here');
       world.structures.delete(st.id);
+      world.standClear();
       world.worldChanged();
       world.emit({ type: 'action', actor: 'agent', text: `${name} takes down "${st.name}".` });
       return okr(`dismantled ${st.name}`);
@@ -335,6 +338,7 @@ export const buildingTools: Tool[] = [
       world.items.delete(it.id);
       const id = `pl-${now.toString(36)}`;
       world.plants.set(id, { id, kind, locationId: a.locationId, slot, plantedAt: now, growth: 0, lastYieldAt: now });
+      world.standClear();
       world.itemsChanged();
       world.worldChanged();
       world.emit({

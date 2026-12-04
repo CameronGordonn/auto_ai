@@ -281,6 +281,9 @@ export function clearRoute(route: XZ[], places: readonly Place[]): boolean {
 /** The most landmarks threadThrough looks for a way round, nearest the way first, and the most steps it tries. */
 const THREAD_PLACES = 6;
 const THREAD_CHECKS = 40_000;
+/** The most built or planted things it rings besides, nearest the way first. */
+const THREAD_DECOR = 4;
+const isDecor = (l: Place) => 'id' in l && String((l as { id: unknown }).id).includes('#');
 
 /**
  * The shortest way from `p` to `q` that keeps outside every landmark, for where landmarks crowd together and going
@@ -297,10 +300,19 @@ function threadThrough(p: XZ, q: XZ, places: readonly Place[]): XZ[] | null {
   const reach = (l: Place) => Math.min(dist(p, centre(l)), dist(q, centre(l))) - standRadius(l);
   // What it could bump into on the way, and the few landmarks nearest the way that it looks for a way round.
   const obstacles = places.filter((l) => reach(l) < span + 12);
-  const ringed = obstacles
-    .filter((l) => reach(l) < span + 4)
-    .sort((x, y) => reach(x) - reach(y))
-    .slice(0, THREAD_PLACES);
+  const near = (l: Place) => reach(l) < span + 4;
+  const byReach = (x: Place, y: Place) => reach(x) - reach(y);
+  // Real landmarks are ringed first, so what it built and planted (small clearings) never crowds one out.
+  const ringed = [
+    ...obstacles
+      .filter((l) => !isDecor(l) && near(l))
+      .sort(byReach)
+      .slice(0, THREAD_PLACES),
+    ...obstacles
+      .filter((l) => isDecor(l) && near(l))
+      .sort(byReach)
+      .slice(0, THREAD_DECOR),
+  ];
   const nodes: XZ[] = [p, q];
   const n = Math.ceil((Math.PI * 2) / ARC_STEP);
   for (const l of ringed) {
@@ -376,4 +388,27 @@ export function along(route: XZ[], k: number): { at: XZ; heading: number } {
     left -= seg;
   }
   return { at: [...route[route.length - 1]] as XZ, heading };
+}
+
+/** The same hash the island scene uses to lay things out, so a photograph matches what visitors see. */
+export function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/** Where a slot around a place is on the ground (as in the island scene). */
+export function slotPos(l: Pick<Location, 'id' | 'position'>, slot: number): XZ {
+  const a = (slot / 8) * Math.PI * 2 + hash(l.id) * 6.28 + 0.4;
+  const r = 5.6 + (slot % 2) * 1.1;
+  return [l.position[0] + Math.cos(a) * r, l.position[2] + Math.sin(a) * r];
+}
+
+/**
+ * What a structure or plant in a slot takes up, as a small clearing for standing spots to keep clear of (a
+ * structure is up to 2.5 m across; a clearing reaches FOOTPRINT.clearing).
+ */
+export function decorPlace(l: Pick<Location, 'id' | 'position'>, slot: number): Location {
+  const [x, z] = slotPos(l, slot);
+  return { id: `${l.id}#${slot}`, name: '', description: '', position: [x, l.position[1], z], neighbors: [], kind: 'clearing' };
 }

@@ -22,6 +22,7 @@ import {
   legRoute,
   outside,
   routeLength,
+  decorPlace,
   standingSpot,
   standRadius,
 } from '../../../shared/spots.js';
@@ -684,8 +685,18 @@ export class World {
 
   private routeMemo: { key: string; route: XZ[] } | null = null;
 
-  private places(): Location[] {
-    return [...this.locations.values()];
+  places(): Location[] {
+    // What it built and planted counts too, so it never stands or walks through its own things.
+    const decor = (id: string, slots: number[]) => slots.map((s) => decorPlace(this.locations.get(id)!, s));
+    return [
+      ...this.locations.values(),
+      ...[...this.locations.keys()].flatMap((id) =>
+        decor(
+          id,
+          [...this.structuresAt(id), ...this.plantsAt(id)].map((x) => x.slot),
+        ),
+      ),
+    ];
   }
 
   save(): void {
