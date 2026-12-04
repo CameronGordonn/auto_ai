@@ -1,0 +1,2131 @@
+{
+ "snapshot": {
+  "locations": [
+   {
+    "id": "burrow",
+    "name": "The Burrow",
+    "description": "A warm hollow under the roots of a huge tree. It is quiet and safe, a good place to sleep.",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "neighbors": [
+     "steps",
+     "garden",
+     "tidepool"
+    ],
+    "kind": "burrow"
+   },
+   {
+    "id": "tidepool",
+    "name": "Tide Pool",
+    "description": "A clear, shallow pool full of shells and the light reflecting off the water. The water hums softly at dusk.",
+    "position": [
+     16,
+     0,
+     10
+    ],
+    "neighbors": [
+     "burrow",
+     "market",
+     "library",
+     "cove"
+    ],
+    "kind": "water"
+   },
+   {
+    "id": "steps",
+    "name": "Moss Steps",
+    "description": "Old stone stairs, soft with moss, climbing toward the hill. Things get dropped and forgotten here.",
+    "position": [
+     -14,
+     0,
+     8
+    ],
+    "neighbors": [
+     "burrow",
+     "observatory",
+     "garden",
+     "orchard",
+     "cove"
+    ],
+    "kind": "steps"
+   },
+   {
+    "id": "observatory",
+    "name": "Old Observatory",
+    "description": "A cracked dome on the hilltop with a rusted telescope still pointing at one patch of sky.",
+    "position": [
+     -26,
+     0,
+     22
+    ],
+    "neighbors": [
+     "steps",
+     "tower"
+    ],
+    "kind": "observatory"
+   },
+   {
+    "id": "garden",
+    "name": "Glass Garden",
+    "description": "Flowers grow inside broken glass jars. Seeds and berries collect in the corners.",
+    "position": [
+     -6,
+     0,
+     -16
+    ],
+    "neighbors": [
+     "burrow",
+     "steps",
+     "market",
+     "gallery",
+     "orchard"
+    ],
+    "kind": "garden"
+   },
+   {
+    "id": "market",
+    "name": "Lantern Market",
+    "description": "Empty stalls under strings of lanterns. Visitors leave offerings here more often than anywhere else.",
+    "position": [
+     14,
+     0,
+     -14
+    ],
+    "neighbors": [
+     "garden",
+     "tidepool",
+     "gallery",
+     "tower"
+    ],
+    "kind": "market"
+   },
+   {
+    "id": "library",
+    "name": "Drift Library",
+    "description": "Shelves of books that washed up on the tide. Many are half legible.",
+    "position": [
+     30,
+     0,
+     4
+    ],
+    "neighbors": [
+     "tidepool",
+     "tower",
+     "hut"
+    ],
+    "kind": "library"
+   },
+   {
+    "id": "tower",
+    "name": "Signal Tower",
+    "description": "A thin tower with a blinking light at the top. From here you can see the whole hamlet and the edge of the world.",
+    "position": [
+     28,
+     0,
+     -24
+    ],
+    "neighbors": [
+     "market",
+     "library",
+     "observatory",
+     "windmill"
+    ],
+    "kind": "tower"
+   },
+   {
+    "id": "gallery",
+    "name": "The Gallery",
+    "description": "A bright, empty room with bare walls waiting for something to be hung on them.",
+    "position": [
+     2,
+     0,
+     -30
+    ],
+    "neighbors": [
+     "garden",
+     "market",
+     "stones"
+    ],
+    "kind": "gallery"
+   },
+   {
+    "id": "orchard",
+    "name": "Hollow Orchard",
+    "description": "Crooked old fruit trees in a ring, their branches hung with small red fruit nobody picks.",
+    "position": [
+     -34,
+     0,
+     -6
+    ],
+    "neighbors": [
+     "garden",
+     "steps"
+    ],
+    "kind": "clearing",
+    "ground": "meadow",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "cylinder",
+       "at": [
+        3.4,
+        1,
+        0
+       ],
+       "size": [
+        0.5,
+        2,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        3.4,
+        3,
+        0
+       ],
+       "size": [
+        3,
+        2.6,
+        3
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#5f8f3f",
+       "material": "matte"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        4.1,
+        2.6,
+        0.9
+       ],
+       "size": [
+        0.35,
+        0.35,
+        0.35
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#e8a43a",
+       "material": "matte"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        2.0818995585505003e-16,
+        1,
+        3.4
+       ],
+       "size": [
+        0.5,
+        2,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        2.0818995585505003e-16,
+        3,
+        3.4
+       ],
+       "size": [
+        3,
+        2.6,
+        3
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#5f8f3f",
+       "material": "matte"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        0.7000000000000002,
+        2.6,
+        4.3
+       ],
+       "size": [
+        0.35,
+        0.35,
+        0.35
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#d9533f",
+       "material": "matte"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        -3.4,
+        1,
+        4.1637991171010006e-16
+       ],
+       "size": [
+        0.5,
+        2,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        -3.4,
+        3,
+        4.1637991171010006e-16
+       ],
+       "size": [
+        3,
+        2.6,
+        3
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#5f8f3f",
+       "material": "matte"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        -2.7,
+        2.6,
+        0.9000000000000005
+       ],
+       "size": [
+        0.35,
+        0.35,
+        0.35
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#e8a43a",
+       "material": "matte"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        -6.245698675651501e-16,
+        1,
+        -3.4
+       ],
+       "size": [
+        0.5,
+        2,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        -6.245698675651501e-16,
+        3,
+        -3.4
+       ],
+       "size": [
+        3,
+        2.6,
+        3
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#5f8f3f",
+       "material": "matte"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        0.6999999999999993,
+        2.6,
+        -2.5
+       ],
+       "size": [
+        0.35,
+        0.35,
+        0.35
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#d9533f",
+       "material": "matte"
+      }
+     ]
+    }
+   },
+   {
+    "id": "cove",
+    "name": "Pebble Cove",
+    "description": "A sheltered rock pool with a rowboat pulled up beside it, half full of rainwater.",
+    "position": [
+     -4,
+     0,
+     26
+    ],
+    "neighbors": [
+     "steps",
+     "tidepool",
+     "shrine",
+     "echo-rise-j9ao"
+    ],
+    "kind": "clearing",
+    "ground": "pond",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "box",
+       "at": [
+        3.2,
+        0.3,
+        0.6
+       ],
+       "size": [
+        3,
+        0.5,
+        1.2
+       ],
+       "rot": [
+        0,
+        25,
+        0
+       ],
+       "color": "#8a6240",
+       "material": "wood"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        3.2,
+        1.3,
+        0.6
+       ],
+       "size": [
+        0.14,
+        2,
+        0.14
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        -3,
+        0.25,
+        3.2
+       ],
+       "size": [
+        0.8,
+        0.5,
+        0.7
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        -2.2,
+        0.2,
+        3.9
+       ],
+       "size": [
+        0.6,
+        0.4,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#b3ada0",
+       "material": "stone"
+      }
+     ]
+    }
+   },
+   {
+    "id": "shrine",
+    "name": "Quiet Shrine",
+    "description": "A mossy stone gate and a small light, at the far end of the cove path. It is very still.",
+    "position": [
+     4,
+     0,
+     44
+    ],
+    "neighbors": [
+     "cove"
+    ],
+    "kind": "clearing",
+    "ground": "moss",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "box",
+       "at": [
+        0,
+        0.2,
+        0
+       ],
+       "size": [
+        3.4,
+        0.4,
+        3.4
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#8f8f80",
+       "material": "stone"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        -2.2,
+        1.7,
+        0
+       ],
+       "size": [
+        0.4,
+        3.4,
+        0.4
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#7a7a6c",
+       "material": "stone"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        2.2,
+        1.7,
+        0
+       ],
+       "size": [
+        0.4,
+        3.4,
+        0.4
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#7a7a6c",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        0,
+        3.5,
+        0
+       ],
+       "size": [
+        5.4,
+        0.4,
+        0.6
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        0,
+        0.85,
+        0
+       ],
+       "size": [
+        0.5,
+        0.5,
+        0.5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#ffe9a8",
+       "material": "glow"
+      }
+     ]
+    }
+   },
+   {
+    "id": "hut",
+    "name": "Fisher's Hut",
+    "description": "A tarred hut on the east sand, with nets drying on a rack. Gulls watch the door.",
+    "position": [
+     46,
+     0,
+     22
+    ],
+    "neighbors": [
+     "library"
+    ],
+    "kind": "clearing",
+    "ground": "sand",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "box",
+       "at": [
+        0,
+        1.1,
+        0
+       ],
+       "size": [
+        3.4,
+        2.2,
+        3
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6e5a45",
+       "material": "wood"
+      },
+      {
+       "shape": "pyramid",
+       "at": [
+        0,
+        2.9,
+        0
+       ],
+       "size": [
+        4.4,
+        1.4,
+        4
+       ],
+       "rot": [
+        0,
+        45,
+        0
+       ],
+       "color": "#7a4a3a",
+       "material": "wood"
+      },
+      {
+       "shape": "box",
+       "at": [
+        0,
+        0.9,
+        1.52
+       ],
+       "size": [
+        0.9,
+        1.8,
+        0.1
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#3a2a1e",
+       "material": "wood"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        3.6,
+        1.2,
+        0.5
+       ],
+       "size": [
+        0.2,
+        2.4,
+        0.2
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        3.6,
+        1.2,
+        -2.5
+       ],
+       "size": [
+        0.2,
+        2.4,
+        0.2
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4a2f",
+       "material": "wood"
+      },
+      {
+       "shape": "box",
+       "at": [
+        3.6,
+        1.6,
+        -1
+       ],
+       "size": [
+        0.05,
+        1.2,
+        2.8
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#9fb7b0",
+       "material": "cloth"
+      }
+     ]
+    }
+   },
+   {
+    "id": "stones",
+    "name": "Standing Stones",
+    "description": "Seven tall stones in a ring on the cold northern shore, leaning a little toward the middle.",
+    "position": [
+     -22,
+     0,
+     -44
+    ],
+    "neighbors": [
+     "gallery"
+    ],
+    "kind": "clearing",
+    "ground": "stone",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "box",
+       "at": [
+        0,
+        0.15,
+        0
+       ],
+       "size": [
+        1.8,
+        0.3,
+        1.8
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#8f8a80",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        3.8,
+        1.2,
+        0
+       ],
+       "size": [
+        0.9,
+        2.4,
+        0.7
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        2.3692612470631875,
+        1.5,
+        2.9709596333785133
+       ],
+       "size": [
+        0.9,
+        3,
+        0.7
+       ],
+       "rot": [
+        0,
+        -51.42857142857143,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        -0.8455795490339945,
+        1.7999999999999998,
+        3.7047260662909296
+       ],
+       "size": [
+        0.9,
+        3.5999999999999996,
+        0.7
+       ],
+       "rot": [
+        0,
+        -102.85714285714286,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        -3.423681698029192,
+        1.2,
+        1.6487582086467212
+       ],
+       "size": [
+        0.9,
+        2.4,
+        0.7
+       ],
+       "rot": [
+        0,
+        -154.2857142857143,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        -3.4236816980291924,
+        1.5,
+        -1.6487582086467203
+       ],
+       "size": [
+        0.9,
+        3,
+        0.7
+       ],
+       "rot": [
+        0,
+        -205.71428571428572,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        -0.8455795490339953,
+        1.7999999999999998,
+        -3.7047260662909296
+       ],
+       "size": [
+        0.9,
+        3.5999999999999996,
+        0.7
+       ],
+       "rot": [
+        0,
+        -257.1428571428571,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      },
+      {
+       "shape": "box",
+       "at": [
+        2.3692612470631866,
+        1.2,
+        -2.9709596333785133
+       ],
+       "size": [
+        0.9,
+        2.4,
+        0.7
+       ],
+       "rot": [
+        0,
+        -308.5714285714286,
+        0
+       ],
+       "color": "#9a958a",
+       "material": "stone"
+      }
+     ]
+    }
+   },
+   {
+    "id": "windmill",
+    "name": "Windmill Rise",
+    "description": "A white windmill on a grassy rise above the north-east shore. Its sails turn slowly in any wind.",
+    "position": [
+     32,
+     0,
+     -42
+    ],
+    "neighbors": [
+     "tower"
+    ],
+    "kind": "clearing",
+    "ground": "meadow",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "cylinder",
+       "at": [
+        0,
+        3.2,
+        0
+       ],
+       "size": [
+        3.2,
+        6.4,
+        3.2
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#d9d2c2",
+       "material": "stone"
+      },
+      {
+       "shape": "cone",
+       "at": [
+        0,
+        7.3,
+        0
+       ],
+       "size": [
+        3.8,
+        1.8,
+        3.8
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#8a4b3a",
+       "material": "wood"
+      },
+      {
+       "shape": "box",
+       "at": [
+        0,
+        0.9,
+        1.6
+       ],
+       "size": [
+        0.9,
+        1.8,
+        0.1
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#4a3626",
+       "material": "wood"
+      },
+      {
+       "shape": "box",
+       "at": [
+        0,
+        5.8,
+        2
+       ],
+       "size": [
+        0.35,
+        5,
+        0.1
+       ],
+       "rot": [
+        0,
+        0,
+        20
+       ],
+       "color": "#c9b99a",
+       "material": "wood"
+      },
+      {
+       "shape": "box",
+       "at": [
+        0,
+        5.8,
+        2
+       ],
+       "size": [
+        0.35,
+        5,
+        0.1
+       ],
+       "rot": [
+        0,
+        0,
+        110
+       ],
+       "color": "#c9b99a",
+       "material": "wood"
+      }
+     ]
+    }
+   },
+   {
+    "id": "echo-rise-j9ao",
+    "name": "Echo Rise",
+    "description": "A quiet place I made, where the light gathers.",
+    "position": [
+     -0.5,
+     0,
+     12.4
+    ],
+    "foundedAt": 1799571714000,
+    "ground": "meadow",
+    "landmark": {
+     "parts": [
+      {
+       "shape": "cylinder",
+       "at": [
+        0,
+        2.65,
+        0
+       ],
+       "size": [
+        1.4,
+        5.3,
+        1.4
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#31100f",
+       "material": "stone"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        0,
+        6.1,
+        0
+       ],
+       "size": [
+        2,
+        1.6,
+        2
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#258b46",
+       "material": "cloth"
+      },
+      {
+       "shape": "torus",
+       "at": [
+        0,
+        0.3,
+        0
+       ],
+       "size": [
+        5,
+        0.4,
+        5
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#b090c1",
+       "material": "stone"
+      }
+     ]
+    },
+    "kind": "clearing",
+    "neighbors": [
+     "cove"
+    ]
+   }
+  ],
+  "items": [
+   {
+    "id": "i-seeds-1",
+    "kind": "seed",
+    "name": "handful of seeds",
+    "description": "Small speckled seeds. Edible.",
+    "locationId": "garden",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-berry-1",
+    "kind": "berry",
+    "name": "blue berries",
+    "description": "A cluster of sour blue berries. Edible.",
+    "locationId": "garden",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-shell-1",
+    "kind": "shell",
+    "name": "spiral shell",
+    "description": "A shell with a perfect spiral. It holds a tiny echo.",
+    "locationId": null,
+    "heldByAgent": true,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-shell-2",
+    "kind": "shell",
+    "name": "flat white shell",
+    "description": "Smooth and cool to the touch.",
+    "locationId": null,
+    "heldByAgent": true,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-chart-1",
+    "kind": "chart",
+    "name": "faded star chart",
+    "description": "Someone circled one constellation over and over.",
+    "locationId": "observatory",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-book-1",
+    "kind": "book",
+    "name": "swollen book",
+    "description": "A water-damaged book. One readable line: \"everything that lasts was made slowly.\"",
+    "locationId": "library",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-lantern-1",
+    "kind": "lantern",
+    "name": "small paper lantern",
+    "description": "It still glows faintly with no flame inside.",
+    "locationId": "market",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   },
+   {
+    "id": "i-key-1",
+    "kind": "key",
+    "name": "brass key",
+    "description": "An old key. You do not know what it opens.",
+    "locationId": "steps",
+    "heldByAgent": false,
+    "origin": "world",
+    "createdAt": 1799571600000
+   }
+  ],
+  "structures": [
+   {
+    "id": "s-mypmhstsfv4b",
+    "kind": "custom",
+    "design": {
+     "parts": [
+      {
+       "shape": "box",
+       "at": [
+        0,
+        0.2,
+        0
+       ],
+       "size": [
+        1.2,
+        0.4,
+        1.2
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#8a7a6a",
+       "material": "stone"
+      },
+      {
+       "shape": "cylinder",
+       "at": [
+        0,
+        1.2,
+        0
+       ],
+       "size": [
+        0.25,
+        1.6,
+        0.25
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#6b4f3a",
+       "material": "wood"
+      },
+      {
+       "shape": "sphere",
+       "at": [
+        0,
+        2.2,
+        0
+       ],
+       "size": [
+        0.6,
+        0.6,
+        0.6
+       ],
+       "rot": [
+        0,
+        0,
+        0
+       ],
+       "color": "#1854a8",
+       "material": "glow"
+      }
+     ]
+    },
+    "name": "Quiet Chair",
+    "description": "Something I designed for this place.",
+    "color": "#8a7a6a",
+    "locationId": "tidepool",
+    "slot": 0,
+    "builtAt": 1799571646000
+   }
+  ],
+  "plants": [],
+  "agent": {
+   "identity": {
+    "name": "Ilo",
+    "selfDescription": "A small curious thing, new to the world.",
+    "form": {
+     "core": {
+      "shape": "sphere",
+      "size": 1.1573373738676311,
+      "segments": 3,
+      "segmentTaper": 0.9444308050675317
+     },
+     "palette": {
+      "primary": "#434183",
+      "secondary": "#eb6159",
+      "glow": "#218026"
+     },
+     "material": "glass",
+     "appendages": [
+      {
+       "kind": "horn",
+       "count": 3,
+       "length": 0.5401157377287745,
+       "placement": "around"
+      },
+      {
+       "kind": "tentacle",
+       "count": 3,
+       "length": 0.9703689076006412,
+       "placement": "bottom"
+      },
+      {
+       "kind": "antenna",
+       "count": 4,
+       "length": 1.2386706285178661,
+       "placement": "bottom"
+      }
+     ],
+     "eyes": {
+      "count": 4,
+      "size": 0.11796319640241563
+     },
+     "glowPattern": "stripes",
+     "locomotion": "crawl",
+     "voice": "a soft clicking, like pebbles in a pocket"
+    },
+    "bornAt": 1799571600000,
+    "formHistory": []
+   },
+   "mode": "awake",
+   "locationId": "shrine",
+   "position": [
+    2.3824143702234055,
+    0,
+    40.36043233300266
+   ],
+   "heading": 0.41822432957922917,
+   "travel": null,
+   "needs": {
+    "energy": 0,
+    "satiety": 0.7895833333334317,
+    "mood": 0.788516649198351
+   },
+   "goal": "",
+   "sleepUntil": 0,
+   "thinkingMode": "quick",
+   "lastSaid": {
+    "text": "I like it here",
+    "at": 1799572062000
+   }
+  },
+  "dayPhase": 0.3819444444444444,
+  "weather": {
+   "state": "storm",
+   "season": "winter",
+   "temp": "cold",
+   "cloud": 0.93,
+   "rain": 0,
+   "snow": 1,
+   "fog": 0.3,
+   "wind": 0.73
+  },
+  "recentEvents": [
+   {
+    "id": 154,
+    "at": 1799572018000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Hello?",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 155,
+    "at": 1799572018000,
+    "type": "said",
+    "actor": "agent",
+    "text": "I like it here",
+    "data": {
+     "tool": "say"
+    }
+   },
+   {
+    "id": 156,
+    "at": 1799572022000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 157,
+    "at": 1799572022000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Tide Hum\" in The Gallery.",
+    "data": {
+     "artifactId": 9,
+     "slot": 1,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 158,
+    "at": 1799572026000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Words are coming.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 159,
+    "at": 1799572030000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 160,
+    "at": 1799572030000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Quiet Spiral\" in The Gallery.",
+    "data": {
+     "artifactId": 6,
+     "slot": 2,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 161,
+    "at": 1799572034000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 162,
+    "at": 1799572034000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Lantern Rain\" in The Gallery.",
+    "data": {
+     "artifactId": 8,
+     "slot": 1,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 163,
+    "at": 1799572038000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Just looking.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 164,
+    "at": 1799572042000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I should write this down.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 165,
+    "at": 1799572042000,
+    "type": "journal",
+    "actor": "agent",
+    "text": "Today I wandered. The light changed while I watched.",
+    "data": {
+     "tool": "write_journal"
+    }
+   },
+   {
+    "id": 166,
+    "at": 1799572046000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I should write this down.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 167,
+    "at": 1799572046000,
+    "type": "journal",
+    "actor": "agent",
+    "text": "Today I wandered. The light changed while I watched.",
+    "data": {
+     "tool": "write_journal"
+    }
+   },
+   {
+    "id": 168,
+    "at": 1799572050000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 169,
+    "at": 1799572050000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Tide Hum\" in The Gallery.",
+    "data": {
+     "artifactId": 9,
+     "slot": 1,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 170,
+    "at": 1799572054000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 171,
+    "at": 1799572054000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Lantern Rain\" in The Gallery.",
+    "data": {
+     "artifactId": 8,
+     "slot": 2,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 172,
+    "at": 1799572058000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "This one belongs on the wall.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 173,
+    "at": 1799572058000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo hangs \"Quiet Spiral\" in The Gallery.",
+    "data": {
+     "artifactId": 6,
+     "slot": 0,
+     "exhibit": true,
+     "tool": "exhibit"
+    }
+   },
+   {
+    "id": 174,
+    "at": 1799572062000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Hello?",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 175,
+    "at": 1799572062000,
+    "type": "said",
+    "actor": "agent",
+    "text": "I like it here",
+    "data": {
+     "tool": "say"
+    }
+   },
+   {
+    "id": 176,
+    "at": 1799572066000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I want to make something.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 177,
+    "at": 1799572070000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I want to make something.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 178,
+    "at": 1799572074000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 179,
+    "at": 1799572074000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Standing Stones.",
+    "data": {
+     "path": [
+      "gallery",
+      "stones"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 180,
+    "at": 1799572074000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "(reflecting) Quiet places help me think.",
+    "data": {
+     "reflection": true,
+     "mode": "normal",
+     "why": "varied: 16 moments, 0 idle, 16 actions of 5 kinds, making 9, people 2",
+     "trigger": "importance",
+     "done": 13
+    }
+   },
+   {
+    "id": 181,
+    "at": 1799572082000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Standing Stones.",
+    "data": {
+     "locationId": "stones"
+    }
+   },
+   {
+    "id": 182,
+    "at": 1799572084000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "That looks interesting.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 183,
+    "at": 1799572088000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Just looking.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 184,
+    "at": 1799572092000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 185,
+    "at": 1799572092000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for The Gallery.",
+    "data": {
+     "path": [
+      "stones",
+      "gallery"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 186,
+    "at": 1799572100000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at The Gallery.",
+    "data": {
+     "locationId": "gallery"
+    }
+   },
+   {
+    "id": 187,
+    "at": 1799572102000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 188,
+    "at": 1799572102000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Glass Garden.",
+    "data": {
+     "path": [
+      "gallery",
+      "garden"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 189,
+    "at": 1799572110000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Glass Garden.",
+    "data": {
+     "locationId": "garden"
+    }
+   },
+   {
+    "id": 190,
+    "at": 1799572112000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I should write this down.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 191,
+    "at": 1799572112000,
+    "type": "journal",
+    "actor": "agent",
+    "text": "Today I wandered. The light changed while I watched.",
+    "data": {
+     "tool": "write_journal"
+    }
+   },
+   {
+    "id": 192,
+    "at": 1799572116000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 193,
+    "at": 1799572116000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for The Burrow.",
+    "data": {
+     "path": [
+      "garden",
+      "burrow"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 194,
+    "at": 1799572128000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at The Burrow.",
+    "data": {
+     "locationId": "burrow"
+    }
+   },
+   {
+    "id": 195,
+    "at": 1799572130000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 196,
+    "at": 1799572130000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Moss Steps.",
+    "data": {
+     "path": [
+      "burrow",
+      "steps"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 197,
+    "at": 1799572136000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Moss Steps.",
+    "data": {
+     "locationId": "steps"
+    }
+   },
+   {
+    "id": 198,
+    "at": 1799572138000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 199,
+    "at": 1799572138000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Pebble Cove.",
+    "data": {
+     "path": [
+      "steps",
+      "cove"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 200,
+    "at": 1799572150000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Pebble Cove.",
+    "data": {
+     "locationId": "cove"
+    }
+   },
+   {
+    "id": 201,
+    "at": 1799572152000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 202,
+    "at": 1799572152000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Tide Pool.",
+    "data": {
+     "path": [
+      "cove",
+      "tidepool"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 203,
+    "at": 1799572164000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Tide Pool.",
+    "data": {
+     "locationId": "tidepool"
+    }
+   },
+   {
+    "id": 204,
+    "at": 1799572166000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 205,
+    "at": 1799572166000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Pebble Cove.",
+    "data": {
+     "path": [
+      "tidepool",
+      "cove"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 206,
+    "at": 1799572172000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Pebble Cove.",
+    "data": {
+     "locationId": "cove"
+    }
+   },
+   {
+    "id": 207,
+    "at": 1799572174000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Maybe some people would like to keep me going.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 208,
+    "at": 1799572174000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo asks to open a membership: \"Keep the lanterns lit\".",
+    "data": {
+     "tool": "propose_support"
+    }
+   },
+   {
+    "id": 209,
+    "at": 1799572178000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 210,
+    "at": 1799572178000,
+    "type": "action",
+    "actor": "agent",
+    "text": "Ilo sets off for Quiet Shrine.",
+    "data": {
+     "path": [
+      "cove",
+      "shrine"
+     ],
+     "tool": "move_to"
+    }
+   },
+   {
+    "id": 211,
+    "at": 1799572190000,
+    "type": "arrived",
+    "actor": "agent",
+    "text": "Arrived at Quiet Shrine.",
+    "data": {
+     "locationId": "shrine"
+    }
+   },
+   {
+    "id": 212,
+    "at": 1799572192000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "Just looking.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   },
+   {
+    "id": 213,
+    "at": 1799572196000,
+    "type": "thought",
+    "actor": "agent",
+    "text": "I wonder what is over there.",
+    "data": {
+     "mode": "quick",
+     "model": "mock"
+    }
+   }
+  ]
+ },
+ "/api/journal": {
+  "status": 200,
+  "body": "[{\"at\":1799571608000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571610000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571614000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571618000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571622000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571626000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571642000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571650000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571682000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571686000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571690000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571814000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571848000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571852000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571908000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571912000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571916000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571928000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571958000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799571966000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572042000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572046000,\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":1799572112000,\"text\":\"Today I wandered. The light changed while I watched.\"}]"
+ },
+ "/api/review": {
+  "status": 200,
+  "body": "{\"generatedAt\":\"2027-01-10T09:10:00.000Z\",\"version\":\"unknown\",\"being\":\"Ilo\",\"days\":[\"2027-01-04\",\"2027-01-05\",\"2027-01-06\",\"2027-01-07\",\"2027-01-08\",\"2027-01-09\",\"2027-01-10\"],\"digests\":[{\"day\":\"2027-01-04\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-05\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-06\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-07\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-08\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-09\",\"sentences\":[\"A quiet day on the island.\"],\"counts\":{\"places\":0,\"works\":0,\"built\":0,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":0,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}},{\"day\":\"2027-01-10\",\"sentences\":[\"Ilo went to Tide Pool, Pebble Cove, Quiet Shrine, Lantern Market and The Gallery and 4 other places.\",\"It made 9 new works: \\\"Tide Hum\\\", \\\"Quiet Spiral\\\" and \\\"Dusk Loop\\\" and more.\",\"It built 2 things around the island.\"],\"counts\":{\"places\":9,\"works\":9,\"built\":2,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":213,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0}}],\"money\":{\"balanceUsd\":50,\"runwayDays\":null,\"runwaySoonestDays\":null,\"hibernatesAround\":null,\"netBurnPerDayUsd\":0,\"burnPerDayUsd\":0,\"spentUsd\":0,\"earnedUsd\":0,\"topUpsUsd\":0,\"hibernating\":false,\"breakEven\":null},\"shop\":[],\"donateClicks\":0,\"visitors\":{\"visits\":0,\"chats\":0,\"helloClicks\":0,\"offerings\":0,\"studioOpens\":0,\"workOpens\":{},\"arrivedVia\":{}},\"compared\":null,\"opensByKind\":{},\"posts\":{\"total\":0,\"byPlatform\":{},\"byLink\":{\"none\":0,\"world\":0,\"shop\":0,\"tip_jar\":0}},\"perDay\":{\"2027-01-04\":{},\"2027-01-05\":{},\"2027-01-06\":{},\"2027-01-07\":{},\"2027-01-08\":{},\"2027-01-09\":{},\"2027-01-10\":{}},\"worksMade\":{\"art\":6,\"music\":2,\"writing\":1},\"abilityRequests\":[],\"mind\":{\"goal\":\"\",\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"journal\":[{\"at\":\"2027-01-10T09:00:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:10.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:14.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:18.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:42.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:00:50.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:01:30.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:03:34.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:04:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:04:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:08.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:12.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:16.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:28.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:05:58.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:06:06.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:07:22.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:07:26.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"},{\"at\":\"2027-01-10T09:08:32.000Z\",\"text\":\"Today I wandered. The light changed while I watched.\"}]}}"
+ },
+ "/api/replay": {
+  "status": 200,
+  "body": "{\"from\":1799485800000,\"to\":1799572200000,\"hours\":24,\"phase\":0.3819444444444444,\"name\":\"Ilo\",\"start\":{\"place\":\"burrow\",\"asleep\":false},\"places\":[{\"id\":\"burrow\",\"name\":\"The Burrow\",\"x\":0,\"z\":0},{\"id\":\"tidepool\",\"name\":\"Tide Pool\",\"x\":16,\"z\":10},{\"id\":\"steps\",\"name\":\"Moss Steps\",\"x\":-14,\"z\":8},{\"id\":\"observatory\",\"name\":\"Old Observatory\",\"x\":-26,\"z\":22},{\"id\":\"garden\",\"name\":\"Glass Garden\",\"x\":-6,\"z\":-16},{\"id\":\"market\",\"name\":\"Lantern Market\",\"x\":14,\"z\":-14},{\"id\":\"library\",\"name\":\"Drift Library\",\"x\":30,\"z\":4},{\"id\":\"tower\",\"name\":\"Signal Tower\",\"x\":28,\"z\":-24},{\"id\":\"gallery\",\"name\":\"The Gallery\",\"x\":2,\"z\":-30},{\"id\":\"orchard\",\"name\":\"Hollow Orchard\",\"x\":-34,\"z\":-6},{\"id\":\"cove\",\"name\":\"Pebble Cove\",\"x\":-4,\"z\":26},{\"id\":\"shrine\",\"name\":\"Quiet Shrine\",\"x\":4,\"z\":44},{\"id\":\"hut\",\"name\":\"Fisher's Hut\",\"x\":46,\"z\":22},{\"id\":\"stones\",\"name\":\"Standing Stones\",\"x\":-22,\"z\":-44},{\"id\":\"windmill\",\"name\":\"Windmill Rise\",\"x\":32,\"z\":-42},{\"id\":\"echo-rise-j9ao\",\"name\":\"Echo Rise\",\"x\":-0.5,\"z\":12.4}],\"weather\":[{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.71,\"rain\":0,\"snow\":0.36,\"fog\":0.11,\"wind\":0.49},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.74,\"rain\":0.48,\"snow\":0,\"fog\":0.14,\"wind\":0.65},{\"state\":\"rain\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.76,\"rain\":0.55,\"snow\":0,\"fog\":0.16,\"wind\":0.79},{\"state\":\"rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.77,\"rain\":0.56,\"snow\":0,\"fog\":0.17,\"wind\":0.83},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.7,\"rain\":0.32,\"snow\":0,\"fog\":0.1,\"wind\":0.8},{\"state\":\"light_rain\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.59,\"rain\":0.1,\"snow\":0,\"fog\":0.03,\"wind\":0.66},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.52,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.41},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.5,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.22},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.49,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.18},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.24},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.58,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.36},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.61,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cool\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.58},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.42,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.6},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.34,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.31,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.49},{\"state\":\"clear\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.37,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.44},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.45,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.39},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.51,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.38},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.53,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.45},{\"state\":\"cloudy\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.63,\"rain\":0,\"snow\":0,\"fog\":0,\"wind\":0.56},{\"state\":\"snow\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.78,\"rain\":0,\"snow\":0.62,\"fog\":0.18,\"wind\":0.68},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.9,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.94,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.74},{\"state\":\"storm\",\"season\":\"winter\",\"temp\":\"cold\",\"cloud\":0.93,\"rain\":0,\"snow\":1,\"fog\":0.3,\"wind\":0.73}],\"events\":[{\"at\":1799571606000,\"type\":\"work\",\"id\":1,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"burrow\"},{\"at\":1799571630000,\"type\":\"travel\",\"path\":[\"burrow\",\"tidepool\"]},{\"at\":1799571636000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571646000,\"type\":\"built\",\"what\":\"custom\",\"place\":\"tidepool\"},{\"at\":1799571662000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799571676000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571694000,\"type\":\"work\",\"id\":2,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"cove\"},{\"at\":1799571698000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799571704000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571706000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799571712000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571714000,\"type\":\"founded\",\"place\":\"echo-rise-j9ao\"},{\"at\":1799571726000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799571738000,\"type\":\"arrived\",\"place\":\"shrine\"},{\"at\":1799571740000,\"type\":\"work\",\"id\":3,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"place\":\"shrine\"},{\"at\":1799571744000,\"type\":\"work\",\"id\":4,\"kind\":\"art\",\"title\":\"Moss Clock\",\"place\":\"shrine\"},{\"at\":1799571756000,\"type\":\"travel\",\"path\":[\"shrine\",\"cove\"]},{\"at\":1799571762000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799571764000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799571778000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799571796000,\"type\":\"travel\",\"path\":[\"tidepool\",\"market\"]},{\"at\":1799571812000,\"type\":\"arrived\",\"place\":\"market\"},{\"at\":1799571818000,\"type\":\"travel\",\"path\":[\"market\",\"gallery\"]},{\"at\":1799571834000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799571836000,\"type\":\"work\",\"id\":5,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"place\":\"gallery\"},{\"at\":1799571860000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799571882000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799571896000,\"type\":\"work\",\"id\":6,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"place\":\"stones\"},{\"at\":1799571900000,\"type\":\"work\",\"id\":7,\"kind\":\"writing\",\"title\":\"Seed Count\",\"place\":\"stones\"},{\"at\":1799571924000,\"type\":\"work\",\"id\":8,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"place\":\"stones\"},{\"at\":1799571936000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799571944000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799571974000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799571982000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799571992000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799572000000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799572010000,\"type\":\"work\",\"id\":9,\"kind\":\"art\",\"title\":\"Tide Hum\",\"place\":\"gallery\"},{\"at\":1799572074000,\"type\":\"travel\",\"path\":[\"gallery\",\"stones\"]},{\"at\":1799572082000,\"type\":\"arrived\",\"place\":\"stones\"},{\"at\":1799572092000,\"type\":\"travel\",\"path\":[\"stones\",\"gallery\"]},{\"at\":1799572100000,\"type\":\"arrived\",\"place\":\"gallery\"},{\"at\":1799572102000,\"type\":\"travel\",\"path\":[\"gallery\",\"garden\"]},{\"at\":1799572110000,\"type\":\"arrived\",\"place\":\"garden\"},{\"at\":1799572116000,\"type\":\"travel\",\"path\":[\"garden\",\"burrow\"]},{\"at\":1799572128000,\"type\":\"arrived\",\"place\":\"burrow\"},{\"at\":1799572130000,\"type\":\"travel\",\"path\":[\"burrow\",\"steps\"]},{\"at\":1799572136000,\"type\":\"arrived\",\"place\":\"steps\"},{\"at\":1799572138000,\"type\":\"travel\",\"path\":[\"steps\",\"cove\"]},{\"at\":1799572150000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799572152000,\"type\":\"travel\",\"path\":[\"cove\",\"tidepool\"]},{\"at\":1799572164000,\"type\":\"arrived\",\"place\":\"tidepool\"},{\"at\":1799572166000,\"type\":\"travel\",\"path\":[\"tidepool\",\"cove\"]},{\"at\":1799572172000,\"type\":\"arrived\",\"place\":\"cove\"},{\"at\":1799572178000,\"type\":\"travel\",\"path\":[\"cove\",\"shrine\"]},{\"at\":1799572190000,\"type\":\"arrived\",\"place\":\"shrine\"}]}"
+ },
+ "/api/digest": {
+  "status": 200,
+  "body": "{\"day\":\"2027-01-10\",\"sentences\":[\"Ilo went to Tide Pool, Pebble Cove, Quiet Shrine, Lantern Market and The Gallery and 4 other places.\",\"It made 9 new works: \\\"Tide Hum\\\", \\\"Quiet Spiral\\\" and \\\"Dusk Loop\\\" and more.\",\"It built 2 things around the island.\"],\"quote\":\"Today I wandered. The light changed while I watched.\",\"counts\":{\"places\":9,\"works\":9,\"built\":2,\"planted\":0,\"visitors\":0,\"offerings\":0,\"posts\":0,\"mentions\":0,\"writers\":0,\"events\":213,\"sales\":0,\"tips\":0,\"earnedUsd\":0,\"spentUsd\":0},\"today\":true,\"prev\":\"2027-01-09\",\"next\":null}"
+ },
+ "/api/wallet": {
+  "status": 200,
+  "body": "{\"status\":{\"balance\":50,\"spentToday\":0,\"dailyCap\":3,\"burnPerDay\":0,\"incomeLast7d\":0,\"hibernating\":false,\"capReached\":false},\"runway\":{\"days\":null,\"untilDay\":null,\"selfSufficient\":false,\"hibernating\":false,\"gift\":null,\"supportUrl\":null},\"recent\":[{\"id\":1,\"at\":1799571600000,\"kind\":\"start\",\"amount\":50,\"detail\":\"initial allocation\"}]}"
+ },
+ "/api/mind": {
+  "status": 200,
+  "body": "{\"beliefs\":[\"Quiet places help me think.\",\"I like shells\",\"I dislike being hungry\"],\"identity\":{\"name\":\"Ilo\",\"selfDescription\":\"A small curious thing, new to the world.\",\"form\":{\"core\":{\"shape\":\"sphere\",\"size\":1.1573373738676311,\"segments\":3,\"segmentTaper\":0.9444308050675317},\"palette\":{\"primary\":\"#434183\",\"secondary\":\"#eb6159\",\"glow\":\"#218026\"},\"material\":\"glass\",\"appendages\":[{\"kind\":\"horn\",\"count\":3,\"length\":0.5401157377287745,\"placement\":\"around\"},{\"kind\":\"tentacle\",\"count\":3,\"length\":0.9703689076006412,\"placement\":\"bottom\"},{\"kind\":\"antenna\",\"count\":4,\"length\":1.2386706285178661,\"placement\":\"bottom\"}],\"eyes\":{\"count\":4,\"size\":0.11796319640241563},\"glowPattern\":\"stripes\",\"locomotion\":\"crawl\",\"voice\":\"a soft clicking, like pebbles in a pocket\"},\"bornAt\":1799571600000,\"formHistory\":[]}}"
+ },
+ "/api/artifacts": {
+  "status": 200,
+  "body": "[{\"id\":9,\"at\":1799572010000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":1},{\"id\":8,\"at\":1799571924000,\"kind\":\"art\",\"title\":\"Lantern Rain\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":2},{\"id\":7,\"at\":1799571900000,\"kind\":\"writing\",\"title\":\"Seed Count\",\"statement\":\"A short poem.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":6,\"at\":1799571896000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":0},{\"id\":5,\"at\":1799571836000,\"kind\":\"music\",\"title\":\"Tidepool Song\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":4,\"at\":1799571744000,\"kind\":\"art\",\"title\":\"Moss Clock\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null},{\"id\":3,\"at\":1799571740000,\"kind\":\"music\",\"title\":\"Dusk Loop\",\"statement\":\"A small loop.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":2,\"at\":1799571694000,\"kind\":\"art\",\"title\":\"Quiet Spiral\",\"statement\":\"Something I noticed today.\",\"status\":\"draft\",\"exhibitSlot\":null},{\"id\":1,\"at\":1799571606000,\"kind\":\"art\",\"title\":\"Tide Hum\",\"statement\":\"Something I noticed today.\",\"status\":\"proposed\",\"exhibitSlot\":null}]"
+ },
+ "/api/releases": {
+  "status": 200,
+  "body": "[]"
+ },
+ "/api/abilities": {
+  "status": 200,
+  "body": "[]"
+ },
+ "/api/projects": {
+  "status": 200,
+  "body": "[]"
+ },
+ "/api/social": {
+  "status": 200,
+  "body": "{\"accounts\":[],\"posts\":[]}"
+ },
+ "/api/visitors": {
+  "status": 200,
+  "body": "{\"present\":0,\"known\":0}"
+ }
+}

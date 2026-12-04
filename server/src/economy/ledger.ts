@@ -1,5 +1,6 @@
 // The being's wallet. Every thought is charged here; hard limits live in code, not in the prompt.
-import type { DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 import type { Usage } from '../llm/provider.js';
 import { envNumber } from '../settings.js';
 
@@ -105,21 +106,30 @@ function startOfDay(now: number): number {
 }
 
 export class Ledger {
+  /** The SQL condition for this being's rows. */
+  private readonly mine: string;
+
   constructor(
     private db: DB,
     readonly cfg: LedgerConfig,
     now = Date.now(),
+    /** Whose wallet this is (#186); Murmel's unless another is named. Its daily cap is `cfg.dailyCapUsd`. */
+    readonly being: BeingId = MURMEL,
   ) {
+    this.mine = ofBeing(being);
     db.exec(`CREATE TABLE IF NOT EXISTS ledger (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
       kind TEXT NOT NULL, amount REAL NOT NULL, detail TEXT NOT NULL
     )`);
-    const started = db.prepare("SELECT 1 FROM ledger WHERE kind = 'start' LIMIT 1").get();
+    ownedByBeing(db, 'ledger');
+    const started = db.prepare(`SELECT 1 FROM ledger WHERE ${this.mine} AND kind = 'start' LIMIT 1`).get();
     if (!started) this.record('start', cfg.startUsd, 'initial allocation', now);
   }
 
   private record(kind: LedgerKind, amount: number, detail: string, now = Date.now()): void {
-    this.db.prepare('INSERT INTO ledger (at, kind, amount, detail) VALUES (?, ?, ?, ?)').run(now, kind, amount, detail);
+    this.db
+      .prepare('INSERT INTO ledger (at, kind, amount, detail, being) VALUES (?, ?, ?, ?, ?)')
+      .run(now, kind, amount, detail, this.being);
   }
 
   /** Charge one LLM call. Returns its cost. */
@@ -154,7 +164,7 @@ export class Ledger {
   /** When the keeper last topped up, if ever. */
   lastSupport(): { at: number; amount: number } | null {
     return (
-      (this.db.prepare("SELECT at, amount FROM ledger WHERE kind = 'support' ORDER BY at DESC LIMIT 1").get() as
+      (this.db.prepare(`SELECT at, amount FROM ledger WHERE ${this.mine} AND kind = 'support' ORDER BY at DESC LIMIT 1`).get() as
         { at: number; amount: number } | undefined) ?? null
     );
   }
@@ -166,12 +176,14 @@ export class Ledger {
   }
 
   balance(): number {
-    return (this.db.prepare('SELECT COALESCE(SUM(amount), 0) AS b FROM ledger').get() as { b: number }).b;
+    return (this.db.prepare(`SELECT COALESCE(SUM(amount), 0) AS b FROM ledger WHERE ${this.mine}`).get() as { b: number }).b;
   }
 
   spentSince(at: number): number {
     return -(
-      this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ?").get(at) as { s: number }
+      this.db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE ${this.mine} AND kind = 'compute' AND at >= ?`).get(at) as {
+        s: number;
+      }
     ).s;
   }
 
@@ -180,7 +192,7 @@ export class Ledger {
     const spentToday = this.spentSince(startOfDay(now));
     const income = (
       this.db
-        .prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind IN ('income', 'refund') AND at >= ?")
+        .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE ${this.mine} AND kind IN ('income', 'refund') AND at >= ?`)
         .get(now - 7 * 86400_000) as { s: number }
     ).s;
     return {
@@ -196,18 +208,18 @@ export class Ledger {
 
   /** Spend per day, averaged over the last 3 days, or over the wallet's whole life if it is younger (at least 6 h). */
   burnPerDay(now = Date.now()): number {
-    const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
+    const first = (this.db.prepare(`SELECT MIN(at) AS at FROM ledger WHERE ${this.mine}`).get() as { at: number | null }).at ?? now;
     const days = Math.min(3, Math.max(0.25, (now - first) / 86400_000));
     return this.spentSince(now - days * 86400_000) / days;
   }
 
   /** Days left before hibernation, as a likely figure (net of earnings) and a soonest one (busiest day, no earnings). */
   runway(now = Date.now()): Runway {
-    const first = (this.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at ?? now;
+    const first = (this.db.prepare(`SELECT MIN(at) AS at FROM ledger WHERE ${this.mine}`).get() as { at: number | null }).at ?? now;
     const basisDays = Math.min(7, Math.max(0.25, (now - first) / 86400_000));
     const from = now - basisDays * 86400_000;
     const rows = this.db
-      .prepare("SELECT at, kind, amount FROM ledger WHERE kind IN ('compute', 'income', 'refund') AND at >= ? AND at <= ?")
+      .prepare(`SELECT at, kind, amount FROM ledger WHERE ${this.mine} AND kind IN ('compute', 'income', 'refund') AND at >= ? AND at <= ?`)
       .all(from, now) as Array<{ at: number; kind: LedgerKind; amount: number }>;
     let spent = 0;
     let earned = 0;
@@ -236,7 +248,9 @@ export class Ledger {
   }
 
   recent(limit = 50): LedgerEntry[] {
-    return this.db.prepare('SELECT * FROM ledger ORDER BY id DESC LIMIT ?').all(limit) as LedgerEntry[];
+    return this.db
+      .prepare(`SELECT id, at, kind, amount, detail FROM ledger WHERE ${this.mine} ORDER BY id DESC LIMIT ?`)
+      .all(limit) as LedgerEntry[];
   }
 
   static msUntilTomorrow(now: number): number {

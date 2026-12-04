@@ -26,7 +26,8 @@ import {
   standingSpot,
   standRadius,
 } from '../../../shared/spots.js';
-import { insertEvent, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
 import { ISLAND_RADIUS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
@@ -118,6 +119,9 @@ export const WILD_FOOD: Array<{ kind: string; name: string; description: string;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** The key a being's state is saved under: `agent` for Murmel, as before #186, and `agent:<id>` for any other. */
+export const beingKey = (id: BeingId): string => keyOf(id, 'agent');
+
 export class World {
   readonly locations = new Map<string, Location>();
   readonly items = new Map<string, Item>();
@@ -128,7 +132,15 @@ export class World {
   readonly projects: Projects;
   /** Names of visitors connected right now (display name → connection count). */
   readonly present = new Map<string, number>();
-  agent: AgentState;
+  /** Each being's body and state (position, travel, needs, identity and form), by being id (#186). */
+  readonly beings = new Map<BeingId, AgentState>();
+  /** Murmel's state: the one being, until a second shares the island (#187). */
+  get agent(): AgentState {
+    return this.beings.get(MURMEL)!;
+  }
+  set agent(a: AgentState) {
+    this.beings.set(MURMEL, a);
+  }
   private listeners = new Set<Listener>();
   /** Tools being run right now, innermost last (a ritual runs tools inside its own call). */
   private toolStack: string[] = [];
@@ -169,7 +181,8 @@ export class World {
       const l = this.locations.get(id);
       if (l) this.locations.set(id, { ...l, name });
     }
-    this.agent = kvGet<AgentState>(db, 'agent') ?? World.newAgent(this.loc('burrow').position);
+    for (const id of kvGet<BeingId[]>(db, 'beings') ?? [MURMEL])
+      this.beings.set(id, kvGet<AgentState>(db, beingKey(id)) ?? World.newAgent(this.loc('burrow').position));
     this.standClear(); // saves from before standing spots have it at the place's middle, inside the landmark
     // A fresh clock starts now, so a restart never makes food appear at once.
     const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
@@ -700,7 +713,7 @@ export class World {
   }
 
   save(): void {
-    kvSet(this.db, 'agent', this.agent);
+    for (const [id, a] of this.beings) kvSet(this.db, beingKey(id), a);
     kvSet(this.db, 'items', [...this.items.values()]);
     kvSet(this.db, 'structures', [...this.structures.values()]);
     kvSet(this.db, 'plants', [...this.plants.values()]);

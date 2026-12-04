@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { MURMEL, isBeingId, type BeingId } from '../../shared/beings.js';
 import type { WorldEvent } from '../../shared/types.js';
 
 export type DB = Database.Database;
@@ -26,9 +27,30 @@ export function openDb(path: string): DB {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL
     );
   `);
+  ownedByBeing(db, 'memories');
+  ownedByBeing(db, 'journal');
   retirableMemories(db);
   indexMemories(db);
   return db;
+}
+
+/**
+ * Marks whose a row is (#186): a `being` column, set on every row from before beings had ids to Murmel, whose they are.
+ * Adding the column is the whole migration: no row is rewritten or removed, and running it again changes nothing.
+ * New rows written without a being are Murmel's, as before.
+ */
+export function ownedByBeing(db: DB, table: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'being')) db.exec(`ALTER TABLE ${table} ADD COLUMN being TEXT NOT NULL DEFAULT '${MURMEL}'`);
+  db.exec(`CREATE INDEX IF NOT EXISTS ${table}_being ON ${table} (being)`);
+}
+
+/**
+ * The SQL condition for one being's rows: `being = '<id>'`. The id is checked first, so it can never carry SQL.
+ */
+export function ofBeing(being: BeingId): string {
+  if (!isBeingId(being)) throw new Error(`not a being id: ${JSON.stringify(being)}`);
+  return `being = '${being}'`;
 }
 
 /**
@@ -67,6 +89,12 @@ function indexMemories(db: DB): void {
     db.exec("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')");
   }
 }
+
+/**
+ * A being's own kv key (#186). Murmel keeps the plain key it had before beings had ids, so an older world and its
+ * backups read the same; any later being's key has its id after a colon.
+ */
+export const keyOf = (being: BeingId, key: string): string => (being === MURMEL ? key : `${key}:${being}`);
 
 export function kvGet<T>(db: DB, key: string): T | undefined {
   const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined;

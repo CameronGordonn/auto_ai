@@ -1,7 +1,8 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
 import type { ThinkingMode, WorldEvent } from '../../../shared/types.js';
-import { kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import type { BeingId } from '../../../shared/beings.js';
+import { keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
@@ -127,6 +128,8 @@ export class Brain {
   private nudged = false;
   private lastResults: string[] = [];
   private state: BrainState;
+  /** Whose mind this is (#186): one brain per being, with that being's memory and wallet. */
+  readonly being: BeingId;
   private opts: BrainOptions;
 
   constructor(
@@ -144,7 +147,10 @@ export class Brain {
     world.on((m) => {
       if (m.kind === 'event' && m.event.actor !== 'agent' && WAKING_EVENTS.has(m.event.type)) this.nudged = true;
     });
-    this.state = kvGet<BrainState>(db, 'brain') ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
+    if (ledger.being !== memory.being)
+      throw new Error(`a brain's wallet and memory must be one being's (${ledger.being}, ${memory.being})`);
+    this.being = memory.being;
+    this.state = kvGet<BrainState>(db, keyOf(this.being, 'brain')) ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
   }
 
   get beliefs(): readonly string[] {
@@ -152,7 +158,7 @@ export class Brain {
   }
 
   private saveState(): void {
-    kvSet(this.db, 'brain', this.state);
+    kvSet(this.db, keyOf(this.being, 'brain'), this.state);
   }
 
   /** Called frequently by the server; does at most one LLM call at a time. */
@@ -426,10 +432,10 @@ export class Brain {
     // Fail closed: without the privacy check, nothing it merges could be checked as public text.
     if (!this.privacy) return false;
     const today = localDay(now);
-    const last = kvGet<string>(this.db, 'last_tidy');
+    const last = kvGet<string>(this.db, keyOf(this.being, 'last_tidy'));
     if (last !== undefined && last >= today) return false;
     // Once a night whatever happens below, so a skip or a failed call isn't retried until the next night.
-    kvSet(this.db, 'last_tidy', today);
+    kvSet(this.db, keyOf(this.being, 'last_tidy'), today);
     if (last === undefined) return false; // its first night starts at the next midnight
     const wallet = this.ledger.status(now);
     if (wallet.hibernating || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
@@ -489,13 +495,13 @@ export class Brain {
    */
   async maybeLookBack(now = Date.now()): Promise<boolean> {
     if (!this.weekInNumbers || this.world.agent.mode !== 'awake') return false;
-    const last = kvGet<number>(this.db, 'last_lookback');
+    const last = kvGet<number>(this.db, keyOf(this.being, 'last_lookback'));
     if (last === undefined) {
-      kvSet(this.db, 'last_lookback', now); // its first week starts now
+      kvSet(this.db, keyOf(this.being, 'last_lookback'), now); // its first week starts now
       return false;
     }
     if (last >= lastSundayEvening(now)) return false;
-    kvSet(this.db, 'last_lookback', now);
+    kvSet(this.db, keyOf(this.being, 'last_lookback'), now);
     const numbers = this.weekInNumbers();
     this.world.emit({
       type: 'system',
