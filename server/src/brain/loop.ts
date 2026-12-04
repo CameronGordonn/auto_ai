@@ -347,7 +347,8 @@ export class Brain {
         perception: perception({
           world: this.world,
           now,
-          wallet: this.ledger.status(now),
+          wallet: { ...this.ledger.status(now), momentCost: this.ledger.momentCost(now) },
+          quietGapMs: this.opts.idleMaxIntervalMs,
           newEvents,
           lastResults: this.lastResults,
           memories,

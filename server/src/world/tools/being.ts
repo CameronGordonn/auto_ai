@@ -191,7 +191,8 @@ export const beingTools: Tool[] = [
   {
     def: {
       name: 'sleep_for',
-      description: 'Sleep for some minutes. Sleep restores energy and costs almost nothing. You will not think while asleep.',
+      description:
+        'Sleep for some minutes. Sleep restores energy and costs almost nothing. You will not think or make anything while asleep, and visitors find you asleep.',
       strict: false,
       input_schema: {
         type: 'object',
