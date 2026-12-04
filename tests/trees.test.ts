@@ -10,7 +10,7 @@ describe("the island's trees", () => {
     for (const style of STYLES)
       for (let v = 0; v < TREE_VARIANTS; v++) {
         const { wood, leaves } = growTree(style, v);
-        for (const g of [wood, leaves]) for (const x of g.attributes.position.array) expect(Number.isFinite(x)).toBe(true);
+        for (const g of [wood, leaves]) expect(g.attributes.position.array.every(Number.isFinite), `finite ${style}/${v}`).toBe(true);
         expect(wood.index!.count / 3, `wood ${style}/${v}`).toBeLessThan(2500);
         expect(leaves.attributes.position.count / 4, `leaf cards ${style}/${v}`).toBeLessThan(800);
         expect(leaves.attributes.position.count).toBeGreaterThan(100);

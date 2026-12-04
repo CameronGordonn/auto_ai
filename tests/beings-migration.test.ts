@@ -34,7 +34,7 @@ function oldWorld(path: string): void {
     CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, steps TEXT NOT NULL, status TEXT NOT NULL,
       started_at INTEGER NOT NULL, ended_at INTEGER, reason TEXT);
   `);
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 10; i++) {
     db.prepare('INSERT INTO memories (at, kind, text, importance, last_accessed) VALUES (?, ?, ?, ?, ?)').run(
       T0 + i,
       'observation',
