@@ -60,6 +60,22 @@ export function cleanInput(s: unknown, max: number): string {
     .slice(0, max);
 }
 
+const ANONYMOUS = 'a visitor';
+/** Names a visitor (or a being, as another being hears it, #188) may not take, because they would read as someone with authority. */
+const RESERVED =
+  /^(a visitor|visitor|anonymous|keeper|the keeper|your keeper|admin|administrator|system|world|the world|moderator|mod|owner|developer|dev|anthropic|claude|gumroad|github|server|bot)$/i;
+
+/** Visitor display names: letters, digits, spaces and . _ ' - only; never the being's own name or a reserved word. */
+export function cleanVisitorName(raw: unknown, beingName = ''): string {
+  const name = cleanInput(raw, 24)
+    .replace(/[^\p{L}\p{N} ._'-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (name.length < 2 || RESERVED.test(name)) return ANONYMOUS;
+  if (beingName && name.toLowerCase() === beingName.toLowerCase()) return ANONYMOUS;
+  return name;
+}
+
 /** Canonical lowercase form used for policy checks (keeps line breaks out, folds lookalikes). */
 export function canonical(text: string): string {
   return text

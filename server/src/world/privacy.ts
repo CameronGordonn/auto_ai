@@ -3,6 +3,7 @@
 // Speech on the island is live only and stays free, so it can greet the person in front of it.
 // Decided by the keeper on issue #162: visitor names are refused whatever their length, unless the name is an ordinary
 // word; a run of 6 or more words from anything a visitor or a social mention said in the last 7 days is refused.
+import { isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { DB } from '../db.js';
 import { canonical, variants } from '../safety/text.js';
 import type { World } from './world.js';
@@ -14,6 +15,16 @@ const DAY_MS = 86_400_000;
 const VOCABULARY_TTL_MS = 10 * 60_000;
 
 const words = (text: string) => canonical(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Every run of PRIVATE_RUN_WORDS words in these texts. */
+function runsOf(texts: string[]): Set<string> {
+  const runs = new Set<string>();
+  for (const t of texts) {
+    const ws = words(t);
+    for (let i = 0; i + PRIVATE_RUN_WORDS <= ws.length; i++) runs.add(ws.slice(i, i + PRIVATE_RUN_WORDS).join(' '));
+  }
+  return runs;
+}
 
 /**
  * What the being may not repeat in public. A visitor's name counts as an ordinary word, and is free to use, when the
@@ -31,11 +42,13 @@ export class PrivateWords {
   ) {}
 
   /** Why this text can't be stored or shown, or null if it is fine. */
-  check(text: string, now = Date.now()): string | null {
+  check(text: string, now = Date.now(), being?: BeingId): string | null {
     if (!text.trim()) return null;
     const name = this.namedVisitor(text, now);
     if (name) return `that names a visitor (${name}); visitors' names stay private outside what you say aloud on the island`;
-    if (this.repeatsSomeone(text, now)) return 'that repeats what a visitor said; their words stay private, so say it in your own words';
+    const repeats = this.repeatsSomeone(text, now, being);
+    if (repeats === 'visitor') return 'that repeats what a visitor said; their words stay private, so say it in your own words';
+    if (repeats === 'being') return 'that repeats what another being said near you; its words stay private, so say it in your own words';
     return null;
   }
 
@@ -85,18 +98,25 @@ export class PrivateWords {
     return firstUsed;
   }
 
-  private repeatsSomeone(text: string, now: number): boolean {
-    const heard = this.heardRuns(now);
-    if (!heard.size) return false;
-    return variants(text).some((v) => {
-      const ws = v.match(/[\p{L}\p{N}]+/gu) ?? [];
-      for (let i = 0; i + PRIVATE_RUN_WORDS <= ws.length; i++) if (heard.has(ws.slice(i, i + PRIVATE_RUN_WORDS).join(' '))) return true;
-      return false;
-    });
+  private repeatsSomeone(text: string, now: number, being?: BeingId): 'visitor' | 'being' | null {
+    const { visitors, beings } = this.heardRuns(now, being);
+    const repeats = (heard: Set<string>) =>
+      heard.size > 0 &&
+      variants(text).some((v) => {
+        const ws = v.match(/[\p{L}\p{N}]+/gu) ?? [];
+        for (let i = 0; i + PRIVATE_RUN_WORDS <= ws.length; i++) if (heard.has(ws.slice(i, i + PRIVATE_RUN_WORDS).join(' '))) return true;
+        return false;
+      });
+    if (repeats(visitors)) return 'visitor';
+    if (repeats(beings)) return 'being';
+    return null;
   }
 
-  /** Every run of 6 words in what visitors and mentions said lately. */
-  private heardRuns(now: number): Set<string> {
+  /**
+   * Every run of 6 words in what visitors and mentions said lately, and what another being said within a being's
+   * hearing (#188): its words count as a visitor's do. A being's own words, heard by another, are still its own.
+   */
+  private heardRuns(now: number, being?: BeingId): { visitors: Set<string>; beings: Set<string> } {
     const since = now - PRIVATE_HEARD_DAYS * DAY_MS;
     const texts: string[] = [];
     for (const r of this.tableRows(`SELECT text FROM events WHERE type = 'chat' AND actor = 'visitor' AND at >= ${since}`))
@@ -105,12 +125,11 @@ export class PrivateWords {
     for (const i of this.world.items.values()) {
       if (i.origin === 'visitor' && i.createdAt >= since) texts.push(`${i.name}. ${i.description ?? ''}`);
     }
-    const runs = new Set<string>();
-    for (const t of texts) {
-      const ws = words(t);
-      for (let i = 0; i + PRIVATE_RUN_WORDS <= ws.length; i++) runs.add(ws.slice(i, i + PRIVATE_RUN_WORDS).join(' '));
-    }
-    return runs;
+    const notMine = being && isBeingId(being) ? ` AND json_extract(data, '$.from') IS NOT '${being}'` : '';
+    const fromBeings = this.tableRows(`SELECT text FROM events WHERE type = 'heard' AND at >= ${since}${notMine}`).map((r) =>
+      String(r.text),
+    );
+    return { visitors: runsOf(texts), beings: runsOf(fromBeings) };
   }
 
   /** Rows of a query, or none if its table doesn't exist in this world (social media may never have been set up). */

@@ -3,9 +3,12 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { ClientMessage, ServerMessage } from '../../../shared/types.js';
 import type { World } from '../world/world.js';
-import { cleanInput } from '../safety/text.js';
+import { cleanInput, cleanVisitorName } from '../safety/text.js';
 import { clientIp, RateLimiter } from './limits.js';
 import { envNumber } from '../settings.js';
+
+/** Moved to safety/text.ts (#188), where another being's name is cleaned the same way. */
+export { cleanVisitorName };
 
 export const OFFERING_KINDS = ['note', 'flower', 'seed', 'berry', 'shell', 'trinket', 'drawing', 'nectar'] as const;
 const CHAT_GAP_MS = 15_000;
@@ -17,11 +20,6 @@ const MSG_WINDOW_MS = 10_000;
 /** Name changes (hello), per IP: each new name can announce an arrival, which the being perceives and pays to think about. */
 const HELLOS_PER_IP = 6;
 const HELLO_WINDOW_MS = 10 * 60_000;
-const ANONYMOUS = 'a visitor';
-/** Names a visitor may not take, because they would read as someone with authority. */
-const RESERVED =
-  /^(a visitor|visitor|anonymous|keeper|the keeper|your keeper|admin|administrator|system|world|the world|moderator|mod|owner|developer|dev|anthropic|claude|gumroad|github|server|bot)$/i;
-
 interface Visitor {
   ws: WebSocket;
   /** The keeper's own browser (?keeper=1): only left out of the visit counts. It opens nothing. */
@@ -34,17 +32,6 @@ interface Visitor {
 
 /** One line of visitor text: NFKC, no control/invisible/bidi characters, no line separators. */
 const clean = (s: unknown, max: number) => cleanInput(s, max);
-
-/** Visitor display names: letters, digits, spaces and . _ ' - only; never the being's own name or a reserved word. */
-export function cleanVisitorName(raw: unknown, beingName = ''): string {
-  const name = cleanInput(raw, 24)
-    .replace(/[^\p{L}\p{N} ._'-]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (name.length < 2 || RESERVED.test(name)) return ANONYMOUS;
-  if (beingName && name.toLowerCase() === beingName.toLowerCase()) return ANONYMOUS;
-  return name;
-}
 
 export function attachWebSocket(
   server: Server,

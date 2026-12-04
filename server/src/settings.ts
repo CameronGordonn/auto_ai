@@ -26,6 +26,9 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
   THINK_INTERVAL_S: { min: 1 },
   IDLE_MAX_INTERVAL_S: { min: 1 },
   VISITOR_WAKE_MIN_GAP_MIN: { min: 0 }, // a visitor's chat may wake it at most this often
+  // two beings meeting (world/meeting.ts, #188)
+  BEINGS_WAKE_MIN_GAP_MIN: { min: 0 }, // another being's words may wake it at most this often
+  BEINGS_EXCHANGES_PER_HOUR: { min: 0, integer: true }, // lines a pair of beings may hear from each other an hour
   REFLECT_MIN_ACTIONS: { min: 1, integer: true },
   // the model client (llm/)
   ANTHROPIC_MAX_RETRIES: { min: 0, max: 10, integer: true },

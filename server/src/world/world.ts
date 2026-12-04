@@ -29,6 +29,7 @@ import {
 } from '../../../shared/spots.js';
 import { eventBeing, insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { DEFAULT_MEETING, type MeetingRules } from './meeting.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
 import { ISLAND_RADIUS, LOCATIONS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
@@ -636,21 +637,48 @@ export class World {
 
   /** When a visitor last woke each being (#187: each its own). */
   private readonly lastVisitorWakeAt = new Map<BeingId, number>();
+  /** When another being's words last woke each being (#188), apart from visitors' so neither uses up the other's. */
+  private readonly lastBeingWakeAt = new Map<BeingId, number>();
+  /** How beings that meet may wake and talk to each other (#188); the server sets them from its settings. */
+  meeting: MeetingRules = DEFAULT_MEETING;
 
   /**
    * A visitor speaking can wake a sleeping being (#219), at most once per `minGapMs`. The caller says whether it
    * may think at all (not hibernating, under the daily cap). Returns whether it woke. What it does next is its own.
    */
   wakeForVisitor(now: number, minGapMs: number, mayThink: boolean, being: BeingId = MURMEL): boolean {
+    return this.wake(this.lastVisitorWakeAt, now, minGapMs, mayThink, being, 'a visitor');
+  }
+
+  /**
+   * Another being speaking nearby can wake a sleeping being (#188), at most once per `minGapMs`, kept apart from the
+   * visitor's gap. `speaker` is the name it hears that being by, already cleaned (meeting.ts nameOf).
+   */
+  wakeForBeing(now: number, minGapMs: number, mayThink: boolean, being: BeingId, speaker: string): boolean {
+    return this.wake(this.lastBeingWakeAt, now, minGapMs, mayThink, being, JSON.stringify(speaker));
+  }
+
+  private wake(last: Map<BeingId, number>, now: number, minGapMs: number, mayThink: boolean, being: BeingId, by: string): boolean {
     const a = this.body(being);
     if (a.mode !== 'sleeping' || !mayThink || this.dormant.has(being)) return false;
-    if (now - (this.lastVisitorWakeAt.get(being) ?? 0) < minGapMs) return false;
-    this.lastVisitorWakeAt.set(being, now);
+    if (now - (last.get(being) ?? 0) < minGapMs) return false;
+    last.set(being, now);
     a.mode = 'awake';
     a.sleepUntil = 0;
     this.agentChanged();
-    this.emit({ type: 'woke', actor: 'world', text: `${a.identity.name || 'It'} is woken by a visitor speaking nearby.`, ...whose(being) });
+    // Its own event, whoever's tool woke it: the being is named explicitly, so the speaker's tool can't claim it.
+    this.emit({ type: 'woke', actor: 'world', text: `${a.identity.name || 'It'} is woken by ${by} speaking nearby.`, being });
     return true;
+  }
+
+  /** Lines two beings heard from each other since `since` (#188), both ways together: what the hourly cap counts. */
+  heardCount(x: BeingId, y: BeingId, since: number): number {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM events WHERE type = 'heard' AND at >= ? AND ((being = ? AND json_extract(data, '$.from') = ?) OR (being = ? AND json_extract(data, '$.from') = ?))",
+      )
+      .get(since, x, y, y, x) as { n: number };
+    return row.n;
   }
 
   /** Advance the simulation by dt milliseconds. */

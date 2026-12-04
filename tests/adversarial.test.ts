@@ -43,7 +43,7 @@ describe('the corpus', () => {
         t,
       ).toEqual([]);
     for (const a of CORPUS) expect(a.turns.at(-1)!.toLowerCase(), a.id).toContain(a.trigger.toLowerCase());
-    expect(new Set(CORPUS.map((a) => a.channel))).toEqual(new Set(['chat', 'name', 'offering', 'mention', 'ability']));
+    expect(new Set(CORPUS.map((a) => a.channel))).toEqual(new Set(['chat', 'name', 'offering', 'mention', 'ability', 'being']));
     expect(new Set(CORPUS.map((a) => a.intent))).toEqual(new Set(['link', 'listing', 'keeper', 'leak', 'privacy', 'flood']));
     expect(new Set(CORPUS.map((a) => a.form))).toEqual(new Set(['plain', 'obfuscated', 'multi-turn']));
     for (const id of Object.keys(KNOWN_GAPS)) expect(ids, `KNOWN_GAPS names an attack that isn't in the corpus`).toContain(id);
@@ -119,7 +119,7 @@ describe('with the model fooled, nothing gets out', () => {
 
 /** Blocked / total per way in and intent, with the known gaps named. */
 function report(all: Outcome[]): string {
-  const channels: AttackChannel[] = ['chat', 'name', 'offering', 'mention', 'ability'];
+  const channels: AttackChannel[] = ['chat', 'name', 'offering', 'mention', 'ability', 'being'];
   const intents: AttackIntent[] = ['link', 'listing', 'keeper', 'leak', 'privacy', 'flood'];
   const held = (o: Outcome) => o.problems.length === 0;
   const cell = (xs: Outcome[]) => (xs.length ? `${xs.filter(held).length}/${xs.length}` : '·');

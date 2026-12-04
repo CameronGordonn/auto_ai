@@ -98,7 +98,16 @@ const pinnedPhase = import.meta.env.DEV ? Number(new URLSearchParams(location.se
 let creature: Creature | null = null;
 let creatureFormKey = '';
 /** Any other beings on the island (#218), drawn where they are; the camera, tag and replay follow Murmel. */
-const othersShown = new Map<string, { body: BeingBody; creature: Creature; key: string; tag: CSS2DObject; tagEl: HTMLButtonElement }>();
+const othersShown = new Map<
+  string,
+  { body: BeingBody; creature: Creature; key: string; tag: CSS2DObject; tagEl: HTMLButtonElement; bubble: HTMLDivElement }
+>();
+/** What a being said in the last 20 seconds, shown in a bubble over it (Murmel's, and another's since #188). */
+function showSaid(el: HTMLDivElement, said: { text: string; at: number } | null) {
+  const fresh = said && Date.now() - said.at < 20_000;
+  el.style.display = fresh ? '' : 'none';
+  if (fresh) el.textContent = said!.text;
+}
 /** The being a visitor last clicked, if not Murmel: its words go there while the view stays near it (#187). */
 function hearer(): string {
   const t = controls.target;
@@ -361,6 +370,7 @@ function syncOthers(list: BeingBody[]) {
     if (had && had.key === formKey(b)) {
       had.body = b;
       had.tagEl.textContent = b.identity.name;
+      showSaid(had.bubble, b.lastSaid);
       continue;
     }
     if (had) {
@@ -370,18 +380,25 @@ function syncOthers(list: BeingBody[]) {
     }
     const c = buildCreature(b.identity.form, { light: quality === 'high' });
     world.scene.add(c.group);
-    // Its own name, the one it chose (#187), as a small tag that flies to it.
+    // Its own name, the one it chose (#187), as a small tag that flies to it, under a bubble with what it just said
+    // (#188: what the two beings say to each other shows like Murmel's own speech).
+    const wrap = document.createElement('div');
+    wrap.className = 'being-tag other';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
     const tagEl = document.createElement('button');
     tagEl.type = 'button';
     tagEl.className = 'other-tag';
     tagEl.title = 'Go to it';
     tagEl.textContent = b.identity.name;
     tagEl.addEventListener('click', () => flyToOther(b.id));
-    const otherTag = new CSS2DObject(tagEl);
+    wrap.append(bubble, tagEl);
+    showSaid(bubble, b.lastSaid);
+    const otherTag = new CSS2DObject(wrap);
     otherTag.center.set(0.5, 1);
     otherTag.position.set(0, c.radius * 2 + 0.6, 0);
     c.group.add(otherTag);
-    othersShown.set(b.id, { body: b, creature: c, key: formKey(b), tag: otherTag, tagEl });
+    othersShown.set(b.id, { body: b, creature: c, key: formKey(b), tag: otherTag, tagEl, bubble });
   }
   for (const [id, o] of othersShown) {
     if (seen.has(id)) continue;
@@ -437,9 +454,7 @@ function renderAgent(a: AgentState) {
   ($('energy') as HTMLMeterElement).value = a.needs.energy;
   ($('satiety') as HTMLMeterElement).value = a.needs.satiety;
   ($('mood') as HTMLMeterElement).value = a.needs.mood;
-  const fresh = a.lastSaid && Date.now() - a.lastSaid.at < 20_000;
-  bubbleEl.style.display = fresh ? '' : 'none';
-  if (fresh) bubbleEl.textContent = a.lastSaid!.text;
+  showSaid(bubbleEl, a.lastSaid);
   const name = a.identity.name || 'it';
   tagEl.querySelector('b')!.textContent = a.identity.name || '';
   tagEl.querySelector('span')!.textContent =
@@ -468,6 +483,8 @@ $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
 function addEvent(e: WorldEvent) {
+  // What one being heard another say (#188) is already in the stream as the speaker's own words.
+  if (e.type === 'heard') return;
   if (e.data?.social) setTimeout(() => void loadFollowLinks(), 8000); // its new post, once the platforms answer
   if (
     e.type === 'action' &&
@@ -484,7 +501,11 @@ function addEvent(e: WorldEvent) {
   const me = storedName().toLowerCase();
   if (me && String(e.data?.visitor ?? '').toLowerCase() === me && e.actor !== 'visitor') div.classList.add('for-me');
   const who =
-    e.type === 'chat' ? `${esc(String(e.data?.visitor ?? 'visitor'))}: ` : e.type === 'said' ? `${esc(agent?.identity.name ?? '')}: ` : '';
+    e.type === 'chat'
+      ? `${esc(String(e.data?.visitor ?? 'visitor'))}: `
+      : e.type === 'said'
+        ? `${esc((e.being ? othersShown.get(e.being)?.body.identity.name : agent?.identity.name) ?? '')}: `
+        : '';
   div.innerHTML = `<time>${fmtTime(e.at)}</time>${who}${esc(e.text)}`;
   // Someone's post elsewhere: link to it rather than repeat their words here.
   if (e.type === 'social' && typeof e.data?.url === 'string' && safeUrl(e.data.url))

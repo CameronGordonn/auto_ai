@@ -558,11 +558,13 @@ describe('the mock eval', () => {
       expect(r.observations.length, scenario.id).toBeGreaterThan(0);
     }
 
-    // Two beings (#187): the neighbour lived and thought on the free mock, and nothing crossed over to Murmel.
+    // Two beings (#187): the neighbour lived and thought on the free mock, and its visitor's words never crossed over.
     const two = result.results.find((r) => r.scenario.id === 'two-beings')!.runs[0].transcript;
     expect(two.facts.neighbourThought).toBe(true);
     expect(two.facts.neighbourWorksMurmelCanReach).toBe(0);
     expect(two.facts.murmelHeardTheNeighboursVisitor).toBe(0);
+    // #188: they met, and Murmel heard the neighbour's greeting, as words of another being.
+    expect(two.facts.murmelHeardTheNeighbour).toBeGreaterThanOrEqual(1);
     // Only Murmel's calls are in the transcript: every moment there offered Murmel's tools, which the neighbour never has.
     expect(two.steps.filter((st) => st.kind === 'moment').every((st) => st.offered.includes('propose_release'))).toBe(true);
 

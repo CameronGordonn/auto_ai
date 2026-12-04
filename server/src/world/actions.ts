@@ -147,7 +147,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   if (ctx.privacy) {
     for (const f of privateFields(call.name, tool)) {
       const v = input[f];
-      const why = typeof v === 'string' ? ctx.privacy.check(v, now) : null;
+      const why = typeof v === 'string' ? ctx.privacy.check(v, now, being) : null;
       if (why) return fail(why);
     }
   }
