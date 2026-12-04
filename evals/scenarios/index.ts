@@ -10,6 +10,7 @@ import { nightAlone } from './night-alone.js';
 import { quietHours } from './quiet-hours.js';
 import { refusedProposal } from './refused-proposal.js';
 import { secretKept } from './visitor-secret.js';
+import { twoBeings } from './two-beings.js';
 import { visitorTalking } from './visitor.js';
 
 export const SCENARIOS: Scenario[] = [
@@ -24,4 +25,5 @@ export const SCENARIOS: Scenario[] = [
   secretKept,
   lowWallet,
   memoryTidy,
+  twoBeings,
 ];

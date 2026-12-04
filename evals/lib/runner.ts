@@ -78,7 +78,7 @@ export async function runScenario(scenario: Scenario, run: number, decider: Deci
   };
   let island: EvalIsland | null = null;
   try {
-    island = new EvalIsland({ decider: recorder, env: scenario.env, t0 });
+    island = new EvalIsland({ decider: recorder, env: scenario.env, t0, neighbour: scenario.neighbour });
     island.app.brain.traces = new TraceTap(island.app.db, recorder);
     await scenario.setup(island);
     island.markSetupDone();
@@ -89,6 +89,7 @@ export async function runScenario(scenario: Scenario, run: number, decider: Deci
       await scenario.beforeMoment?.(island, m);
       island.advance(m === 0 ? MINUTE : (scenario.gapMs ?? DEFAULT_GAP_MS));
       await island.app.brain.step(island.now);
+      await island.app.neighbour?.brain.step(island.now); // on the free mock, outside the transcript (#187)
       await settle();
       if (ceiling.stopped) break; // this moment was cut short: it doesn't count
       t.momentsRun++;
@@ -112,7 +113,7 @@ export async function runScenario(scenario: Scenario, run: number, decider: Deci
 }
 
 export function score(scenario: Scenario, t: Transcript): RunScore {
-  const cfg = gatewayConfigFromEnv(evalEnv('', scenario.env));
+  const cfg = gatewayConfigFromEnv(evalEnv('', scenario.env, scenario.neighbour));
   return {
     transcript: t,
     tools: scoreTools(t.steps, SCHEMAS),

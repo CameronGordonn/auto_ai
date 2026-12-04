@@ -1,5 +1,7 @@
 // Visitors it knows: notes, gifts and what it remembers of them.
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
+import { MURMEL } from '../../../../shared/beings.js';
+import { holds, putDown } from './being.js';
 
 export const visitorTools: Tool[] = [
   {
@@ -23,8 +25,8 @@ export const visitorTools: Tool[] = [
         .slice(0, 24);
       if (!text) return fail('the note is empty');
       if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
-      if (world.itemsAt(a.locationId).length >= 12) return fail('this place is too cluttered for another note');
-      const id = `n-${now.toString(36)}`;
+      if (world.itemsAt(a.locationId, being).length >= 12) return fail('this place is too cluttered for another note');
+      const id = `n-${now.toString(36)}${being === MURMEL ? '' : `-${being}`}`; // two beings can act in the same ms (#187)
       world.items.set(id, {
         id,
         kind: 'note',
@@ -35,6 +37,7 @@ export const visitorTools: Tool[] = [
         origin: 'agent',
         ...(to ? { forVisitor: to } : {}),
         createdAt: now,
+        ...(being !== MURMEL ? { by: being } : {}),
       });
       world.itemsChanged();
       world.emit({
@@ -70,11 +73,11 @@ export const visitorTools: Tool[] = [
       const note = String(input.note ?? '')
         .trim()
         .slice(0, 200);
-      if (!it || !it.heldByAgent) return fail('you are not holding that');
+      if (!it || !holds(being, it)) return fail('you are not holding that');
       const v = world.visitor(who);
       if (!v) return fail(`you do not know anyone called "${who}"`);
       if (NO_LINKS.test(note)) return fail('no links or addresses in the world');
-      it.heldByAgent = false;
+      putDown(being, it);
       it.locationId = a.locationId;
       it.forVisitor = v.name;
       if (note) it.description = `${it.description} A note with it says: "${note}"`;

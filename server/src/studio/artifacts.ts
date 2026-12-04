@@ -1,5 +1,6 @@
 // Everything the being makes. Content stays inside the world until the gateway releases it.
-import type { DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 
 export type ArtifactKind = 'art' | 'code' | 'writing' | 'music';
 export const WRITING_FORMS = ['poem', 'story', 'letter', 'essay', 'lyrics', 'journal_zine'] as const;
@@ -44,13 +45,26 @@ export function validateCodeFiles(input: unknown): { ok: true; files: CodeFile[]
   return { ok: true, files };
 }
 
+/**
+ * One being's studio (#187): every read and write is of its own works only. Murmel's studio is the one the gateway,
+ * the shop and the public routes are given, so another being's works can never be released, sold or posted: to them
+ * they do not exist (`get` of its id answers undefined).
+ */
 export class Studio {
-  constructor(private db: DB) {
+  /** The SQL condition for this being's works. */
+  private readonly mine: string;
+
+  constructor(
+    private db: DB,
+    readonly being: BeingId = MURMEL,
+  ) {
     db.exec(`CREATE TABLE IF NOT EXISTS artifacts (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL,
       title TEXT NOT NULL, statement TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'draft', exhibit_slot INTEGER
     )`);
+    ownedByBeing(db, 'artifacts');
+    this.mine = ofBeing(being);
   }
 
   private row(r: Record<string, unknown> | undefined): Artifact | undefined {
@@ -70,8 +84,8 @@ export class Studio {
 
   create(a: Pick<Artifact, 'kind' | 'title' | 'statement' | 'content' | 'source'>, now = Date.now()): Artifact {
     const info = this.db
-      .prepare('INSERT INTO artifacts (at, kind, title, statement, content, source) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(now, a.kind, a.title, a.statement, a.content, a.source);
+      .prepare('INSERT INTO artifacts (at, kind, title, statement, content, source, being) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(now, a.kind, a.title, a.statement, a.content, a.source, this.being);
     return this.get(Number(info.lastInsertRowid))!;
   }
 
@@ -80,41 +94,46 @@ export class Studio {
     const t = title.trim();
     if (!t) return undefined;
     return this.db
-      .prepare('SELECT id, kind, title FROM artifacts WHERE lower(trim(title)) = lower(?) AND id <> ? ORDER BY id LIMIT 1')
+      .prepare(`SELECT id, kind, title FROM artifacts WHERE lower(trim(title)) = lower(?) AND id <> ? AND ${this.mine} ORDER BY id LIMIT 1`)
       .get(t, exceptId) as Pick<Artifact, 'id' | 'kind' | 'title'> | undefined;
   }
 
   get(id: number): Artifact | undefined {
-    return this.row(this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as Record<string, unknown> | undefined);
+    return this.row(
+      this.db.prepare(`SELECT * FROM artifacts WHERE id = ? AND ${this.mine}`).get(id) as Record<string, unknown> | undefined,
+    );
   }
 
   list(limit = 50): Artifact[] {
-    return (this.db.prepare('SELECT * FROM artifacts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
-      this.row(r)!,
-    );
+    return (
+      this.db.prepare(`SELECT * FROM artifacts WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
+    ).map((r) => this.row(r)!);
   }
 
   exhibited(): Artifact[] {
     return (
-      this.db.prepare('SELECT * FROM artifacts WHERE exhibit_slot IS NOT NULL ORDER BY exhibit_slot').all() as Record<string, unknown>[]
+      this.db.prepare(`SELECT * FROM artifacts WHERE exhibit_slot IS NOT NULL AND ${this.mine} ORDER BY exhibit_slot`).all() as Record<
+        string,
+        unknown
+      >[]
     ).map((r) => this.row(r)!);
   }
 
   /** Hang an artwork in a gallery slot, replacing whatever was there. */
   exhibit(id: number, slot: number): void {
     const tx = this.db.transaction(() => {
-      this.db.prepare('UPDATE artifacts SET exhibit_slot = NULL WHERE exhibit_slot = ? OR id = ?').run(slot, id);
-      this.db.prepare('UPDATE artifacts SET exhibit_slot = ? WHERE id = ?').run(slot, id);
+      this.db.prepare(`UPDATE artifacts SET exhibit_slot = NULL WHERE (exhibit_slot = ? OR id = ?) AND ${this.mine}`).run(slot, id);
+      this.db.prepare(`UPDATE artifacts SET exhibit_slot = ? WHERE id = ? AND ${this.mine}`).run(slot, id);
     });
     tx();
   }
 
   setStatus(id: number, status: ArtifactStatus): void {
-    this.db.prepare('UPDATE artifacts SET status = ? WHERE id = ?').run(status, id);
+    this.db.prepare(`UPDATE artifacts SET status = ? WHERE id = ? AND ${this.mine}`).run(status, id);
   }
 
   countSince(at: number): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM artifacts WHERE at >= ?').get(at) as { n: number }).n;
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM artifacts WHERE at >= ? AND ${this.mine}`).get(at) as { n: number }).n;
   }
 }
 

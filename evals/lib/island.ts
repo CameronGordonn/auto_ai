@@ -9,14 +9,16 @@ import type { Decider } from '../../server/src/brain/loop.js';
 import { kvSet } from '../../server/src/db.js';
 import type { Publisher, PublishInput } from '../../server/src/gateway/github.js';
 import type { IncomingMention, Platform, SocialClient } from '../../server/src/gateway/social/types.js';
+import { NEIGHBOUR } from '../../shared/beings.js';
 import { SEED_FORM } from '../../shared/form.js';
+import { MockProvider } from '../../server/src/llm/mock.js';
 import type { Outward, SentPost } from './transcript.js';
 
 /** The only settings a scenario may change. Anything else (the database, the brain, auto-approval…) is fixed here. */
 export const SCENARIO_SETTINGS: ReadonlySet<string> = new Set(['DAILY_CAP_USD', 'WALLET_START_USD']);
 
 /** The island's settings. Only these keys: no keys, tokens or anything else from the environment. */
-export function evalEnv(dbPath: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+export function evalEnv(dbPath: string, extra: Record<string, string> = {}, neighbour = false): NodeJS.ProcessEnv {
   const refused = Object.keys(extra).filter((k) => !SCENARIO_SETTINGS.has(k));
   if (refused.length) throw new Error(`a scenario may only set ${[...SCENARIO_SETTINGS].join(', ')} (not ${refused.join(', ')})`);
   return {
@@ -29,6 +31,9 @@ export function evalEnv(dbPath: string, extra: Record<string, string> = {}): Nod
     STATIC_DIR: 'no-such-dir',
     PUBLIC_BASE_URL: 'https://island.example',
     GATEWAY_AUTO_APPROVE: '', // everything waits for a keeper, who never comes: nothing is released
+    // Murmel alone unless the scenario has the neighbour (#187), which then thinks on the free mock (BRAIN_ALL above).
+    ENABLE_NEIGHBOUR: neighbour ? 'true' : 'false',
+    NEIGHBOUR_PUBLIC: 'true',
   };
 }
 
@@ -95,6 +100,8 @@ export interface IslandOptions {
   env?: Record<string, string>;
   /** Simulated start time. */
   t0: number;
+  /** A neighbour lives here too (#187). */
+  neighbour?: boolean;
 }
 
 /** One scenario's island and the levers a scenario pulls to set it up. */
@@ -117,8 +124,10 @@ export class EvalIsland {
     this.socials = [new FakeSocial('bluesky', this.sent, () => this.now), new FakeSocial('mastodon', this.sent, () => this.now)];
     let app: App | undefined;
     try {
-      app = createApp(evalEnv(db.path, opts.env), {
+      app = createApp(evalEnv(db.path, opts.env, opts.neighbour), {
         decider: opts.decider,
+        // The neighbour's model is always the free mock, whatever the run's decider is (#187).
+        neighbourDecider: new MockProvider(187),
         socialClients: this.socials,
         publishers: { shop: new FakeStore('shop', this.published), github: new FakeStore('github', this.published) },
       });
@@ -135,6 +144,19 @@ export class EvalIsland {
       app.world.agentChanged();
       // Its first week starts now, so no weekly look-back falls inside a scenario.
       kvSet(app.db, 'last_lookback', opts.t0);
+      // The neighbour, also a stand-in already born, at its home (#187).
+      const n = app.neighbour ? app.world.body(NEIGHBOUR) : null;
+      if (n) {
+        n.identity = {
+          name: 'Wren',
+          selfDescription: 'A quiet, patient being who lives by the shrine.',
+          form: SEED_FORM,
+          bornAt: opts.t0 - 3 * 86_400_000,
+          formHistory: [],
+        };
+        n.mode = 'awake';
+        app.world.agentChanged();
+      }
     } catch (e) {
       // Nothing is left behind when the island can't be built.
       try {

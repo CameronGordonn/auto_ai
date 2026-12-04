@@ -320,7 +320,9 @@ export function publicRoutes({
         const now = Date.now();
         const status = ledger.status(now);
         // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
-        const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), gateway.supportLink(), now);
+        // Only Murmel has a tip jar (#187): another being's wallet never links to it.
+        const support = b.id === MURMEL ? gateway.supportLink() : null;
+        const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), support, now);
         return json(res, 200, { status, runway, recent: ledger.recent(30) });
       },
     },

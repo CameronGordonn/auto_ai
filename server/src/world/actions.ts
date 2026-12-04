@@ -1,7 +1,7 @@
 // The being's ONLY way to affect anything: validated world actions.
 // Each tool lives in tools/<family>.ts, its schema next to its handler. This file is the registry, and the
 // checks every action passes before its handler runs.
-import { MURMEL } from '../../../shared/beings.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import type { ToolCall, ToolDef } from '../llm/provider.js';
 import { abilityTools } from './tools/abilities.js';
 import { beingTools } from './tools/being.js';
@@ -53,6 +53,53 @@ export const WORLD_TOOLS: ToolDef[] = TOOLS.map((t) => t.def);
  */
 export const MAX_STRICT_TOOLS = 20;
 
+/**
+ * The tools any being other than Murmel has (#187): in the world only. Decided per tool:
+ * - yes: its body (moving, looking, items, eating, speech, journal, memory, goal, sleep, thinking mode, form); the
+ *   landmark of where it stands; making works in its own studio (art, photographs, code, writing, music, performing);
+ *   building from the kit or its own designs, and planting; a note left where it stands.
+ * - no, outward (rule 8): post_update, reply_to_mention, propose_release, propose_bundle, propose_support, set_price,
+ *   check_shop, propose_ability, and perform_ritual (a ritual could reach any of them). Nothing it does reaches the gateway.
+ * - no, until #188 decides how beings share the island: exhibit (the gallery's walls are Murmel's), found_place,
+ *   lay_path, redesign_landmark, name_place and dismantle (they reshape places and things Murmel lives among),
+ *   give_gift and recall_visitor (the visitor records are Murmel's), and the project tools (world.projects is Murmel's).
+ * Checked again when it acts, so a tool left off this list can never run for it, whatever the model asks.
+ */
+export const NEIGHBOUR_TOOLS: ReadonlySet<string> = new Set([
+  'move_to',
+  'look_around',
+  'pick_up',
+  'drop',
+  'eat',
+  'say',
+  'write_journal',
+  'remember',
+  'set_goal',
+  'sleep_for',
+  'set_thinking_mode',
+  'change_form',
+  'use_landmark',
+  'create_artwork',
+  'take_photograph',
+  'create_code_project',
+  'build',
+  'build_custom',
+  'plant',
+  'leave_note',
+  'write',
+  'compose_music',
+  'perform',
+]);
+
+/** Whether this being may use this tool: Murmel every tool (social ones when it has accounts), others NEIGHBOUR_TOOLS. */
+export const mayUse = (being: BeingId, name: string): boolean => being === MURMEL || NEIGHBOUR_TOOLS.has(name);
+
+/** The tools a being is offered, in the order the model sees them. */
+export function toolsFor(being: BeingId, social: boolean): ToolDef[] {
+  if (being !== MURMEL) return WORLD_TOOLS.filter((t) => NEIGHBOUR_TOOLS.has(t.name));
+  return social ? WORLD_TOOLS : WORLD_TOOLS.filter((t) => !SOCIAL_TOOLS.has(t.name));
+}
+
 /** Offered only when the being has social accounts. */
 export const SOCIAL_TOOLS = new Set(TOOLS.filter((t) => t.social).map((t) => t.def.name));
 
@@ -75,7 +122,7 @@ const PRIVATE_FIELDS: Record<string, readonly string[]> = {
 const privateFields = (name: string, tool: Tool | undefined) => PRIVATE_FIELDS[name] ?? (tool?.publicText ? PUBLIC_TEXT_FIELDS : []);
 
 export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult {
-  return ctx.world.withTool(call.name, () => runAction(ctx, call));
+  return ctx.world.withTool(call.name, () => runAction(ctx, call), ctx.being ?? MURMEL);
 }
 
 function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
@@ -83,6 +130,8 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   const being = ctx.being ?? MURMEL;
   const a = world.body(being);
   const input = call.input ?? {};
+  // A tool this being doesn't have is unknown to it, before anything else is looked at (#187).
+  if (!mayUse(being, call.name)) return fail(`unknown action ${call.name}`);
   const tool = BY_NAME.get(call.name);
 
   if (a.mode !== 'awake') return fail(`cannot act while ${a.mode}`);

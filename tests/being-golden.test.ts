@@ -76,6 +76,8 @@ describe('a seeded world gives byte-identical prompts, tools and public JSON (#1
         TZ_NAME: 'UTC',
         THINK_INTERVAL_S: '1',
         IDLE_MAX_INTERVAL_S: '4',
+        // The fixtures predate the neighbour (#187); its own test below runs this same world with it living there.
+        ENABLE_NEIGHBOUR: 'false',
       },
       { decider: recorder },
     );
@@ -110,5 +112,75 @@ describe('a seeded world gives byte-identical prompts, tools and public JSON (#1
       out[path] = { status: res.status, body: await res.text() };
     }
     await expect(JSON.stringify(out, null, 1) + '\n').toMatchFileSnapshot('fixtures/being-golden/routes.json');
+  });
+});
+
+/** Works are numbered island-wide (one table), so a neighbour's work would shift the numbers Murmel's works show. */
+const MAKING = new Set(['create_artwork', 'take_photograph', 'create_code_project', 'write', 'compose_music']);
+
+// #187: the same seeded world with the neighbour born and living at the Quiet Shrine, thinking (with its own mock
+// model) between Murmel's moments. Murmel perceives none of it, so every request Murmel sends must still match the
+// fixture byte for byte. The neighbour draws on its own random stream, so its choices never shift Murmel's.
+describe("the neighbour living on the island leaves Murmel's requests byte-identical (#187)", () => {
+  let app: App;
+  const recorder = new Recorder();
+  const neighbourCalls: string[] = [];
+  let now = T0;
+
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const murmelRandom = seeded(186);
+    const neighbourRandom = seeded(187);
+    let random = murmelRandom;
+    vi.spyOn(Math, 'random').mockImplementation(() => random());
+    const inner = new MockProvider(3);
+    app = createApp(
+      {
+        DB_PATH: ':memory:',
+        ADMIN_TOKEN: 'a-long-enough-keeper-token',
+        BRAIN_ALL: 'mock',
+        STATIC_DIR: 'no-such-dir',
+        TZ_NAME: 'UTC',
+        THINK_INTERVAL_S: '1',
+        IDLE_MAX_INTERVAL_S: '4',
+      },
+      {
+        decider: recorder,
+        neighbourDecider: {
+          decide: async (req) => {
+            const d = await inner.decide(req);
+            const calls = d.calls.filter((c) => !MAKING.has(c.name));
+            neighbourCalls.push(...calls.map((c) => c.name));
+            return { ...d, calls };
+          },
+        },
+      },
+    );
+    for (let i = 0; i < MOMENTS; i++) {
+      vi.setSystemTime(now);
+      await app.brain.step(now);
+      random = neighbourRandom;
+      await app.neighbour!.brain.step(now);
+      random = murmelRandom;
+      for (let k = 0; k < 8; k++) {
+        now += 250;
+        app.world.tick(250, now);
+      }
+    }
+  });
+
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('the neighbour was born and thought', () => {
+    expect(app.world.body('neighbour').mode).not.toBe('unborn');
+    expect(neighbourCalls.length).toBeGreaterThan(20);
+  });
+
+  it('every request Murmel sent matches the fixture', async () => {
+    await expect(recorder.requests.join('\n') + '\n').toMatchFileSnapshot('fixtures/being-golden/requests.txt');
   });
 });

@@ -62,14 +62,42 @@ export function envNumber(env: Env, key: keyof typeof NUMBER_SETTINGS & string, 
   return Number(raw);
 }
 
-/** Everything wrong with the numeric settings, so the server can name them all at once and refuse to start. */
+/** On/off settings and their defaults. A typo must not quietly flip one, so anything but these words is refused. */
+export const FLAG_SETTINGS = {
+  /** The second being (#187): born once at the Quiet Shrine; off, it is not born, or rests asleep and doesn't think. */
+  ENABLE_NEIGHBOUR: true,
+  /** Whether visitors see the neighbour (#184: public from birth); off, only the keeper's browser and desk do. */
+  NEIGHBOUR_PUBLIC: true,
+} as const;
+const FLAG_ON = /^(true|1|yes|on)$/i;
+const FLAG_OFF = /^(false|0|no|off)$/i;
+
+/** The on/off setting `key`, or its default when unset. Throws a SettingsError for anything but true/false, 1/0, yes/no, on/off. */
+export function envFlag(env: Env, key: keyof typeof FLAG_SETTINGS): boolean {
+  const raw = env[key]?.trim();
+  if (raw === undefined || raw === '') return FLAG_SETTINGS[key];
+  if (FLAG_ON.test(raw)) return true;
+  if (FLAG_OFF.test(raw)) return false;
+  throw new SettingsError(`${key}=${JSON.stringify(raw)} must be true or false`);
+}
+
+/** Everything wrong with the numeric and on/off settings, so the server can name them all at once and refuse to start. */
 export function settingsProblems(env: Env): string[] {
   const out: string[] = [];
   for (const [key, rule] of Object.entries(NUMBER_SETTINGS)) {
-    const raw = env[key]?.trim();
-    if (raw === undefined || raw === '') continue;
-    const p = problem(key, raw, rule);
-    if (p) out.push(p);
+    for (const k of [key, `BEING_NEIGHBOUR_${key}`]) {
+      const raw = env[k]?.trim();
+      if (raw === undefined || raw === '') continue;
+      const p = problem(k, raw, rule);
+      if (p) out.push(p);
+    }
+  }
+  for (const key of Object.keys(FLAG_SETTINGS) as Array<keyof typeof FLAG_SETTINGS>) {
+    try {
+      envFlag(env, key);
+    } catch (e) {
+      out.push((e as Error).message);
+    }
   }
   if (!out.length) {
     const lo = envNumber(env, 'MIN_PRICE_USD', 1);

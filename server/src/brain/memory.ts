@@ -1,7 +1,7 @@
 // Long-term memory stream (after "Generative Agents", Park et al. 2023):
 // retrieval score = recency + importance + relevance (BM25 over a stemmed full-text index of memories, see db.ts).
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
-import { ofBeing, type DB } from '../db.js';
+import { indexMemories, memoryIndex, ofBeing, type DB } from '../db.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
 
@@ -115,6 +115,8 @@ const candidate = (mine: string) =>
 export class Memory {
   /** The SQL condition for this being's rows. */
   private readonly mine: string;
+  /** Its own full-text index (#187). */
+  private readonly fts: string;
 
   /** One being's memories and journal (#186); Murmel's unless another is named. */
   constructor(
@@ -122,6 +124,8 @@ export class Memory {
     readonly being: BeingId = MURMEL,
   ) {
     this.mine = ofBeing(being);
+    this.fts = memoryIndex(being);
+    if (being !== MURMEL) indexMemories(db, being); // Murmel's is made by openDb
   }
 
   add(kind: MemoryKind, text: string, importance: number, now = Date.now()): number {
@@ -178,7 +182,7 @@ export class Memory {
 
   /**
    * How well each memory recall weighs matches a situation (0..1), from the full-text index; memories that don't match
-   * are left out. BM25's word weights still come from every memory.
+   * are left out. BM25's word weights come from every memory of its own (#187: its own index).
    */
   relevance(situation: string): Map<number, number> {
     const match = ftsQuery(situation);
@@ -186,8 +190,8 @@ export class Memory {
     // bm25() is lower for a better match, so it is negated: 0 for no match, larger for a better one.
     const rows = this.db
       .prepare(
-        `SELECT rowid AS id, -bm25(memories_fts) AS s FROM memories_fts
-         WHERE memories_fts MATCH ? AND +rowid IN (SELECT id FROM memories WHERE ${candidate(this.mine)})`,
+        `SELECT rowid AS id, -bm25(${this.fts}) AS s FROM ${this.fts}
+         WHERE ${this.fts} MATCH ? AND +rowid IN (SELECT id FROM memories WHERE ${candidate(this.mine)})`,
       )
       .all(match) as Array<{ id: number; s: number }>;
     return relevanceFromBm25(new Map(rows.map((r) => [r.id, r.s])));

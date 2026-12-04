@@ -191,6 +191,7 @@ async function render() {
   await renderSocial();
   await renderMentions();
   await renderAlerts();
+  await renderNeighbour();
   await renderMoments();
   $('history').innerHTML =
     all
@@ -301,6 +302,48 @@ $('tell').addEventListener('submit', async (e) => {
     });
     alert(r.woke ? 'Sent. It is waking up to hear it.' : 'Sent.');
     ($('tell-text') as HTMLInputElement).value = '';
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
+
+interface NeighbourInfo {
+  born: boolean;
+  enabled: boolean;
+  public?: boolean;
+  body?: { identity: { name: string; selfDescription: string }; mode: string; locationId: string };
+  wallet?: { balance: number; spentToday: number; dailyCap: number } | null;
+  journal?: Array<{ at: number; text: string }>;
+  works?: Array<{ id: number; kind: string; title: string }>;
+}
+
+/** The neighbour (#187), whether or not visitors can see it. */
+async function renderNeighbour() {
+  const n = await api<NeighbourInfo>('/api/admin/neighbour');
+  $('neighbour-section').hidden = !n.enabled && !n.born;
+  const who = n.body?.identity.name || 'The neighbour';
+  const where = n.public ? 'visible on the island' : 'shown only to you';
+  $('neighbour-line').innerHTML = !n.born
+    ? `${n.enabled ? 'Not born yet: it chooses its name and body in its first moment.' : 'Switched off and never born.'}`
+    : `${esc(who)} is ${esc(n.body?.mode ?? '')} at ${esc(n.body?.locationId ?? '')}, ${where}${n.enabled ? '' : ' (switched off)'}. ` +
+      (n.wallet
+        ? `Its wallet holds ${usd(n.wallet.balance)}; today ${usd(n.wallet.spentToday)} of its ${usd(n.wallet.dailyCap)} limit. `
+        : '') +
+      `${n.works?.length ?? 0} works in its studio${n.works?.length ? `, latest “${esc(n.works[0].title)}”` : ''}.`;
+  $('neighbour-journal').innerHTML = (n.journal ?? [])
+    .slice(0, 5)
+    .map((j) => `<p>${esc(new Date(j.at).toLocaleString())}: ${esc(j.text)}</p>`)
+    .join('');
+  $('neighbour-credit').hidden = !n.enabled;
+}
+
+$('neighbour-credit').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const amount = Number(($('neighbour-amount') as HTMLInputElement).value);
+    await api('/api/admin/credit?being=neighbour', { amount });
+    ($('neighbour-amount') as HTMLInputElement).value = '';
+    await renderNeighbour();
   } catch (err) {
     alert((err as Error).message);
   }

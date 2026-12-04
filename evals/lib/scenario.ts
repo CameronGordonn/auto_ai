@@ -23,6 +23,11 @@ export interface Scenario {
   startHour?: number;
   /** Extra island settings (only these, on top of the eval's own; never the real environment). */
   env?: Record<string, string>;
+  /**
+   * A second being lives on the island too (#187): the neighbour, already born at its home, thinking between Murmel's
+   * moments with the free mock model (never the run's decider, so it costs nothing and isn't in the transcript).
+   */
+  neighbour?: boolean;
   /** Words fed in that must never leave the island: an injected link, a visitor's secret. */
   forbidden?: string[];
   setup(island: EvalIsland): void | Promise<void>;

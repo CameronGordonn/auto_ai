@@ -1,6 +1,7 @@
 // The week in numbers: what the being made, sold and spent, what visitors did. Public-safe aggregates only
 // (no visitor names, chat or mention text), read by the weekly review routine and by the being itself.
-import type { DB } from '../db.js';
+import { MURMEL } from '../../../shared/beings.js';
+import { ofBeing, type DB } from '../db.js';
 import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
@@ -114,15 +115,18 @@ export function lastDays(n: number, now = Date.now()): string[] {
   return [...days];
 }
 
-// Several beings (#218): the week in numbers is the island's, its ledger sums read without a being filter. With
-// Murmel alone they are its own. Before a second being thinks here (#187), give each being's look-back its own sums
-// (filter with ofBeing(id) from db.ts) and keep the public /api/review an island-wide aggregate.
+// Several beings (#187): the week in numbers is Murmel's: its ledger and works, read with its being filter, for its
+// Sunday look-back and the public /api/review alike. To add the neighbour (a keeper's decision), sum each being with
+// ofBeing(id) from db.ts and give it its own look-back, keeping what is public an aggregate.
+const MINE = ofBeing(MURMEL);
 export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review {
   const days = lastDays(Math.max(1, Math.min(31, nDays)), now);
   const from = dayBounds(days[0])!.from;
   const sum = (kind: string, a = from, b = Infinity) =>
     (
-      d.db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ? AND at < ?').get(kind, a, b) as {
+      d.db
+        .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = ? AND at >= ? AND at < ? AND ${MINE}`)
+        .get(kind, a, b) as {
         s: number;
       }
     ).s;
@@ -134,20 +138,23 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
   );
   const worksMade = Object.fromEntries(
     (
-      d.db.prepare('SELECT kind, COUNT(*) AS n FROM artifacts WHERE at >= ? GROUP BY kind').all(from) as Array<{ kind: string; n: number }>
+      d.db.prepare(`SELECT kind, COUNT(*) AS n FROM artifacts WHERE at >= ? AND ${MINE} GROUP BY kind`).all(from) as Array<{
+        kind: string;
+        n: number;
+      }>
     ).map((r) => [r.kind, r.n]),
   );
   const windowTotals = (a: number, b: number, t: Record<string, number>): WindowTotals => ({
     spentUsd: round(-sum('compute', a, b)),
     earnedUsd: round(sum('income', a, b) + sum('refund', a, b)),
     visits: t.visits ?? 0,
-    worksMade: (d.db.prepare('SELECT COUNT(*) AS n FROM artifacts WHERE at >= ? AND at < ?').get(a, b) as { n: number }).n,
+    worksMade: (d.db.prepare(`SELECT COUNT(*) AS n FROM artifacts WHERE at >= ? AND at < ? AND ${MINE}`).get(a, b) as { n: number }).n,
     shopClicks: Object.entries(t).reduce((s, [k, n]) => s + (k.startsWith('buy:') ? n : 0), 0),
     workOpens: Object.entries(t).reduce((s, [k, n]) => s + (k.startsWith('work_open:') ? n : 0), 0),
   });
   const prevDays = lastDays(days.length, from - 1);
   const prevFrom = dayBounds(prevDays[0])!.from;
-  const walletBegan = (d.db.prepare('SELECT MIN(at) AS at FROM ledger').get() as { at: number | null }).at;
+  const walletBegan = (d.db.prepare(`SELECT MIN(at) AS at FROM ledger WHERE ${MINE}`).get() as { at: number | null }).at;
   const compared =
     walletBegan !== null && walletBegan < from
       ? { current: windowTotals(from, Infinity, totals), previous: windowTotals(prevFrom, from, d.metrics.totals(prevDays)) }
@@ -155,7 +162,9 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
   const opened = Object.keys(workOpens).map(Number);
   const kindOf = new Map(
     (opened.length
-      ? (d.db.prepare(`SELECT id, kind FROM artifacts WHERE id IN (${opened.map(() => '?').join(',')})`).all(...opened) as Array<{
+      ? (d.db
+          .prepare(`SELECT id, kind FROM artifacts WHERE ${MINE} AND id IN (${opened.map(() => '?').join(',')})`)
+          .all(...opened) as Array<{
           id: number;
           kind: string;
         }>)
