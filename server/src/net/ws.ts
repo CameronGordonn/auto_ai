@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { ClientMessage, ServerMessage } from '../../../shared/types.js';
 import type { World } from '../world/world.js';
 import { cleanInput } from '../safety/text.js';
@@ -23,6 +24,8 @@ const RESERVED =
 
 interface Visitor {
   ws: WebSocket;
+  /** The keeper's own browser (?keeper=1): only left out of the visit counts. It opens nothing. */
+  keeper: boolean;
   ip: string;
   name: string;
   lastChatAt: number;
@@ -47,9 +50,9 @@ export function attachWebSocket(
   server: Server,
   world: World,
   count?: (key: 'visits' | 'chat' | 'offering') => void,
-  /** Whether the being may think right now (the ledger's gate); a visitor's chat only wakes it when this is true. */
-  mayThink: () => boolean = () => true,
-): { broadcast: (m: ServerMessage) => void; count: () => number; close: () => void } {
+  /** Whether a being may think right now (its ledger's gate); a visitor's chat only wakes it when this is true. */
+  mayThink: (being: BeingId) => boolean = () => true,
+): { broadcast: (m: Broadcast) => void; count: () => number; close: () => void } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
   const visitorWakeGapMs = envNumber(process.env, 'VISITOR_WAKE_MIN_GAP_MIN', 60) * 60_000;
@@ -67,9 +70,14 @@ export function attachWebSocket(
   wss.on('close', () => clearInterval(pruner));
 
   const send = (ws: WebSocket, m: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
-  const broadcast = (m: ServerMessage) => {
-    const data = JSON.stringify(m);
-    for (const v of visitors) if (v.ws.readyState === v.ws.OPEN) v.ws.send(data);
+  /** One message for everyone, or one per audience (#187): the keeper's browser, and visitors (null sends them nothing). */
+  const broadcast = (m: Broadcast) => {
+    // Every socket gets the public view: ?keeper=1 is only a counting flag, so it can't unlock a hidden being.
+    // The keeper sees a hidden being on the desk, through the token-protected /api/admin/neighbour.
+    const msg = typeof m === 'function' ? m(false) : m;
+    const d = msg && JSON.stringify(msg);
+    if (!d) return;
+    for (const v of visitors) if (v.ws.readyState === v.ws.OPEN) v.ws.send(d);
   };
 
   // Who is here, by chosen name. Names are self-chosen and unverified: they are a courtesy, not an identity.
@@ -107,14 +115,16 @@ export function attachWebSocket(
       ws.close(1008, 'too many connections');
       return;
     }
-    const v: Visitor = { ws, ip, name: 'a visitor', lastChatAt: 0, lastOfferingAt: 0 };
-    visitors.add(v);
     // The keeper's own browser (signed in to the desk) connects with ?keeper=1 and isn't counted. Anyone can
-    // send it, but all it does is leave their own visit out of the counts; no IPs are kept or compared.
-    const counted = !new URL(req.url ?? '/ws', 'http://island').searchParams.has('keeper');
+    // send it, and all it does is leave their own visit out of the counts; it opens nothing. A being the keeper
+    // keeps off the public site (NEIGHBOUR_PUBLIC=false, #187) is shown to nobody here, and no chat reaches it.
+    const keeper = new URL(req.url ?? '/ws', 'http://island').searchParams.has('keeper');
+    const v: Visitor = { ws, keeper, ip, name: 'a visitor', lastChatAt: 0, lastOfferingAt: 0 };
+    visitors.add(v);
+    const counted = !keeper;
     const tally = (key: 'visits' | 'chat' | 'offering') => counted && count?.(key);
     tally('visits');
-    send(ws, { type: 'snapshot', snapshot: world.snapshot() });
+    send(ws, { type: 'snapshot', snapshot: world.snapshot(Date.now(), false) });
 
     let burst = 0;
     let burstStart = Date.now();
@@ -158,10 +168,13 @@ export function attachWebSocket(
         if (!text) return;
         if (now - limits.chat < CHAT_GAP_MS) return send(ws, systemNote('Give it a moment before speaking again.'));
         limits.chat = now;
-        if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
-        world.wakeForVisitor(now, visitorWakeGapMs, mayThink());
-        world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
-        world.feelMet(0.02, now);
+        // Who hears it (#187): the being the visitor is following or nearest, if it is awake to visitors; else Murmel.
+        const to = hearer(msg.to);
+        // Visitor records are Murmel's (its memory of who came by); a chat the neighbour hears doesn't touch them.
+        if (v.name !== 'a visitor' && to === MURMEL) world.touchVisitor(v.name, now, 'message');
+        world.wakeForVisitor(now, visitorWakeGapMs, mayThink(to), to);
+        world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name }, ...(to === MURMEL ? {} : { being: to }) });
+        world.feelMet(0.02, now, to);
         tally('chat');
       } else if (msg.type === 'offering') {
         if (typeof msg.locationId !== 'string' || !world.locations.has(msg.locationId)) return;
@@ -201,6 +214,10 @@ export function attachWebSocket(
     });
   });
 
+  /** The being a visitor's words go to: one that lives here, isn't switched off, and that this visitor can see. */
+  const hearer = (to: unknown): BeingId =>
+    isBeingId(to) && world.beings.has(to) && !world.dormant.has(to) && !world.hidden.has(to) ? to : MURMEL;
+
   return {
     broadcast,
     count: () => visitors.size,
@@ -211,6 +228,9 @@ export function attachWebSocket(
     },
   };
 }
+
+/** A message for every client, or a function giving each audience its own (`keeper`: the keeper's browser). */
+export type Broadcast = ServerMessage | ((keeper: boolean) => ServerMessage | null);
 
 function systemNote(text: string): ServerMessage {
   return { type: 'event', event: { id: -1, at: Date.now(), type: 'system', actor: 'world', text } };

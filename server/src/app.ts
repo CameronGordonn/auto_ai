@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
-import { MURMEL } from '../../shared/beings.js';
+import { MURMEL, NEIGHBOUR } from '../../shared/beings.js';
 import { beingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
@@ -37,6 +37,7 @@ import { svgToPng } from './studio/export.js';
 import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
+import { emptyProjects, setUpNeighbour, type Neighbour } from './neighbour.js';
 
 export interface App {
   server: Server;
@@ -52,6 +53,8 @@ export interface App {
   /** The keeper's trace of each moment (admin routes only, never public). */
   traces: Traces;
   abilities: AbilityBook;
+  /** The second being (#187), when ENABLE_NEIGHBOUR is on: its own brain, memory, wallet, studio and traces. */
+  neighbour: Neighbour | null;
   /** Reads new mentions from its social accounts and tells the being (start() runs this on a timer). */
   pollSocial(): Promise<void>;
   /** Resolves with the port it listens on. */
@@ -67,6 +70,8 @@ const SIM_MS = 250;
  */
 export interface AppOverrides {
   decider?: Decider;
+  /** The neighbour's model (#187); unset, its own router (the mock when BRAIN_ALL=mock or there is no API key). */
+  neighbourDecider?: Decider;
   socialClients?: SocialClient[];
   publishers?: Partial<Record<Channel, Publisher>>;
 }
@@ -186,6 +191,9 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
   brain.privacy = new PrivateWords(db, world, () => `${JSON.stringify(WORLD_TOOLS)} ${CHARTER}`);
   brain.traces = traces;
+  // The neighbour (#187): born once at the Quiet Shrine, in the world only, under the same charter and privacy checks.
+  const neighbour = setUpNeighbour(db, world, env, { decider: overrides.neighbourDecider });
+  if (neighbour) neighbour.brain.privacy = brain.privacy;
   const pollSocial = async () => {
     const { delivered, skipped } = await social.poll();
     // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
@@ -311,6 +319,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     review,
     version: VERSION,
     loopStallMs: loopStallMs(env),
+    // ?being= views (#218). The neighbour's (#187) when it is enabled and public; kept off the site, its routes answer 404.
+    beings: new Map([
+      [MURMEL, { memory, ledger, brain, projects: world.projects }],
+      ...(neighbour && !world.hidden.has(NEIGHBOUR)
+        ? [[NEIGHBOUR, { memory: neighbour.memory, ledger: neighbour.ledger, brain: neighbour.brain, projects: emptyProjects }] as const]
+        : []),
+    ]),
   });
   const adminTable = adminRoutes({
     world,
@@ -327,6 +342,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     deskUrl,
     beingName,
     tell,
+    neighbour,
   });
 
   const server = createServer(async (req, res) => {
@@ -367,7 +383,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     server,
     world,
     (k) => metrics.bump(k),
-    () => ledger.canThink().ok,
+    (b) => (b === MURMEL ? ledger.canThink().ok : b === NEIGHBOUR && !!neighbour?.ledger.canThink().ok),
   );
 
   // Push changes to clients: events immediately, agent state throttled, items on change.
@@ -375,7 +391,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   let itemsDirty = false;
   let worldDirty = false;
   world.on((m) => {
-    if (m.kind === 'event') net.broadcast({ type: 'event', event: m.event });
+    // A being kept off the public site (#187) is narrated to the keeper's browser only.
+    if (m.kind === 'event') net.broadcast((keeper) => (keeper || world.publicEvent(m.event) ? { type: 'event', event: m.event } : null));
     else if (m.kind === 'agent') agentDirty = true;
     else if (m.kind === 'items') itemsDirty = true;
     else if (m.kind === 'world') worldDirty = true;
@@ -394,6 +411,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       console.log(
         `[server] time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${env.TZ ? '' : " (TZ not set: using the machine's zone)"}`,
       );
+      const n = neighbour;
+      const nModel = n ? (n.settings.env.BRAIN_QUICK ?? n.settings.env.BRAIN_ALL ?? 'default models') : '';
+      const nLine = n
+        ? `on (${nModel}, wallet $` + n.ledger.balance().toFixed(2) + `, daily cap $` + n.ledger.cfg.dailyCapUsd + ')'
+        : 'off';
+      console.log(`[server] neighbour: ${nLine}${world.hidden.has(NEIGHBOUR) ? ' (keeper only)' : ''}`);
       console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
       console.log(
         `[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`,
@@ -425,26 +448,27 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         world.tick(now - last, now);
         last = now;
         void brain.step(now);
+        void neighbour?.brain.step(now);
       });
       every(200, () => {
         if (agentDirty) {
           const now = Date.now();
-          net.broadcast({
+          net.broadcast((keeper) => ({
             type: 'agent',
-            beings: world.bodies(),
+            beings: world.bodies(keeper),
             agent: world.agent,
             dayPhase: World.dayPhase(now),
             weather: world.weather(now),
-          });
+          }));
         }
-        if (itemsDirty) net.broadcast({ type: 'items', items: [...world.items.values()] });
+        if (itemsDirty) net.broadcast((keeper) => ({ type: 'items', items: world.shownTo(world.items.values(), keeper) }));
         if (worldDirty)
-          net.broadcast({
+          net.broadcast((keeper) => ({
             type: 'world',
             locations: [...world.locations.values()],
-            structures: [...world.structures.values()],
-            plants: [...world.plants.values()],
-          });
+            structures: world.shownTo(world.structures.values(), keeper),
+            plants: world.shownTo(world.plants.values(), keeper),
+          }));
         agentDirty = itemsDirty = worldDirty = false;
       });
       every(10_000, () => world.saveIfDirty());
@@ -470,5 +494,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       });
     });
 
-  return { server, db, world, brain, ledger, memory, studio, gateway, social, metrics, traces, abilities, pollSocial, start, stop };
+  return {
+    server,
+    db,
+    world,
+    brain,
+    ledger,
+    memory,
+    studio,
+    gateway,
+    social,
+    metrics,
+    traces,
+    abilities,
+    neighbour,
+    pollSocial,
+    start,
+    stop,
+  };
 }

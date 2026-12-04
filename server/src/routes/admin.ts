@@ -11,7 +11,9 @@ import { ClientError, readJsonBody as readBody, sendJson as json } from '../net/
 import type { Alerts } from '../notify/alerts.js';
 import { cleanInput } from '../safety/text.js';
 import type { Studio } from '../studio/artifacts.js';
-import type { World } from '../world/world.js';
+import { MURMEL, NEIGHBOUR, type BeingId } from '../../../shared/beings.js';
+import type { Neighbour } from '../neighbour.js';
+import { whose, type World } from '../world/world.js';
 import type { Route } from './route.js';
 
 export interface AdminDeps {
@@ -32,6 +34,8 @@ export interface AdminDeps {
   beingName(): string;
   /** Something the being hears: a world event and a memory. */
   tell(text: string, importance: number): void;
+  /** The second being (#187), when enabled: its wallet, memory and moments answer to `?being=neighbour`. */
+  neighbour?: Pick<Neighbour, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'> | null;
 }
 
 export function adminRoutes({
@@ -49,22 +53,51 @@ export function adminRoutes({
   deskUrl,
   beingName,
   tell,
+  neighbour,
 }: AdminDeps): Route[] {
+  /** Whose wallet, memory and moments a route is about: `?being=neighbour` (#187), or Murmel's. */
+  const whom = (url: URL): { being: BeingId; memory: Memory; ledger: Ledger; traces: Traces } => {
+    const id = url.searchParams.get('being') ?? MURMEL;
+    if (id === MURMEL) return { being: MURMEL, memory, ledger, traces };
+    if (id === NEIGHBOUR && neighbour) return { being: NEIGHBOUR, ...neighbour };
+    throw new ClientError('no such being here', 404);
+  };
   return [
+    {
+      // The neighbour as the keeper sees it (#187), whether or not it is public: body, wallet, journal, beliefs, works.
+      method: 'GET',
+      path: '/api/admin/neighbour',
+      handle: ({ res }) => {
+        const body = world.beings.get(NEIGHBOUR);
+        if (!body) return json(res, 200, { born: false, enabled: !!neighbour });
+        return json(res, 200, {
+          born: body.mode !== 'unborn',
+          enabled: !!neighbour,
+          public: !world.hidden.has(NEIGHBOUR),
+          body,
+          wallet: neighbour?.ledger.status() ?? null,
+          journal: neighbour?.memory.journal(20) ?? [],
+          beliefs: neighbour?.brain.beliefs ?? [],
+          works: (neighbour?.studio.list(20) ?? []).map(({ content: _c, ...w }) => w),
+        });
+      },
+    },
     { method: 'GET', path: '/api/admin/proposals', handle: ({ res }) => json(res, 200, gateway.list(undefined, 100)) },
     { method: 'GET', path: '/api/admin/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
     {
       // ?limit= (1 to 200, default 50) and ?failedOnly=1 for only the moments where a tool call failed.
       method: 'GET',
       path: '/api/admin/moments',
-      handle: ({ res, url }) =>
-        json(res, 200, {
+      handle: ({ res, url }) => {
+        const { traces } = whom(url);
+        return json(res, 200, {
           summary: traces.summary(),
           moments: traces.list({
             limit: Number(url.searchParams.get('limit') ?? 50),
             failedOnly: ['1', 'true'].includes(url.searchParams.get('failedOnly') ?? ''),
           }),
-        }),
+        });
+      },
     },
     {
       method: 'POST',
@@ -87,19 +120,22 @@ export function adminRoutes({
       // Money into the wallet: the keeper's monthly support (default), or income the store could not report.
       method: 'POST',
       path: '/api/admin/credit',
-      handle: async ({ req, res }) => {
+      handle: async ({ req, res, url }) => {
+        // ?being=neighbour tops up the neighbour's own wallet (#187); it has no income, so only support.
+        const { being, memory, ledger } = whom(url);
         const body = await readBody(req);
         const amount = Number(body.amount);
         if (!(amount > 0 && amount <= 500)) return json(res, 400, { error: 'amount must be between 0 and 500' });
-        const kind = body.kind === 'income' ? 'income' : 'support';
+        const kind = body.kind === 'income' && being === MURMEL ? 'income' : 'support';
         const note =
           String(body.note ?? '')
             .trim()
             .slice(0, 200) || (kind === 'support' ? "your keeper's monthly support" : 'income');
         if (kind === 'support') ledger.support(amount, note);
         else ledger.credit(amount, note);
-        const who = world.agent.identity.name || 'The being';
+        const who = world.body(being).identity.name || 'The being';
         world.emit({
+          ...whose(being),
           type: 'system',
           actor: 'world',
           text:
@@ -135,7 +171,10 @@ export function adminRoutes({
     {
       method: 'GET',
       path: '/api/admin/wallet',
-      handle: ({ res }) => json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() }),
+      handle: ({ res, url }) => {
+        const { ledger } = whom(url);
+        return json(res, 200, { balance: ledger.balance(), lastSupport: ledger.lastSupport(), status: ledger.status() });
+      },
     },
     {
       // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.

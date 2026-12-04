@@ -4,7 +4,8 @@
 // works and the things it built are looked up in the world by id, and only their kind, title or place name is kept.
 import { REPLAY_WORK_KINDS as WORK_KINDS, type Replay, type ReplayEvent, type ReplayWorkKind as WorkKind } from '../../../shared/replay.js';
 import { PLANT_KINDS, STRUCTURE_KINDS } from '../../../shared/types.js';
-import { kvGet, type DB } from '../db.js';
+import { MURMEL } from '../../../shared/beings.js';
+import { kvGet, ofBeing, type DB } from '../db.js';
 import { weatherAt } from './weather.js';
 import { World } from './world.js';
 
@@ -23,6 +24,8 @@ export function replayHours(param: string | null): number {
 }
 
 /** The only event types read, and only their `data` (never their text). */
+/** The replay is Murmel's alone (#187): the page follows Murmel, so another being's doings never enter it. */
+const MURMELS = ofBeing(MURMEL);
 const READ_TYPES = ['arrived', 'action', 'built', 'planted', 'slept', 'woke'] as const;
 
 interface Row {
@@ -69,7 +72,7 @@ export function replayBase(db: DB, world: World, now: number, hours: number): Re
   const known = (id: unknown): id is string => typeof id === 'string' && world.locations.has(id);
   const rows = db
     .prepare(
-      `SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY at, id`,
+      `SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND ${MURMELS} AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY at, id`,
     )
     .all(from, to, ...READ_TYPES) as Row[];
 
@@ -198,10 +201,13 @@ function worksById(db: DB, ids: unknown[]): Map<number, { id: number; kind: Work
 
 /** Its last arrival, and its last sleep or waking, before a moment. */
 function lastBefore(db: DB, from: number): Pick<ReplayBase, 'arrivedBefore' | 'restBefore'> {
-  const arrived = db.prepare("SELECT data FROM events WHERE type = 'arrived' AND at < ? ORDER BY at DESC, id DESC LIMIT 1").get(from) as
-    Pick<Row, 'data'> | undefined;
+  const arrived = db
+    .prepare(`SELECT data FROM events WHERE type = 'arrived' AND at < ? AND ${MURMELS} ORDER BY at DESC, id DESC LIMIT 1`)
+    .get(from) as Pick<Row, 'data'> | undefined;
   const rest = db
-    .prepare("SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? ORDER BY at DESC, id DESC LIMIT 1")
+    .prepare(
+      `SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? AND ${MURMELS} ORDER BY at DESC, id DESC LIMIT 1`,
+    )
     .get(from) as Row | undefined;
   const id = arrived ? parse(arrived).locationId : undefined;
   const minutes = rest ? Number(parse(rest).minutes ?? 0) : 0;

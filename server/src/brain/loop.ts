@@ -1,8 +1,8 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
 import type { AgentState, ThinkingMode, WorldEvent } from '../../../shared/types.js';
-import type { BeingId } from '../../../shared/beings.js';
-import { keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
@@ -12,9 +12,9 @@ import { projectsLine } from '../world/projects.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
-import { executeAction, SOCIAL_TOOLS, WORLD_TOOLS } from '../world/actions.js';
+import { executeAction, toolsFor } from '../world/actions.js';
 import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyText, type Tally } from './tally.js';
-import type { World } from '../world/world.js';
+import { whose, type World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { applyTidy, TIDY_MIN_MEMORIES, TIDY_SHOWN, TIDY_TOOL, tidyPerception } from './consolidate.js';
 import { birthSystemPrompt, MODE_COST_HINT, perception, relTime, shopSummary, systemPrompt } from './prompt.js';
@@ -149,12 +149,27 @@ export class Brain {
   ) {
     this.opts = { ...brainOptionsFromEnv(), ...opts };
     world.on((m) => {
-      if (m.kind === 'event' && m.event.actor !== 'agent' && WAKING_EVENTS.has(m.event.type)) this.nudged = true;
+      // Only its own events nudge it (#187): another being's doings never change when it thinks.
+      if (m.kind === 'event' && m.event.actor !== 'agent' && WAKING_EVENTS.has(m.event.type) && eventBeing(m.event) === this.being)
+        this.nudged = true;
     });
     if (ledger.being !== memory.being)
       throw new Error(`a brain's wallet and memory must be one being's (${ledger.being}, ${memory.being})`);
     this.being = memory.being;
     this.state = kvGet<BrainState>(db, keyOf(this.being, 'brain')) ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
+  }
+
+  /**
+   * Whether this is Murmel's mind (#187). Only Murmel has a shop, a release queue, abilities and social accounts; any
+   * other being's perception, reflection and tidy leave them out, and its tools never reach them (world/actions.ts).
+   */
+  private get outward(): boolean {
+    return this.being === MURMEL;
+  }
+
+  /** Emits an event as this being's (#187), so only this being's brain perceives it. */
+  private emit(e: Parameters<World['emit']>[0]): void {
+    this.world.emit({ ...e, ...whose(this.being) });
   }
 
   get beliefs(): readonly string[] {
@@ -175,7 +190,7 @@ export class Brain {
       if (this.ledger.canThink(now).ok) {
         a.mode = 'awake';
         this.world.agentChanged();
-        this.world.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name} stirs. Someone has kept it alive.` });
+        this.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name} stirs. Someone has kept it alive.` });
       }
       return;
     }
@@ -193,13 +208,14 @@ export class Brain {
     }
     // Something happened while it was idling: think as soon as the normal interval allows.
     if (this.nudged && a.mode === 'awake') this.nextThinkAt = Math.min(this.nextThinkAt, this.lastThoughtAt + this.opts.thinkIntervalMs);
-    if (a.mode === 'awake' && (a.travel || now < this.nextThinkAt)) return;
+    if (a.mode === 'awake' && a.travel) return;
+    if ((a.mode === 'awake' || a.mode === 'unborn') && now < this.nextThinkAt) return;
 
     const gate = this.ledger.canThink(now);
     if (!gate.ok) {
       if (gate.reason === 'hibernate') {
         a.mode = 'hibernating';
-        this.world.emit({
+        this.emit({
           type: 'system',
           actor: 'world',
           text: `${a.identity.name || 'The being'}'s wallet is empty. It goes into hibernation until someone supports it.`,
@@ -207,7 +223,7 @@ export class Brain {
       } else if (a.mode === 'awake') {
         a.mode = 'sleeping';
         a.sleepUntil = now + Ledger.msUntilTomorrow(now) + 60_000;
-        this.world.emit({
+        this.emit({
           type: 'system',
           actor: 'world',
           text: `${a.identity.name} has used up today's thinking allowance and sleeps until tomorrow.`,
@@ -223,7 +239,8 @@ export class Brain {
       else await this.think(now);
     } catch (err) {
       console.error('[brain] error:', err);
-      this.nextThinkAt = now + 5 * 60_000; // back off on provider errors
+      // Back off on provider errors; an unborn being backs off further each time (5 min, doubling, at most 6 h).
+      this.nextThinkAt = a.mode === 'unborn' ? now + this.birthBackoff() : now + 5 * 60_000;
     } finally {
       this.busy = false;
     }
@@ -265,9 +282,10 @@ export class Brain {
   private async birth(now: number): Promise<void> {
     let feedback = '';
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0 && !this.ledger.canThink(now).ok) break; // the allowance or wallet ran out between attempts
       const d = await this.call(
         {
-          system: birthSystemPrompt(this.world),
+          system: birthSystemPrompt(this.world, this.being),
           perception: 'You are becoming aware.' + feedback,
           tools: [BIRTH_TOOL],
           mode: 'deep',
@@ -297,26 +315,36 @@ export class Brain {
       };
       a.mode = 'awake';
       this.world.agentChanged();
-      this.world.emit({
+      this.emit({
         type: 'born',
         actor: 'agent',
         text: `${name} comes into being. "${a.identity.selfDescription}"`,
         data: { form: v.spec },
       });
-      if (d.thought) this.world.emit({ type: 'thought', actor: 'agent', text: d.thought });
+      if (d.thought) this.emit({ type: 'thought', actor: 'agent', text: d.thought });
       this.memory.add('event', `I came into being and chose to be: ${a.identity.selfDescription}`, 10, now);
       this.state.lastEventId = recentEvents(this.db, 1).at(-1)?.id ?? 0;
       this.saveState();
+      this.birthFailures = 0;
       this.nextThinkAt = now + 5_000;
       return;
     }
-    console.error('[brain] birth failed 3 times; will retry later');
-    this.nextThinkAt = now + 10 * 60_000;
+    console.error('[brain] birth failed; will retry later');
+    this.nextThinkAt = now + this.birthBackoff();
+  }
+
+  private birthFailures = 0;
+  /** How long to wait after a failed birth: 5 minutes, doubling with each failure in a row, at most 6 hours. */
+  private birthBackoff(): number {
+    const ms = Math.min(5 * 60_000 * 2 ** this.birthFailures, 6 * 3_600_000);
+    this.birthFailures++;
+    return ms;
   }
 
   private async think(now: number): Promise<void> {
     const a = this.body;
-    const newEvents = recentEvents(this.db, 30, this.state.lastEventId).filter((e) => VISIBLE_EVENT_TYPES.has(e.type));
+    // Its own events only (#187): another being's never reach its perception or its memory.
+    const newEvents = recentEvents(this.db, 30, this.state.lastEventId, this.being).filter((e) => VISIBLE_EVENT_TYPES.has(e.type));
     const outside = newEvents.some((e) => e.actor !== 'agent' && WAKING_EVENTS.has(e.type));
     this.quietStreak = outside ? 0 : this.quietStreak + 1;
     this.nudged = false;
@@ -360,14 +388,18 @@ export class Brain {
           memories,
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
-          abilities: this.abilities,
-          shop: this.gateway.shopReport(now),
-          proposals: this.gateway.reviewSummary(now),
-          social: this.social?.summary(now),
+          ...(this.outward
+            ? {
+                abilities: this.abilities,
+                shop: this.gateway.shopReport(now),
+                proposals: this.gateway.reviewSummary(now),
+                social: this.social?.summary(now),
+              }
+            : {}),
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
-        tools: this.social?.platforms.length ? WORLD_TOOLS : WORLD_TOOLS.filter((t) => !SOCIAL_TOOLS.has(t.name)),
+        tools: toolsFor(this.being, !!this.social?.platforms.length),
         mode,
       },
       now,
@@ -375,7 +407,7 @@ export class Brain {
 
     this.state.lastEventId = lastId;
     if (d.thought) {
-      this.world.emit({ type: 'thought', actor: 'agent', text: d.thought, data: { mode, model: d.usage.model } });
+      this.emit({ type: 'thought', actor: 'agent', text: d.thought, data: { mode, model: d.usage.model } });
       this.memory.add('observation', d.thought, 2, now);
     }
 
@@ -454,12 +486,11 @@ export class Brain {
     const a = this.body;
     const works = this.studio.list(6);
     const facts = [
-      shopSummary(this.gateway.shopReport(now)),
-      this.gateway.reviewSummary(now),
+      ...(this.outward ? [shopSummary(this.gateway.shopReport(now)), this.gateway.reviewSummary(now)] : []),
       `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
       `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
       // Its open projects, so memories of starting or finishing a step can be read against how the projects stand (#210).
-      projectsLine(this.world.projects.open(), now) || 'Projects: none open.',
+      ...(this.outward ? [projectsLine(this.world.projects.open(), now) || 'Projects: none open.'] : []),
     ];
     const d = await this.call(
       {
@@ -512,7 +543,7 @@ export class Brain {
     if (last >= lastSundayEvening(now)) return false;
     kvSet(this.db, keyOf(this.being, 'last_lookback'), now);
     const numbers = this.weekInNumbers();
-    this.world.emit({
+    this.emit({
       type: 'system',
       actor: 'world',
       text: `${this.body.identity.name || 'The being'} looks back on its week.`,
@@ -553,7 +584,9 @@ export class Brain {
             : '') +
           (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
           // Facts as they stand now, so memories that disagree can be checked against something real.
-          `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}` +
+          (this.outward
+            ? `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}`
+            : '') +
           (focus ? `\n\n${focus}` : '') +
           '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
         tools: [REFLECT_TOOL],
@@ -589,7 +622,7 @@ export class Brain {
       for (const i of insights) this.memory.add('reflection', i, 7, now);
       this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
       const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
-      this.world.emit({
+      this.emit({
         type: 'thought',
         actor: 'agent',
         text: `(reflecting) ${insights.join(' ')}${letGo}`,

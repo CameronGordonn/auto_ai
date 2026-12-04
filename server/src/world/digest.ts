@@ -1,6 +1,7 @@
 // "What happened on the island" for one local calendar day, assembled from the day's records (no AI cost).
 // Only public facts: places, things made, how many visitors (never who), posts, sales and spending.
-import type { DB } from '../db.js';
+import { MURMEL } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 
 export interface Digest {
   day: string; // YYYY-MM-DD, local time
@@ -49,15 +50,17 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Several beings (#218): the digest is still the island's, read without a being filter, and written in Murmel's name.
-// While Murmel is the only being that is all of it. When a second being thinks here (#187), split its counts, spend
-// and journal line by being here (filter with ofBeing(id) from db.ts), or name each being in one shared digest.
+// Several beings (#187): the digest is Murmel's, read with its being filter and written in its name, so the neighbour's
+// doings never reach it, the RSS feed or /api/review. To give the neighbour a digest (a keeper's decision), build one per
+// being here with ofBeing(id), or name each being in one shared digest.
 export function buildDigest(db: DB, day: string, beingName: string): Digest | null {
   const b = dayBounds(day);
   if (!b) return null;
   const { from, to } = b;
   const name = beingName || 'It';
-  const events = db.prepare('SELECT type, text, data FROM events WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{
+  const events = db
+    .prepare(`SELECT type, text, data FROM events WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id`)
+    .all(from, to) as Array<{
     type: string;
     text: string;
     data: string | null;
@@ -74,8 +77,10 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
   const writers = new Set(socialEvents.map((e) => String(data(e).author ?? e.text).toLowerCase())).size;
   const slept = events.some((e) => e.type === 'slept');
 
+  // An older table gets its being column (Murmel's for every row) before it is read by being.
+  if (has(db, 'artifacts')) ownedByBeing(db, 'artifacts');
   const works = has(db, 'artifacts')
-    ? (db.prepare('SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? ORDER BY id').all(from, to) as Array<{
+    ? (db.prepare(`SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id`).all(from, to) as Array<{
         kind: string;
         title: string;
       }>)
@@ -103,16 +108,22 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
       earned += r.net;
     }
   }
+  if (has(db, 'ledger')) ownedByBeing(db, 'ledger');
+  if (has(db, 'journal')) ownedByBeing(db, 'journal');
   const spent = has(db, 'ledger')
     ? -(
-        db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ?").get(from, to) as {
+        db
+          .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ? AND ${ofBeing(MURMEL)}`)
+          .get(from, to) as {
           s: number;
         }
       ).s
     : 0;
   const quote = has(db, 'journal')
-    ? ((db.prepare('SELECT text FROM journal WHERE at >= ? AND at < ? ORDER BY id LIMIT 1').get(from, to) as { text: string } | undefined)
-        ?.text ?? null)
+    ? ((
+        db.prepare(`SELECT text FROM journal WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id LIMIT 1`).get(from, to) as
+          { text: string } | undefined
+      )?.text ?? null)
     : null;
 
   const s: string[] = [];

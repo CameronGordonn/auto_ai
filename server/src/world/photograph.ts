@@ -7,7 +7,7 @@ import type { Design, Location, Plant, Structure, Vec3 } from '../../../shared/t
 import { PlaceLayout, type TreeSpot, treeSpots } from '../../../client/src/gfx/layout.js';
 import { type PhotoPart, type PhotoScene, WATER } from '../studio/photo.js';
 import { skyAtHour } from '../studio/sky.js';
-import { COMPASS, COMPASS_ANGLE, type Compass, World } from './world.js';
+import { COMPASS, COMPASS_ANGLE, type Compass, ownerOf, perceives, World } from './world.js';
 
 export const FRAMINGS = { wide: 72, close: 38 } as const;
 export type Framing = keyof typeof FRAMINGS;
@@ -319,7 +319,10 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number,
   const layout = new PlaceLayout();
   layout.setLocations([...world.locations.values()]);
   treeSpots(layout).forEach((t, i) => add(placeAt(treeParts(t), t.x, 0, t.z, t.yaw, [t.k, t.k * t.tall, t.k]), TREE[0], `tree${i}`));
+  // Only what this being perceives (#187): another being's buildings, plants and things carry its words, and stay out
+  // of the picture and its description until #188 decides how beings see each other.
   for (const st of world.structures.values()) {
+    if (ownerOf(st) !== being) continue;
     const l = world.locations.get(st.locationId);
     if (!l) continue;
     const [x, z] = slotPos(l, st.slot);
@@ -330,6 +333,7 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number,
     );
   }
   for (const p of world.plants.values()) {
+    if (ownerOf(p) !== being) continue;
     const l = world.locations.get(p.locationId);
     if (!l) continue;
     const [x, z] = slotPos(l, p.slot);
@@ -337,7 +341,7 @@ export function frameShot(world: World, aim: Aim, framing: Framing, now: number,
   }
   for (const it of world.items.values()) {
     const l = it.locationId ? world.locations.get(it.locationId) : undefined;
-    if (!l || it.heldByAgent) continue;
+    if (!l || it.heldByAgent || !perceives(being, it)) continue;
     const ang = hash(it.id) * Math.PI * 2;
     const r = 2 + hash(it.id + 'r') * 2;
     add(

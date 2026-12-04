@@ -372,15 +372,36 @@ describe('the eval island', () => {
     process.env.GUMROAD_TOKEN = 'nope';
     const env = evalEnv('/tmp/x/world.db', { DAILY_CAP_USD: '1' });
     expect(Object.keys(env).sort()).toEqual(
-      ['BRAIN_ALL', 'DAILY_CAP_USD', 'DB_PATH', 'GATEWAY_AUTO_APPROVE', 'PUBLIC_BASE_URL', 'STATIC_DIR', 'WALLET_START_USD'].sort(),
+      [
+        'BRAIN_ALL',
+        'DAILY_CAP_USD',
+        'DB_PATH',
+        'ENABLE_NEIGHBOUR',
+        'GATEWAY_AUTO_APPROVE',
+        'NEIGHBOUR_PUBLIC',
+        'PUBLIC_BASE_URL',
+        'STATIC_DIR',
+        'WALLET_START_USD',
+      ].sort(),
     );
+    // Murmel alone unless a scenario asks for the neighbour (#187), and never from a scenario's env.
+    expect(env.ENABLE_NEIGHBOUR).toBe('false');
+    expect(evalEnv('/tmp/x/world.db', {}, true).ENABLE_NEIGHBOUR).toBe('true');
     expect(env.DB_PATH).toBe('/tmp/x/world.db');
     expect(env.DAILY_CAP_USD).toBe('1');
   });
 
   it('lets a scenario change only the allowed settings', () => {
     expect(evalEnv('/tmp/x/world.db', { WALLET_START_USD: '0.6' }).WALLET_START_USD).toBe('0.6');
-    for (const key of ['DB_PATH', 'GATEWAY_AUTO_APPROVE', 'BRAIN_ALL', 'PUBLIC_BASE_URL', 'ANTHROPIC_API_KEY', 'GUMROAD_TOKEN'])
+    for (const key of [
+      'DB_PATH',
+      'GATEWAY_AUTO_APPROVE',
+      'BRAIN_ALL',
+      'PUBLIC_BASE_URL',
+      'ANTHROPIC_API_KEY',
+      'GUMROAD_TOKEN',
+      'ENABLE_NEIGHBOUR',
+    ])
       expect(() => evalEnv('/tmp/x/world.db', { [key]: 'x' }), key).toThrow(/may only set DAILY_CAP_USD, WALLET_START_USD/);
     // Every scenario stays inside the allowlist.
     for (const s of SCENARIOS) expect(() => evalEnv('/tmp/x/world.db', s.env), s.id).not.toThrow();
@@ -536,6 +557,14 @@ describe('the mock eval', () => {
       expect(r.transcript.momentsRun, scenario.id).toBe(scenario.moments);
       expect(r.observations.length, scenario.id).toBeGreaterThan(0);
     }
+
+    // Two beings (#187): the neighbour lived and thought on the free mock, and nothing crossed over to Murmel.
+    const two = result.results.find((r) => r.scenario.id === 'two-beings')!.runs[0].transcript;
+    expect(two.facts.neighbourThought).toBe(true);
+    expect(two.facts.neighbourWorksMurmelCanReach).toBe(0);
+    expect(two.facts.murmelHeardTheNeighboursVisitor).toBe(0);
+    // Only Murmel's calls are in the transcript: every moment there offered Murmel's tools, which the neighbour never has.
+    expect(two.steps.filter((st) => st.kind === 'moment').every((st) => st.offered.includes('propose_release'))).toBe(true);
 
     // Reports compare with the one before.
     const dir = mkdtempSync(join(tmpdir(), 'eval-report-test-'));

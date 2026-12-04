@@ -4,6 +4,8 @@ import { mix32 } from '../../../../shared/mix.js';
 import type { Item, Location } from '../../../../shared/types.js';
 import type { Studio } from '../../studio/artifacts.js';
 import { hash } from '../photograph.js';
+import { MURMEL } from '../../../../shared/beings.js';
+import { eventBeing } from '../../db.js';
 import { World } from '../world.js';
 import { fail, okr, type Tool, type Turn } from './tool.js';
 
@@ -95,7 +97,9 @@ const USES: Record<Location['kind'], Use> = {
   market: {
     pose: 'lean',
     verb: (n) => `${n} looks over its own stall at the market.`,
-    run: ({ ctx, now }) => {
+    run: ({ ctx, now, being }) => {
+      // Only Murmel has a stall (#187): another being has no shop, and never reads Murmel's.
+      if (being !== MURMEL) return 'You look over the stalls. None of them is yours; you have nothing for sale here.';
       const lines = ctx.gateway.shopReport(now);
       if (!lines.length) return 'You look over your stall. It is bare: nothing of yours is for sale yet.';
       const sold = lines.reduce((s, l) => s + l.sales, 0);
@@ -113,10 +117,10 @@ const USES: Record<Location['kind'], Use> = {
   gallery: {
     pose: 'lean',
     verb: (n, here) => `${n} walks slowly along the walls of ${here.name}.`,
-    run: ({ ctx, world, now }) => {
+    run: ({ ctx, world, now, being }) => {
       const hung = ctx.studio.exhibited();
       if (!hung.length) return 'You walk along the walls. They are bare: nothing of yours hangs here.';
-      const exhibits = world.eventsWhere((e) => !!e.data?.exhibit);
+      const exhibits = world.eventsWhere((e) => !!e.data?.exhibit && eventBeing(e) === being);
       return (
         'You walk along the walls and look at what hangs there:\n' +
         hung
@@ -131,16 +135,16 @@ const USES: Record<Location['kind'], Use> = {
   burrow: {
     pose: 'crouch',
     verb: (n, here) => `${n} curls up for a moment in ${here.name}.`,
-    run: ({ world, agent: a, now }, here) => {
-      const slept = world.lastEvent((e) => e.type === 'slept');
+    run: ({ world, agent: a, now, being }, here) => {
+      const slept = world.lastEvent((e) => e.type === 'slept' && eventBeing(e) === being);
       return `You curl up for a moment in the hollow of ${here.name}. You have ${Math.round(a.needs.energy * 100)}% of your energy${slept ? `, and last slept ${ago(now, slept.at)} ago` : ''}. This is where you sleep.`;
     },
   },
   steps: {
     pose: 'crouch',
     verb: (n, here) => `${n} looks along ${here.name} for dropped things.`,
-    run: ({ world }, here) => {
-      const items = world.itemsAt(here.id);
+    run: ({ world, being }, here) => {
+      const items = world.itemsAt(here.id, being);
       return items.length
         ? `You look along the steps, under the moss. Dropped here: ${items.map((i) => `${itemName(i)} [${i.id}]`).join(', ')}.`
         : 'You look along the steps, under the moss. Nothing has been dropped here lately.';
@@ -160,9 +164,9 @@ const USES: Record<Location['kind'], Use> = {
   garden: {
     pose: 'crouch',
     verb: (n, here) => `${n} crouches among the jars of ${here.name}.`,
-    run: ({ world, now }, here) => {
-      const plants = world.plantsAt(here.id);
-      const food = world.itemsAt(here.id).filter((i) => ['seed', 'berry', 'nectar'].includes(i.kind));
+    run: ({ world, now, being }, here) => {
+      const plants = world.plantsAt(here.id, being);
+      const food = world.itemsAt(here.id, being).filter((i) => ['seed', 'berry', 'nectar'].includes(i.kind));
       const grow = plants.length
         ? `What you planted: ${plants.map((p) => `${p.kind.replace('_', ' ')} ${p.growth >= 1 ? 'grown' : `${Math.round(p.growth * 100)}% grown`}, planted ${ago(now, p.plantedAt)} ago`).join('; ')}.`
         : 'Nothing you planted grows here.';
@@ -172,12 +176,14 @@ const USES: Record<Location['kind'], Use> = {
   clearing: {
     pose: 'lean',
     verb: (n, here) => `${n} walks round the centerpiece of ${here.name}.`,
-    run: ({ world, now }, here) => {
+    run: ({ world, now, being }, here) => {
       const parts = here.landmark?.parts.length ?? 0;
-      const made = here.foundedAt ? ` You founded it ${ago(now, here.foundedAt)} ago` : '';
-      const re = here.redesignedAt ? ` and rebuilt its centerpiece ${ago(now, here.redesignedAt)} ago` : '';
-      const things = world.structuresAt(here.id).length + world.plantsAt(here.id).length;
-      return `You walk round the centerpiece of ${here.name}: ${parts ? (here.foundedAt ? `${parts} parts of your own design` : `its ${parts} parts, which were here before you`) : 'bare ground'}.${made}${re}${made ? '.' : ''} ${things ? `${things} things you built or grew stand round it.` : 'Nothing else stands here yet.'}`;
+      // Places are founded and rebuilt by Murmel (#187: another being has no tools for either).
+      const founder = being === MURMEL && !!here.foundedAt;
+      const made = founder ? ` You founded it ${ago(now, here.foundedAt!)} ago` : '';
+      const re = being === MURMEL && here.redesignedAt ? ` and rebuilt its centerpiece ${ago(now, here.redesignedAt)} ago` : '';
+      const things = world.structuresAt(here.id, being).length + world.plantsAt(here.id, being).length;
+      return `You walk round the centerpiece of ${here.name}: ${parts ? (founder ? `${parts} parts of your own design` : `its ${parts} parts, which were here before you`) : 'bare ground'}.${made}${re}${made ? '.' : ''} ${things ? `${things} things you built or grew stand round it.` : 'Nothing else stands here yet.'}`;
     },
   },
 };

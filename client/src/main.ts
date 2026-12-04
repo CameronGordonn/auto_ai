@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { footprint, type XZ } from '../../shared/spots';
 import type { AgentState, BeingBody, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
-import { castOf, formKey } from './beings';
+import { castOf, formKey, hearerOf } from './beings';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
@@ -98,7 +98,24 @@ const pinnedPhase = import.meta.env.DEV ? Number(new URLSearchParams(location.se
 let creature: Creature | null = null;
 let creatureFormKey = '';
 /** Any other beings on the island (#218), drawn where they are; the camera, tag and replay follow Murmel. */
-const othersShown = new Map<string, { body: BeingBody; creature: Creature; key: string }>();
+const othersShown = new Map<string, { body: BeingBody; creature: Creature; key: string; tag: CSS2DObject; tagEl: HTMLButtonElement }>();
+/** The being a visitor last clicked, if not Murmel: its words go there while the view stays near it (#187). */
+function hearer(): string {
+  const t = controls.target;
+  const others = [...othersShown.values()].map(({ body: b, creature: c }) => ({
+    id: b.id,
+    x: c.group.position.x,
+    z: c.group.position.z,
+    born: b.mode !== 'unborn' && c.group.visible,
+  }));
+  const m = creature && agent && agent.mode !== 'unborn' ? { x: creature.group.position.x, z: creature.group.position.z } : null;
+  return hearerOf(nav.following, { x: t.x, z: t.z }, m, others);
+}
+/** Fly to another being (#187) and look at it, without following: Find and the tag still go to Murmel. */
+function flyToOther(id: string) {
+  const o = othersShown.get(id);
+  if (o) nav.flyTo(() => o.creature.group.position.clone(), THREE.MathUtils.clamp(o.creature.radius * 4.5, 8, 14), false);
+}
 const shownPos = new THREE.Vector3();
 let shownHeading = 0;
 /** The island's clock, from the server's time of day, so every visitor sees it potter about in the same way. */
@@ -343,18 +360,32 @@ function syncOthers(list: BeingBody[]) {
     const had = othersShown.get(b.id);
     if (had && had.key === formKey(b)) {
       had.body = b;
+      had.tagEl.textContent = b.identity.name;
       continue;
     }
     if (had) {
+      had.creature.group.remove(had.tag);
       world.scene.remove(had.creature.group);
       had.creature.dispose();
     }
     const c = buildCreature(b.identity.form, { light: quality === 'high' });
     world.scene.add(c.group);
-    othersShown.set(b.id, { body: b, creature: c, key: formKey(b) });
+    // Its own name, the one it chose (#187), as a small tag that flies to it.
+    const tagEl = document.createElement('button');
+    tagEl.type = 'button';
+    tagEl.className = 'other-tag';
+    tagEl.title = 'Go to it';
+    tagEl.textContent = b.identity.name;
+    tagEl.addEventListener('click', () => flyToOther(b.id));
+    const otherTag = new CSS2DObject(tagEl);
+    otherTag.center.set(0.5, 1);
+    otherTag.position.set(0, c.radius * 2 + 0.6, 0);
+    c.group.add(otherTag);
+    othersShown.set(b.id, { body: b, creature: c, key: formKey(b), tag: otherTag, tagEl });
   }
   for (const [id, o] of othersShown) {
     if (seen.has(id)) continue;
+    o.creature.group.remove(o.tag);
     world.scene.remove(o.creature.group);
     o.creature.dispose();
     othersShown.delete(id);
@@ -639,13 +670,15 @@ $('chat').addEventListener('submit', (e) => {
   const input = $('chat-text') as HTMLInputElement;
   const text = input.value.trim();
   if (!text) return;
-  send({ type: 'chat', text });
+  // To the being the visitor is with (#187): Murmel unless the view is near another.
+  const to = hearer();
+  const who = othersShown.get(to)?.body ?? agent;
+  send(othersShown.has(to) ? { type: 'chat', text, to } : { type: 'chat', text });
   input.value = '';
-  if (agent?.mode === 'awake')
-    toast(`${agent.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
-  else if (agent)
+  if (who?.mode === 'awake') toast(`${who.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
+  else if (who)
     toast(
-      `${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; ${agent.mode === 'sleeping' ? 'speaking may wake it, and your words will be waiting if not' : 'your words will be waiting when it wakes'}.`,
+      `${who.identity.name || 'It'} is ${who.mode === 'sleeping' ? 'asleep' : who.mode}; ${who.mode === 'sleeping' ? 'speaking may wake it, and your words will be waiting if not' : 'your words will be waiting when it wakes'}.`,
     );
 });
 
@@ -685,7 +718,10 @@ renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX,
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (walker.active || !downAt || !creature || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   raycaster.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
-  if (raycaster.intersectObject(creature.group, true).length) nav.findBeing(near(0.75));
+  if (raycaster.intersectObject(creature.group, true).length) return nav.findBeing(near(0.75));
+  // Another being (#187): fly to it; while the view stays near it, what the visitor says goes to it.
+  for (const [id, o] of othersShown)
+    if (o.creature.group.visible && raycaster.intersectObject(o.creature.group, true).length) return flyToOther(id);
 });
 // Place names in the world are clickable.
 labels.domElement.addEventListener('click', (e) => {
@@ -757,13 +793,15 @@ const pointerLocked = () => document.pointerLockElement === canvas;
 let unlockedAt = 0;
 let shownFly = false;
 
-/** What stands in the way: landmarks, the being's structures, and the being itself. */
+/** What stands in the way: landmarks, the beings' structures, and every being's body (#187). */
 function currentSolids(): Circle[] {
   const out = [...(world?.structureSolids() ?? [])];
   for (const l of snapshotLocations.values()) out.push({ x: l.position[0], z: l.position[2], r: footprint(l) });
   if (creature && agent && agent.mode !== 'unborn') {
     out.push({ x: creature.group.position.x, z: creature.group.position.z, r: creature.radius * 0.8 });
   }
+  for (const { body: b, creature: c } of othersShown.values())
+    if (b.mode !== 'unborn') out.push({ x: c.group.position.x, z: c.group.position.z, r: c.radius * 0.8 });
   return out;
 }
 

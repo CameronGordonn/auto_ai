@@ -19,3 +19,24 @@ export function castOf(m: { beings?: BeingBody[]; agent: AgentState }): Cast {
 
 /** A drawn creature's key: rebuilt only when its body's form changes. */
 export const formKey = (a: AgentState): string => JSON.stringify(a.identity.form);
+
+/** How near (in world units) the view must be to another being for a visitor's words to go to it (#187). */
+export const HEARING_RANGE = 18;
+
+/**
+ * Who hears a visitor's words (#187): Murmel while the camera follows it; otherwise the nearest being to what the
+ * visitor is looking at, if one is within HEARING_RANGE and awake to the world (born); else Murmel. The server
+ * checks the answer again.
+ */
+export function hearerOf(
+  following: boolean,
+  looking: { x: number; z: number },
+  murmel: { x: number; z: number } | null,
+  others: Array<{ id: string; x: number; z: number; born: boolean }>,
+): string {
+  if (following) return MURMEL;
+  const dist = (p: { x: number; z: number }) => Math.hypot(p.x - looking.x, p.z - looking.z);
+  let best = { id: MURMEL, d: murmel ? dist(murmel) : Infinity };
+  for (const o of others) if (o.born && dist(o) < best.d) best = { id: o.id, d: dist(o) };
+  return best.id !== MURMEL && best.d <= HEARING_RANGE ? best.id : MURMEL;
+}

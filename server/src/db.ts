@@ -29,6 +29,8 @@ export function openDb(path: string): DB {
   `);
   ownedByBeing(db, 'memories');
   ownedByBeing(db, 'journal');
+  ownedByBeing(db, 'events'); // #187: which being an event is about, so each brain perceives only its own
+
   retirableMemories(db);
   indexMemories(db);
   return db;
@@ -63,30 +65,46 @@ function retirableMemories(db: DB): void {
   if (!cols.has('retired_why')) db.exec('ALTER TABLE memories ADD COLUMN retired_why TEXT');
 }
 
+/** The name of one being's full-text index of memories (#187): Murmel's is `memories_fts`, as before. */
+export function memoryIndex(being: BeingId = MURMEL): string {
+  if (!isBeingId(being)) throw new Error(`not a being id: ${JSON.stringify(being)}`);
+  return being === MURMEL ? 'memories_fts' : `memories_fts_${being.replace(/-/g, '_')}`;
+}
+
 /**
- * A full-text index of memories, so recall can match "waves" to "wave" and weigh rare words over common ones (#167).
- * It reads its text from `memories` and triggers keep it in step; only a change of id or text touches it, not each recall.
+ * A full-text index of one being's memories, so recall can match "waves" to "wave" and weigh rare words over common ones
+ * (#167). It reads its text from `memories` and triggers keep it in step; only a change of id or text touches it, not
+ * each recall. Each being has its own (#187), so BM25's word weights come from its own memories alone: another being
+ * remembering things never changes what it recalls. Triggers from before that indexed every row are replaced.
  * A world from before the index (or one whose index fell out of step) has it built from its memories on start.
  */
-function indexMemories(db: DB): void {
+export function indexMemories(db: DB, being: BeingId = MURMEL): void {
+  const t = memoryIndex(being);
+  const mine = ofBeing(being);
+  for (const name of [`${t}_insert`, `${t}_delete`, `${t}_update`]) {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name) as { sql: string } | undefined;
+    if (row && !/\bWHEN\b/i.test(row.sql)) db.exec(`DROP TRIGGER ${name}`);
+  }
   db.exec(`
-    CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+    CREATE VIRTUAL TABLE IF NOT EXISTS ${t} USING fts5(
       text, content='memories', content_rowid='id', tokenize='porter unicode61'
     );
-    CREATE TRIGGER IF NOT EXISTS memories_fts_insert AFTER INSERT ON memories BEGIN
-      INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+    CREATE TRIGGER IF NOT EXISTS ${t}_insert AFTER INSERT ON memories WHEN new.${mine} BEGIN
+      INSERT INTO ${t} (rowid, text) VALUES (new.id, new.text);
     END;
-    CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN
-      INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    CREATE TRIGGER IF NOT EXISTS ${t}_delete AFTER DELETE ON memories WHEN old.${mine} BEGIN
+      INSERT INTO ${t} (${t}, rowid, text) VALUES ('delete', old.id, old.text);
     END;
-    CREATE TRIGGER IF NOT EXISTS memories_fts_update AFTER UPDATE OF id, text ON memories BEGIN
-      INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
-      INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+    CREATE TRIGGER IF NOT EXISTS ${t}_update AFTER UPDATE OF id, text ON memories WHEN old.${mine} BEGIN
+      INSERT INTO ${t} (${t}, rowid, text) VALUES ('delete', old.id, old.text);
+      INSERT INTO ${t} (rowid, text) VALUES (new.id, new.text);
     END;
   `);
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
-  if (count('SELECT count(*) AS n FROM memories_fts_docsize') !== count('SELECT count(*) AS n FROM memories')) {
-    db.exec("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')");
+  if (count(`SELECT count(*) AS n FROM ${t}_docsize`) !== count(`SELECT count(*) AS n FROM memories WHERE ${mine}`)) {
+    // Its own rows only: FTS5's 'rebuild' would read every being's from the content table.
+    db.exec(`INSERT INTO ${t} (${t}) VALUES ('delete-all')`);
+    db.exec(`INSERT INTO ${t} (rowid, text) SELECT id, text FROM memories WHERE ${mine}`);
   }
 }
 
@@ -108,21 +126,34 @@ export function kvSet(db: DB, key: string, value: unknown): void {
   );
 }
 
+/** An event is Murmel's unless it names another being (#187). Murmel's carry no `being`, as before. */
+export const eventBeing = (e: Pick<WorldEvent, 'being'>): BeingId => e.being ?? MURMEL;
+
 export function insertEvent(db: DB, e: Omit<WorldEvent, 'id'>): WorldEvent {
+  const being = eventBeing(e);
+  if (!isBeingId(being)) throw new Error(`not a being id: ${JSON.stringify(being)}`);
   const info = db
-    .prepare('INSERT INTO events (at, type, actor, text, data) VALUES (?, ?, ?, ?, ?)')
-    .run(e.at, e.type, e.actor, e.text, e.data ? JSON.stringify(e.data) : null);
-  return { ...e, id: Number(info.lastInsertRowid) };
+    .prepare('INSERT INTO events (at, type, actor, text, data, being) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(e.at, e.type, e.actor, e.text, e.data ? JSON.stringify(e.data) : null, being);
+  const { being: _b, ...rest } = e;
+  return { ...rest, id: Number(info.lastInsertRowid), ...(being === MURMEL ? {} : { being }) };
 }
 
-export function recentEvents(db: DB, limit: number, sinceId = 0): WorldEvent[] {
-  const rows = db.prepare('SELECT * FROM events WHERE id > ? ORDER BY id DESC LIMIT ?').all(sinceId, limit) as Array<{
+/**
+ * The newest `limit` events after `sinceId`, oldest first. With `being`, only that being's (#187): what one brain
+ * perceives, so another being's doings never reach it before #188 decides how they should.
+ */
+export function recentEvents(db: DB, limit: number, sinceId = 0, being?: BeingId): WorldEvent[] {
+  const rows = db
+    .prepare(`SELECT * FROM events WHERE id > ?${being === undefined ? '' : ` AND ${ofBeing(being)}`} ORDER BY id DESC LIMIT ?`)
+    .all(sinceId, limit) as Array<{
     id: number;
     at: number;
     type: string;
     actor: string;
     text: string;
     data: string | null;
+    being: string;
   }>;
   return rows.reverse().map((r) => ({
     id: r.id,
@@ -131,5 +162,6 @@ export function recentEvents(db: DB, limit: number, sinceId = 0): WorldEvent[] {
     actor: r.actor as WorldEvent['actor'],
     text: r.text,
     data: r.data ? JSON.parse(r.data) : undefined,
+    ...(r.being === MURMEL ? {} : { being: r.being }),
   }));
 }

@@ -27,11 +27,11 @@ import {
   standingSpot,
   standRadius,
 } from '../../../shared/spots.js';
-import { insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
+import { eventBeing, insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
-import { ISLAND_RADIUS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
+import { ISLAND_RADIUS, LOCATIONS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
 import { initialItems } from './map.js';
 import { newWeatherSeed, weatherAt } from './weather.js';
 
@@ -120,6 +120,29 @@ export const WILD_FOOD: Array<{ kind: string; name: string; description: string;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** Who made or planted a thing (#187): Murmel unless it says another being. */
+export const ownerOf = (x: { by?: BeingId }): BeingId => x.by ?? MURMEL;
+
+/**
+ * Whether a being perceives an item (#187). Every item from before there was a second being, and every one that
+ * names no being (the garden's wild food, visitors' offerings), is Murmel's world, as it always was. Another being
+ * perceives only its own: what it made, dropped or grew, and the wild food that gathers at its home. So neither ever
+ * sees, takes or eats the other's, until #188 decides how they meet.
+ */
+export const perceives = (being: BeingId, i: Item): boolean => (i.by ?? MURMEL) === being;
+
+/** The wild food a being finds (#187): Murmel's in the garden as always; another being's the same kinds, at its home. */
+function wildFor(being: BeingId, home: string | undefined) {
+  return WILD_FOOD.map((w) =>
+    being === MURMEL
+      ? { ...w, key: w.kind, idSuffix: w.kind, by: undefined as BeingId | undefined }
+      : { ...w, locationId: home ?? w.locationId, key: `${w.kind}:${being}`, idSuffix: `${w.kind}-${being}`, by: being },
+  );
+}
+
+/** The `being` field for an event about this being: none for Murmel, so its events read as they always have. */
+export const whose = (being: BeingId | undefined): { being?: BeingId } => (being && being !== MURMEL ? { being } : {});
+
 /** The key a being's state is saved under: `agent` for Murmel, as before #186, and `agent:<id>` for any other. */
 export const beingKey = (id: BeingId): string => keyOf(id, 'agent');
 
@@ -145,9 +168,61 @@ export class World {
   set agent(a: AgentState) {
     this.beings.set(MURMEL, a);
   }
-  /** Every being's body, with its id, as the client draws them (#218). */
-  bodies(): BeingBody[] {
-    return [...this.beings].map(([id, a]) => ({ id, ...a }));
+  /**
+   * Every being's body, with its id, as the client draws them (#218). Beings the keeper keeps off the public site
+   * (`hidden`, #187) are left out unless `all` is asked for (the keeper's own browser and desk).
+   */
+  bodies(all = true): BeingBody[] {
+    return [...this.beings].filter(([id]) => all || !this.hidden.has(id)).map(([id, a]) => ({ id, ...a }));
+  }
+  /** Beings drawn and narrated only for the keeper (NEIGHBOUR_PUBLIC=false, #187). Murmel is never hidden. */
+  readonly hidden = new Set<BeingId>();
+  /** Beings whose bodies rest without ticking, because the keeper switched them off (ENABLE_NEIGHBOUR=false, #187). */
+  readonly dormant = new Set<BeingId>();
+  /** Whether visitors may see this event: not when it is about a being the keeper keeps off the public site. */
+  publicEvent(e: Pick<WorldEvent, 'being'>): boolean {
+    return !this.hidden.has(eventBeing(e));
+  }
+
+  /**
+   * Where a new being starts: the place asked for, or, when a founded place pushed it off the map, the nearest map place
+   * still here (never a founded one). Null if none is left.
+   */
+  private homeFor(id: string): Location | null {
+    const asked = this.locations.get(id);
+    if (asked) return asked;
+    const want = LOCATIONS.find((l) => l.id === id)?.position;
+    const mapIds = new Set(LOCATIONS.map((l) => l.id));
+    let best: Location | null = null;
+    let bestD = Infinity;
+    for (const l of this.locations.values()) {
+      if (!mapIds.has(l.id)) continue;
+      const d = want ? Math.hypot(l.position[0] - want[0], l.position[2] - want[2]) : 0;
+      if (d < bestD) [best, bestD] = [l, d];
+    }
+    return best;
+  }
+
+  /**
+   * A second being comes to live here (#187): an unborn body at `locationId`, recorded in the kv's list of beings so it
+   * is born once. Its brain's first moment is its birth. Does nothing for a being that already lives here.
+   */
+  addBeing(id: BeingId, locationId: string): AgentState {
+    const had = this.beings.get(id);
+    if (had) return had;
+    const here = this.homeFor(locationId);
+    if (!here) {
+      console.warn(`[world] no place for ${id} to start at (${locationId} is gone); not adding it yet`);
+      return World.newAgent([0, 0, 0]);
+    }
+    locationId = here.id;
+    const a = { ...World.newAgent(here.position), locationId, home: locationId };
+    this.beings.set(id, a);
+    kvSet(this.db, 'beings', [...this.beings.keys()]);
+    kvSet(this.db, beingKey(id), a);
+    this.standClear(id);
+    this.agentChanged();
+    return a;
   }
   /** A being's body and state. Throws for a being that does not live here. */
   body(being: BeingId = MURMEL): AgentState {
@@ -157,7 +232,7 @@ export class World {
   }
   private listeners = new Set<Listener>();
   /** Tools being run right now, innermost last (a ritual runs tools inside its own call). */
-  private toolStack: string[] = [];
+  private toolStack: Array<{ tool: string; being: BeingId }> = [];
   private dirty = false;
   /** When each kind of wild food last gathered again (kind → ms). */
   private lastWildAt: Record<string, number>;
@@ -200,7 +275,10 @@ export class World {
     this.standClear(); // saves from before standing spots have them at the place's middle, inside the landmark
     // A fresh clock starts now, so a restart never makes food appear at once.
     const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
-    this.lastWildAt = Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now]));
+    this.lastWildAt = {
+      ...Object.fromEntries(Object.entries(wild).filter(([k]) => k.includes(':'))), // other beings' (#187)
+      ...Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now])),
+    };
     this.weatherSeed = kvGet<number>(db, 'weatherSeed') ?? newWeatherSeed();
     kvSet(db, 'weatherSeed', this.weatherSeed);
     this.save();
@@ -230,12 +308,19 @@ export class World {
     return l;
   }
 
-  itemsAt(locationId: string): Item[] {
-    return [...this.items.values()].filter((i) => i.locationId === locationId && !i.heldByAgent);
+  /**
+   * The items lying at a place. With `being`, only those it perceives (#187): the island's own (wild food, visitors'
+   * offerings) and its own, never another being's notes, drops or harvest, until #188 decides how they meet.
+   */
+  itemsAt(locationId: string, being?: BeingId): Item[] {
+    return [...this.items.values()].filter(
+      (i) => i.locationId === locationId && !i.heldByAgent && (being === undefined || perceives(being, i)),
+    );
   }
 
-  heldItems(): Item[] {
-    return [...this.items.values()].filter((i) => i.heldByAgent);
+  /** What a being is carrying (#187: each being its own; items from before beings had ids are Murmel's). */
+  heldItems(being: BeingId = MURMEL): Item[] {
+    return [...this.items.values()].filter((i) => i.heldByAgent && (i.heldBy ?? MURMEL) === being);
   }
 
   /** 0 = midnight, 0.25 = 6am, 0.5 = noon, based on the server's local clock. */
@@ -273,12 +358,14 @@ export class World {
     return null;
   }
 
-  structuresAt(locationId: string): Structure[] {
-    return [...this.structures.values()].filter((s) => s.locationId === locationId);
+  /** What is built at a place; with `being`, only what that being built (#187), as it perceives them. */
+  structuresAt(locationId: string, being?: BeingId): Structure[] {
+    return [...this.structures.values()].filter((s) => s.locationId === locationId && (being === undefined || ownerOf(s) === being));
   }
 
-  plantsAt(locationId: string): Plant[] {
-    return [...this.plants.values()].filter((p) => p.locationId === locationId);
+  /** What grows at a place; with `being`, only what that being planted (#187). */
+  plantsAt(locationId: string, being?: BeingId): Plant[] {
+    return [...this.plants.values()].filter((p) => p.locationId === locationId && (being === undefined || ownerOf(p) === being));
   }
 
   /** First free decoration slot at a location (structures and plants share 8 slots). */
@@ -461,19 +548,29 @@ export class World {
     this.worldChanged();
   }
 
-  snapshot(now = Date.now()): WorldSnapshot {
+  /**
+   * The world as a client sees it. `all` (the default, and the keeper's browser) shows everything; a visitor's leaves
+   * out a hidden being (NEIGHBOUR_PUBLIC=false, #187): its body, its events and what it made.
+   */
+  snapshot(now = Date.now(), all = true): WorldSnapshot {
+    const shown = (x: { by?: BeingId }) => all || !x.by || !this.hidden.has(x.by);
     return {
       // Every being's body (#218); `agent` stays Murmel's, for clients from before there could be more than one.
-      beings: this.bodies(),
+      beings: this.bodies(all),
       locations: [...this.locations.values()],
-      items: [...this.items.values()],
-      structures: [...this.structures.values()],
-      plants: [...this.plants.values()],
+      items: [...this.items.values()].filter(shown),
+      structures: [...this.structures.values()].filter(shown),
+      plants: [...this.plants.values()].filter(shown),
       agent: this.agent,
       dayPhase: World.dayPhase(now),
       weather: this.weather(now),
-      recentEvents: recentEvents(this.db, 60),
+      recentEvents: recentEvents(this.db, 60).filter((e) => all || this.publicEvent(e)),
     };
+  }
+
+  /** What of the items, structures and plants a visitor may see: all, unless a hidden being made it (#187). */
+  shownTo<T extends { by?: BeingId }>(xs: Iterable<T>, all: boolean): T[] {
+    return [...xs].filter((x) => all || !x.by || !this.hidden.has(x.by));
   }
 
   // ---------- mutation ----------
@@ -487,8 +584,8 @@ export class World {
    * Run a tool so that every event it emits records which tool it was (`data.tool`), for the weekly
    * review and analysis that would otherwise have to guess the tool from the narrated sentence.
    */
-  withTool<T>(tool: string, fn: () => T): T {
-    this.toolStack.push(tool);
+  withTool<T>(tool: string, fn: () => T, being: BeingId = MURMEL): T {
+    this.toolStack.push({ tool, being });
     try {
       return fn();
     } finally {
@@ -497,8 +594,10 @@ export class World {
   }
 
   emit(e: Omit<WorldEvent, 'id' | 'at'> & { at?: number }): WorldEvent {
-    const tool = this.toolStack.at(-1);
-    if (tool && e.data?.tool === undefined) e = { ...e, data: { ...e.data, tool } };
+    const top = this.toolStack.at(-1);
+    if (top && e.data?.tool === undefined) e = { ...e, data: { ...e.data, tool: top.tool } };
+    // What a tool emits is the acting being's (#187), unless the event already says whose it is.
+    if (top && e.being === undefined && top.being !== MURMEL) e = { ...e, being: top.being };
     const event = insertEvent(this.db, { ...e, at: e.at ?? Date.now() });
     for (const l of this.listeners) l({ kind: 'event', event });
     return event;
@@ -535,7 +634,8 @@ export class World {
     return path;
   }
 
-  private lastVisitorWakeAt = 0;
+  /** When a visitor last woke each being (#187: each its own). */
+  private readonly lastVisitorWakeAt = new Map<BeingId, number>();
 
   /**
    * A visitor speaking can wake a sleeping being (#219), at most once per `minGapMs`. The caller says whether it
@@ -543,26 +643,27 @@ export class World {
    */
   wakeForVisitor(now: number, minGapMs: number, mayThink: boolean, being: BeingId = MURMEL): boolean {
     const a = this.body(being);
-    if (a.mode !== 'sleeping' || !mayThink || now - this.lastVisitorWakeAt < minGapMs) return false;
-    this.lastVisitorWakeAt = now;
+    if (a.mode !== 'sleeping' || !mayThink || this.dormant.has(being)) return false;
+    if (now - (this.lastVisitorWakeAt.get(being) ?? 0) < minGapMs) return false;
+    this.lastVisitorWakeAt.set(being, now);
     a.mode = 'awake';
     a.sleepUntil = 0;
     this.agentChanged();
-    this.emit({ type: 'woke', actor: 'world', text: `${a.identity.name || 'It'} is woken by a visitor speaking nearby.` });
+    this.emit({ type: 'woke', actor: 'world', text: `${a.identity.name || 'It'} is woken by a visitor speaking nearby.`, ...whose(being) });
     return true;
   }
 
   /** Advance the simulation by dt milliseconds. */
   tick(dtMs: number, now = Date.now()): void {
     const dt = dtMs / 1000;
-    for (const a of this.beings.values()) this.tickBody(a, dt, now);
+    for (const [id, a] of this.beings) if (!this.dormant.has(id)) this.tickBody(id, a, dt, now);
     this.growPlants(now);
     this.regrowWild(now);
     this.agentChanged();
   }
 
   /** One being's needs, sleep and travel. */
-  private tickBody(a: AgentState, dt: number, now: number): void {
+  private tickBody(being: BeingId, a: AgentState, dt: number, now: number): void {
     const n = a.needs;
 
     if (a.mode === 'awake') {
@@ -573,10 +674,10 @@ export class World {
       n.satiety -= (SATIETY_DRAIN / 2) * dt;
       if (now >= a.sleepUntil) {
         a.mode = 'awake';
-        this.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name || 'It'} wakes up.` });
+        this.emit({ type: 'woke', actor: 'agent', text: `${a.identity.name || 'It'} wakes up.`, ...whose(being) });
       }
     }
-    const rest = this.comforting(a.locationId) ? MOOD_REST_COMFORT : MOOD_REST;
+    const rest = this.comforting(a.locationId, being) ? MOOD_REST_COMFORT : MOOD_REST;
     n.mood += (rest - n.mood) * Math.min(1, MOOD_RELAX * dt);
     if (n.satiety < 0.15) n.mood -= 0.00002 * dt;
     if (n.energy < 0.1) n.mood -= 0.00002 * dt;
@@ -584,7 +685,7 @@ export class World {
     n.satiety = clamp(n.satiety, 0, 1);
     n.mood = clamp(n.mood, -1, 1);
 
-    if (a.travel && a.mode === 'awake') this.advanceTravel(a, dt);
+    if (a.travel && a.mode === 'awake') this.advanceTravel(being, a, dt);
   }
 
   private growPlants(now: number): void {
@@ -603,20 +704,30 @@ export class World {
             actor: 'world',
             text: `A ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has fully grown. Its first ${g.yields.name} come in about ${g.yieldEveryHours} hours.`,
             data: { plantId: p.id },
+            ...whose(p.by),
           });
         }
         p.growth = growth;
       } else if (now - p.lastYieldAt >= g.yieldEveryHours * 3600_000) {
         p.lastYieldAt = now;
-        if (this.itemsAt(p.locationId).length >= MAX_ITEMS_PER_LOCATION) continue;
+        if (this.itemsAt(p.locationId, ownerOf(p)).length >= MAX_ITEMS_PER_LOCATION) continue;
         const id = `p-${now.toString(36)}-${p.id.slice(-4)}`;
-        this.items.set(id, { id, ...g.yields, locationId: p.locationId, heldByAgent: false, origin: 'plant', createdAt: now });
+        this.items.set(id, {
+          id,
+          ...g.yields,
+          locationId: p.locationId,
+          heldByAgent: false,
+          origin: 'plant',
+          createdAt: now,
+          ...(p.by ? { by: p.by } : {}),
+        });
         itemsChanged = true;
         this.emit({
           type: 'grew',
           actor: 'world',
           text: `Your ${p.kind.replace('_', ' ')} at ${this.loc(p.locationId).name} has new food: ${g.yields.name}.`,
           data: { itemId: id, plantId: p.id },
+          ...whose(p.by),
         });
       }
     }
@@ -643,11 +754,12 @@ export class World {
   }
 
   /** Home, a place it founded, or somewhere with something it built or grew. */
-  private comforting(locationId: string): boolean {
-    if (locationId === 'burrow') return true;
-    if (this.locations.get(locationId)?.foundedAt) return true;
-    if (this.structuresAt(locationId).length) return true;
-    return this.plantsAt(locationId).some((p) => p.growth >= 1);
+  private comforting(locationId: string, being: BeingId = MURMEL): boolean {
+    // Its home, and what it built or grew (#187: its own, so another being's building never moves its mood).
+    if (locationId === (this.body(being).home ?? 'burrow')) return true;
+    if (being === MURMEL && this.locations.get(locationId)?.foundedAt) return true;
+    if (this.structuresAt(locationId, being).length) return true;
+    return this.plantsAt(locationId, being).some((p) => p.growth >= 1);
   }
 
   /**
@@ -663,9 +775,13 @@ export class World {
     return waiting ? 0 : Math.max(0, next - now);
   }
 
-  foodOutlook(now = Date.now()): Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> {
+  foodOutlook(
+    now = Date.now(),
+    being: BeingId = MURMEL,
+  ): Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> {
     const out: Array<{ source: 'plant' | 'wild'; name: string; locationId: string; readyInMs: number; growth?: number }> = [];
-    for (const p of this.plants.values())
+    for (const p of this.plants.values()) {
+      if (ownerOf(p) !== being) continue; // its own plants (#187)
       out.push({
         source: 'plant',
         name: p.kind.replace('_', ' '),
@@ -673,46 +789,58 @@ export class World {
         readyInMs: this.plantFoodInMs(p, now),
         growth: p.growth,
       });
-    for (const w of WILD_FOOD) {
-      const ripe = this.itemsAt(w.locationId).some((i) => i.kind === w.kind && i.origin === 'world');
+    }
+    for (const w of wildFor(being, this.body(being).home)) {
+      const ripe = this.itemsAt(w.locationId, being).some((i) => i.kind === w.kind && i.origin === 'world');
       out.push({
         source: 'wild',
         name: w.name,
         locationId: w.locationId,
-        readyInMs: ripe ? 0 : Math.max(0, this.lastWildAt[w.kind] + w.everyHours * 3600_000 - now),
+        readyInMs: ripe ? 0 : Math.max(0, (this.lastWildAt[w.key] ?? now) + w.everyHours * 3600_000 - now),
       });
     }
     return out.sort((x, y) => x.readyInMs - y.readyInMs);
   }
 
   private regrowWild(now: number): void {
-    for (const w of WILD_FOOD) {
-      const here = this.itemsAt(w.locationId);
-      if (here.some((i) => i.kind === w.kind && i.origin === 'world')) {
-        this.lastWildAt[w.kind] = now; // one at a time: the next starts growing once this one is taken
-        continue;
+    // Each being's own wild food (#187): Murmel's in the garden, another's at its home once it is born.
+    for (const [being, a] of this.beings) {
+      if (being !== MURMEL && (a.mode === 'unborn' || this.dormant.has(being))) continue;
+      for (const w of wildFor(being, a.home)) {
+        const here = this.itemsAt(w.locationId, being);
+        if (here.some((i) => i.kind === w.kind && i.origin === 'world')) {
+          this.lastWildAt[w.key] = now; // one at a time: the next starts growing once this one is taken
+          continue;
+        }
+        if (now - (this.lastWildAt[w.key] ??= now) < w.everyHours * 3600_000) continue;
+        if (here.length >= MAX_ITEMS_PER_LOCATION) continue;
+        this.lastWildAt[w.key] = now;
+        const id = `w-${now.toString(36)}-${w.idSuffix}`;
+        this.items.set(id, {
+          id,
+          kind: w.kind,
+          name: w.name,
+          description: w.description,
+          locationId: w.locationId,
+          heldByAgent: false,
+          origin: 'world',
+          createdAt: now,
+          ...(w.by ? { by: w.by } : {}),
+        });
+        const what = w.kind === 'berry' ? 'Wild berries have ripened' : 'Wild seeds have gathered';
+        this.emit({
+          type: 'grew',
+          actor: 'world',
+          text: `${what} in ${this.loc(w.locationId).name}.`,
+          data: { itemId: id },
+          ...whose(being),
+        });
+        this.itemsChanged();
       }
-      if (now - this.lastWildAt[w.kind] < w.everyHours * 3600_000) continue;
-      if (here.length >= MAX_ITEMS_PER_LOCATION) continue;
-      this.lastWildAt[w.kind] = now;
-      const id = `w-${now.toString(36)}-${w.kind}`;
-      this.items.set(id, {
-        id,
-        kind: w.kind,
-        name: w.name,
-        description: w.description,
-        locationId: w.locationId,
-        heldByAgent: false,
-        origin: 'world',
-        createdAt: now,
-      });
-      const what = w.kind === 'berry' ? 'Wild berries have ripened' : 'Wild seeds have gathered';
-      this.emit({ type: 'grew', actor: 'world', text: `${what} in ${this.loc(w.locationId).name}.`, data: { itemId: id } });
-      this.itemsChanged();
     }
   }
 
-  private advanceTravel(a: AgentState, dt: number): void {
+  private advanceTravel(being: BeingId, a: AgentState, dt: number): void {
     const t = a.travel!;
     let remaining = SPEED[a.identity.form.locomotion] * dt;
     // Bounded loop: float rounding can leave `remaining` at a tiny value that never reaches 0.
@@ -740,7 +868,7 @@ export class World {
     if (t.leg >= t.path.length - 1) {
       a.travel = null;
       const here = this.loc(a.locationId);
-      this.emit({ type: 'arrived', actor: 'agent', text: `Arrived at ${here.name}.`, data: { locationId: here.id } });
+      this.emit({ type: 'arrived', actor: 'agent', text: `Arrived at ${here.name}.`, data: { locationId: here.id }, ...whose(being) });
     }
   }
 

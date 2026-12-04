@@ -1,8 +1,9 @@
 // Its body and mind: moving, holding and eating things, speaking, its journal, memory, goal, sleep, thinking mode and form.
 import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../../shared/form.js';
-import { type AgentState, type ThinkingMode } from '../../../../shared/types.js';
+import { MURMEL, type BeingId } from '../../../../shared/beings.js';
+import { type AgentState, type Item, type ThinkingMode } from '../../../../shared/types.js';
 import { EDIBLE_KINDS } from '../map.js';
-import { type World } from '../world.js';
+import { perceives, type World } from '../world.js';
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
 
 export const FORM_CHANGE_COOLDOWN_MS = 24 * 3600 * 1000;
@@ -37,7 +38,7 @@ export const beingTools: Tool[] = [
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, properties: {} },
     },
-    run: ({ world, agent }) => okr(describeHere(world, agent)),
+    run: ({ world, agent, being }) => okr(describeHere(world, agent, being)),
   },
   {
     def: {
@@ -46,12 +47,13 @@ export const beingTools: Tool[] = [
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the item') } },
     },
-    run: ({ world, agent: a, input, name }) => {
+    run: ({ being, world, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
-      if (!it || it.heldByAgent || it.locationId !== a.locationId) return fail('that item is not here');
-      if (world.heldItems().length >= 5) return fail('you cannot carry more than 5 things');
+      if (!it || it.heldByAgent || it.locationId !== a.locationId || !perceives(being, it)) return fail('that item is not here');
+      if (world.heldItems(being).length >= 5) return fail('you cannot carry more than 5 things');
       it.heldByAgent = true;
       it.locationId = null;
+      if (being !== MURMEL) it.heldBy = being; // each being carries its own (#187)
       world.itemsChanged();
       world.emit({ type: 'picked_up', actor: 'agent', text: `${name} picks up the ${it.name}.`, data: { itemId: it.id } });
       return okr(`you are holding the ${it.name}`);
@@ -69,10 +71,10 @@ export const beingTools: Tool[] = [
         properties: { item_id: str('id of the held item') },
       },
     },
-    run: ({ world, agent: a, input, name }) => {
+    run: ({ being, world, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
-      if (!it || !it.heldByAgent) return fail('you are not holding that');
-      it.heldByAgent = false;
+      if (!it || !holds(being, it)) return fail('you are not holding that');
+      putDown(being, it);
       it.locationId = a.locationId;
       world.itemsChanged();
       world.emit({ type: 'dropped', actor: 'agent', text: `${name} puts down the ${it.name}.`, data: { itemId: it.id } });
@@ -88,7 +90,8 @@ export const beingTools: Tool[] = [
     },
     run: ({ being, world, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
-      if (!it || !(it.heldByAgent || it.locationId === a.locationId)) return fail('that item is not here');
+      const here = !it?.heldByAgent && it?.locationId === a.locationId && perceives(being, it);
+      if (!it || !(holds(being, it) || here)) return fail('that item is not here');
       if (!EDIBLE_KINDS.has(it.kind)) return fail(`the ${it.name} is not edible`);
       world.items.delete(it.id);
       a.needs.satiety = Math.min(1, a.needs.satiety + 0.35);
@@ -261,9 +264,19 @@ export const beingTools: Tool[] = [
   },
 ];
 
-function describeHere(world: World, agent: AgentState): string {
+/** Whether this being is holding the item (#187: each being its own; items from before beings had ids are Murmel's). */
+export const holds = (being: BeingId, it: Item): boolean => it.heldByAgent && (it.heldBy ?? MURMEL) === being;
+
+/** Lets go of a held item. What another being puts down stays its own (#187); what Murmel puts down reads as before. */
+export function putDown(being: BeingId, it: Item): void {
+  it.heldByAgent = false;
+  delete it.heldBy;
+  if (being !== MURMEL) it.by = being;
+}
+
+function describeHere(world: World, agent: AgentState, being: BeingId): string {
   const here = world.loc(agent.locationId);
-  const items = world.itemsAt(here.id);
+  const items = world.itemsAt(here.id, being);
   const itemText = items.length
     ? items.map((i) => `- [${i.id}] ${i.name}: ${i.description}${i.fromVisitor ? ` (left by ${i.fromVisitor})` : ''}`).join('\n')
     : '- nothing';

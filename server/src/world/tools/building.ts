@@ -18,6 +18,9 @@ import {
   type Compass,
 } from '../world.js';
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
+import { MURMEL } from '../../../../shared/beings.js';
+import { ownerOf } from '../world.js';
+import { holds } from './being.js';
 
 export const FOUND_ENERGY_COST = 0.35;
 export const FOUND_COOLDOWN_MS = 48 * 3600_000;
@@ -61,7 +64,7 @@ export const buildingTools: Tool[] = [
       if (!HEX.test(color)) return fail('color must look like #a1b2c3');
       if (NO_LINKS.test(bname + ' ' + description)) return fail('no links or addresses in the world');
       if (world.structuresAt(a.locationId).length >= MAX_STRUCTURES_PER_LOCATION) return fail('there is no room left to build here');
-      const builtToday = [...world.structures.values()].filter((st) => now - st.builtAt < 86400_000).length;
+      const builtToday = [...world.structures.values()].filter((st) => ownerOf(st) === being && now - st.builtAt < 86400_000).length;
       if (builtToday >= MAX_BUILDS_PER_DAY) return fail('you have built enough today');
       if (a.needs.energy < BUILD_ENERGY_COST) return fail('you are too tired to build');
       const slot = world.freeSlot(a.locationId);
@@ -76,6 +79,7 @@ export const buildingTools: Tool[] = [
         locationId: a.locationId,
         slot,
         builtAt: now,
+        ...(being !== MURMEL ? { by: being } : {}),
       });
       world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
@@ -120,7 +124,7 @@ export const buildingTools: Tool[] = [
       const d = validateDesign(input.parts, STRUCTURE_LIMITS);
       if (!d.ok) return fail(d.error);
       if (world.structuresAt(a.locationId).length >= MAX_STRUCTURES_PER_LOCATION) return fail('there is no room left to build here');
-      const builtToday = [...world.structures.values()].filter((st) => now - st.builtAt < 86400_000).length;
+      const builtToday = [...world.structures.values()].filter((st) => ownerOf(st) === being && now - st.builtAt < 86400_000).length;
       if (builtToday >= MAX_BUILDS_PER_DAY) return fail('you have built enough today');
       if (a.needs.energy < BUILD_ENERGY_COST) return fail('you are too tired to build');
       const slot = world.freeSlot(a.locationId);
@@ -137,6 +141,7 @@ export const buildingTools: Tool[] = [
         locationId: a.locationId,
         slot,
         builtAt: now,
+        ...(being !== MURMEL ? { by: being } : {}),
       });
       world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
@@ -329,15 +334,24 @@ export const buildingTools: Tool[] = [
     run: ({ being, world, memory, now, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
       const kind = String(input.kind ?? '') as PlantKind;
-      if (!it || !it.heldByAgent) return fail('you are not holding that');
+      if (!it || !holds(being, it)) return fail('you are not holding that');
       if (it.kind !== 'seed') return fail('only seeds can be planted');
       if (!(PLANT_KINDS as readonly string[]).includes(kind)) return fail(`kind must be one of ${PLANT_KINDS.join(', ')}`);
       if (world.plantsAt(a.locationId).length >= MAX_PLANTS_PER_LOCATION) return fail('there is no room for more plants here');
       const slot = world.freeSlot(a.locationId);
       if (slot === null) return fail('there is no room left here');
       world.items.delete(it.id);
-      const id = `pl-${now.toString(36)}`;
-      world.plants.set(id, { id, kind, locationId: a.locationId, slot, plantedAt: now, growth: 0, lastYieldAt: now });
+      const id = `pl-${now.toString(36)}${being === MURMEL ? '' : `-${being}`}`; // two beings can act in the same ms (#187)
+      world.plants.set(id, {
+        id,
+        kind,
+        locationId: a.locationId,
+        slot,
+        plantedAt: now,
+        growth: 0,
+        lastYieldAt: now,
+        ...(being !== MURMEL ? { by: being } : {}),
+      });
       world.standClear();
       world.itemsChanged();
       world.worldChanged();

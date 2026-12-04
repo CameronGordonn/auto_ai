@@ -112,6 +112,8 @@ export interface Structure {
   locationId: string;
   slot: number; // position index around the location
   builtAt: number;
+  /** The being that built it (#187), when not Murmel. */
+  by?: string;
 }
 
 export const PLANT_KINDS = ['berry_bush', 'flower', 'seed_grass'] as const;
@@ -126,6 +128,8 @@ export interface Plant {
   plantedAt: number;
   growth: number; // 0..1; mature at 1
   lastYieldAt: number;
+  /** The being that planted it (#187), when not Murmel. */
+  by?: string;
 }
 
 /** What the world remembers about a visitor (by display name). */
@@ -146,6 +150,10 @@ export interface Item {
   description: string;
   locationId: string | null; // null while held by the agent
   heldByAgent: boolean;
+  /** Which being holds it (#187), while held; left out for Murmel. */
+  heldBy?: string;
+  /** The being that made or last put it down (#187), when that is not Murmel: the others don't perceive it yet (#188). */
+  by?: string;
   origin: ItemOrigin;
   fromVisitor?: string; // visitor display name
   forVisitor?: string; // a note or gift the being left for a specific visitor
@@ -182,6 +190,8 @@ export interface AgentState {
   sleepUntil: number; // epoch ms
   thinkingMode: ThinkingMode;
   lastSaid: { text: string; at: number } | null;
+  /** Where it was born and rests best (#187); left out for Murmel, whose home is the Burrow. */
+  home?: string;
 }
 
 export type WorldEventType =
@@ -215,6 +225,8 @@ export interface WorldEvent {
   actor: 'agent' | 'visitor' | 'world';
   text: string;
   data?: Record<string, unknown>;
+  /** The being it is about or that acted (#187); left out for Murmel's, so its events read as they always have. */
+  being?: string;
 }
 
 // ---------- Weather ----------
@@ -264,5 +276,6 @@ export type ServerMessage =
 
 export type ClientMessage =
   | { type: 'hello'; visitorName?: string }
-  | { type: 'chat'; text: string }
+  /** `to`: the being the visitor is following or nearest (#187); Murmel when unset. */
+  | { type: 'chat'; text: string; to?: string }
   | { type: 'offering'; locationId: string; kind: string; name: string; description: string };
