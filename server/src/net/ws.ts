@@ -47,9 +47,12 @@ export function attachWebSocket(
   server: Server,
   world: World,
   count?: (key: 'visits' | 'chat' | 'offering') => void,
+  /** Whether the being may think right now (the ledger's gate); a visitor's chat only wakes it when this is true. */
+  mayThink: () => boolean = () => true,
 ): { broadcast: (m: ServerMessage) => void; count: () => number; close: () => void } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
+  const visitorWakeGapMs = envNumber(process.env, 'VISITOR_WAKE_MIN_GAP_MIN', 60) * 60_000;
   const visitors = new Set<Visitor>();
   // Rate limits are per IP so reconnecting doesn't reset them.
   const lastByIp = new Map<string, { chat: number; offering: number }>();
@@ -156,6 +159,7 @@ export function attachWebSocket(
         if (now - limits.chat < CHAT_GAP_MS) return send(ws, systemNote('Give it a moment before speaking again.'));
         limits.chat = now;
         if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
+        world.wakeForVisitor(now, visitorWakeGapMs, mayThink());
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name } });
         world.feelMet(0.02, now);
         tally('chat');

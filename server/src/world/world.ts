@@ -493,6 +493,23 @@ export class World {
     return path;
   }
 
+  private lastVisitorWakeAt = 0;
+
+  /**
+   * A visitor speaking can wake a sleeping being (#219), at most once per `minGapMs`. The caller says whether it
+   * may think at all (not hibernating, under the daily cap). Returns whether it woke. What it does next is its own.
+   */
+  wakeForVisitor(now: number, minGapMs: number, mayThink: boolean): boolean {
+    const a = this.agent;
+    if (a.mode !== 'sleeping' || !mayThink || now - this.lastVisitorWakeAt < minGapMs) return false;
+    this.lastVisitorWakeAt = now;
+    a.mode = 'awake';
+    a.sleepUntil = 0;
+    this.agentChanged();
+    this.emit({ type: 'woke', actor: 'world', text: `${a.identity.name || 'It'} is woken by a visitor speaking nearby.` });
+    return true;
+  }
+
   /** Advance the simulation by dt milliseconds. */
   tick(dtMs: number, now = Date.now()): void {
     const dt = dtMs / 1000;
