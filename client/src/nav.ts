@@ -29,6 +29,15 @@ export class CameraNav {
     controls.addEventListener('start', () => (this.flight = null));
   }
 
+  /** Called as a flight begins (Find, Overview, a place), before the camera is read: walking hands the camera back here. */
+  beforeFlight: (() => void) | null = null;
+
+  /** Drop any flight and stop following, so something else (walking) can take the camera. */
+  release() {
+    this.flight = null;
+    this.setFollowing(false);
+  }
+
   onFollowChange(fn: (following: boolean) => void) {
     this.listeners.push(fn);
   }
@@ -41,6 +50,7 @@ export class CameraNav {
 
   /** Fly to a point, ending `distance` away at a comfortable angle, keeping the current compass direction. */
   flyTo(to: () => THREE.Vector3, distance: number, follow: boolean, elevation = 0.6) {
+    this.beforeFlight?.();
     const dir = this.camera.position.clone().sub(this.controls.target).setY(0);
     if (dir.lengthSq() < 1e-6) dir.set(1, 0, 1);
     dir.normalize();
