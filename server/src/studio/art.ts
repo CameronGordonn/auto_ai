@@ -1,3 +1,5 @@
+import { dropOffCanvasShapes } from './offcanvas.js';
+
 // Generative art as data: the being writes a small JSON drawing program; we render it to SVG.
 // Nothing the model writes is ever parsed as markup or executed, so the output can't carry script.
 
@@ -197,7 +199,7 @@ export function renderArt(program: unknown): ArtResult {
     const ctx: Ctx = { counter: { n: 0, bytes: 0 }, hue: 0, opacity: 1 };
     const body = p.nodes.map((n) => renderNode(n, ctx, 0)).join('');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} ${CANVAS}" width="${CANVAS}" height="${CANVAS}"><rect width="${CANVAS}" height="${CANVAS}" fill="${bg === 'none' ? '#ffffff' : bg}"/>${body}</svg>`;
-    return { ok: true, svg, nodeCount: ctx.counter.n };
+    return { ok: true, svg: dropOffCanvasShapes(svg), nodeCount: ctx.counter.n };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

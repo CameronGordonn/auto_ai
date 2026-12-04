@@ -287,7 +287,8 @@ describe('art and music resource limits', () => {
     expect(renderArt({ background: '#000000', nodes: [{ type: 'path', d: 'M0 0" onload="x' }] }).ok).toBe(false);
     expect(renderArt({ background: '#000000', nodes: [{ type: 'circle', cx: '1"/><x', cy: 1, r: 1 }] }).ok).toBe(false);
     const huge = renderArt({ background: '#000000', nodes: [{ type: 'circle', cx: 1e308, cy: 1, r: 1 }] }); // clamped, not rejected
-    expect(huge.ok && huge.svg).toContain('cx="4000"');
+    expect(huge.ok).toBe(true); // the clamped circle sits far off the canvas, so it is dropped
+    expect(huge.ok && huge.svg).not.toMatch(/e\+|Infinity|NaN/);
   });
 
   it('bounds music', () => {

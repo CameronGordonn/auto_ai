@@ -1,6 +1,7 @@
 // Turns a stored artifact into downloadable files for a store or repo.
 import { Resvg } from '@resvg/resvg-js';
 import type { Artifact, CodeFile } from './artifacts.js';
+import { dropOffCanvasShapes } from './offcanvas.js';
 import { coverPng } from './cover.js';
 import { writingPdf } from './pdf.js';
 import { scoreToWav } from './synth.js';
@@ -21,9 +22,14 @@ export function slug(s: string): string {
   );
 }
 
-/** Print-quality PNG from the being's SVG (square canvas). */
+/**
+ * Print-quality PNG from the being's SVG (square canvas). Translucent shapes wholly off the canvas are dropped first,
+ * since resvg panics on them and that aborts the process (#228).
+ */
 export function svgToPng(svg: string, width = 3000): Buffer {
-  return Buffer.from(new Resvg(svg, { fitTo: { mode: 'width', value: width }, background: '#ffffff' }).render().asPng());
+  return Buffer.from(
+    new Resvg(dropOffCanvasShapes(svg), { fitTo: { mode: 'width', value: width }, background: '#ffffff' }).render().asPng(),
+  );
 }
 
 export function writingMarkdown(a: Artifact, disclosure = ''): string {
