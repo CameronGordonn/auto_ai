@@ -118,14 +118,16 @@ $('overview').addEventListener('click', () => nav.overview());
 const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (isTyping(e)) return void (e.target as HTMLElement).blur?.();
+    const open = overlayOpen();
     closeOverlays();
-    if (walker.active && !escReleasedMouse()) exitWalk();
+    if (!open && walker.active && !escReleasedMouse()) exitWalk();
     return;
   }
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') nav.findBeing(near());
   if (e.key === 'o' || e.key === 'O') nav.overview();
-  if (e.key === 'v' || e.key === 'V') toggleWalk();
+  if ((e.key === 'v' || e.key === 'V') && !overlayOpen()) toggleWalk();
   if (e.key === 'm' || e.key === 'M') setPanelOpen(document.body.classList.contains('panel-closed'));
 });
 nav.bindKeys(isTyping);
@@ -165,6 +167,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!t.closest('.pop, #nav-buttons, #support, #welcome-support')) togglePop('', false);
   if (!t.closest('#map-slot')) minimap.setExpanded(false);
 });
+const overlayOpen = () => !$('welcome').hidden || !$('support-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
 function closeOverlays() {
   togglePop('', false);
   showWelcome(false);
@@ -808,7 +811,10 @@ function lockPointer() {
   }
 }
 document.addEventListener('pointerlockchange', () => {
-  if (!pointerLocked()) unlockedAt = performance.now();
+  if (!pointerLocked()) {
+    unlockedAt = performance.now();
+    walkKeys.clear();
+  }
 });
 /** Esc lets go of the mouse first; only a further Esc leaves walking. */
 const escReleasedMouse = () => performance.now() - unlockedAt < 250;
@@ -844,6 +850,7 @@ addEventListener('keyup', (e) => {
   if (walker.active && e.key === ' ' && !isTyping(e)) e.preventDefault();
 });
 addEventListener('blur', () => walkKeys.clear());
+document.addEventListener('visibilitychange', () => document.hidden && walkKeys.clear());
 
 // Touch: Jump (Up in flight; two quick taps switch flight) and Down.
 const holdButton = (id: string, on: (down: boolean) => void) => {

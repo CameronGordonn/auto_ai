@@ -167,11 +167,12 @@ export class Walker {
     this.vy = on ? 3 : 0; // a small lift off the ground, or a fall from where it is
   }
 
-  /** Call when Space goes down (not on key repeat). Returns true when a second tap switched flight. */
+  /** Call when Space goes down (not on key repeat). Returns true when a second tap turned flight on. */
   tapSpace(now: number): boolean {
     if (now - this.lastTap <= WALK.doubleTap) {
       this.lastTap = -Infinity;
-      this.setFly(!this.fly);
+      if (this.fly) return false; // leave flight with the Fly button, or by landing
+      this.setFly(true);
       return true;
     }
     this.lastTap = now;
@@ -213,13 +214,17 @@ export class Walker {
     this.steer(dt, wishX * speed, wishZ * speed, this.grounded ? WALK.groundK : WALK.airK);
 
     // Move, sliding along whatever is in the way.
-    const nx = this.x + this.vx * dt;
-    const nz = this.z + this.vz * dt;
-    const [ax, az] = this.tryMove(nx, nz, w);
-    this.vx = (ax - this.x) / dt;
-    this.vz = (az - this.z) / dt;
-    this.x = ax;
-    this.z = az;
+    // In substeps of at most 0.3 m, so a fast step can't jump over a small solid.
+    const x0 = this.x;
+    const z0 = this.z;
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.3));
+    for (let i = 0; i < steps; i++) {
+      const [ax, az] = this.tryMove(this.x + (this.vx * dt) / steps, this.z + (this.vz * dt) / steps, w);
+      this.x = ax;
+      this.z = az;
+    }
+    this.vx = (this.x - x0) / dt;
+    this.vz = (this.z - z0) / dt;
 
     // A jump pressed just before landing still counts.
     const pressed = input.jump && !this.jumpWas;
@@ -295,8 +300,18 @@ export class Walker {
     // Never below the ground (or the sea's surface).
     const floor = Math.max(w.heightAt(this.x, this.z), WALK.waterLevel) + WALK.clearance;
     if (this.y < floor) {
+      const landing = this.vy < 0 && w.heightAt(this.x, this.z) >= WALK.waterLevel;
       this.y = floor;
       this.vy = Math.max(0, this.vy);
+      if (landing) this.land(w);
     }
+  }
+
+  /** Touching the ground while descending ends flight. */
+  private land(w: WalkWorld) {
+    this.fly = false;
+    this.vy = 0;
+    this.grounded = false; // walkStep settles onto the ground
+    this.y = Math.max(this.y, w.heightAt(this.x, this.z));
   }
 }

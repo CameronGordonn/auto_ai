@@ -273,8 +273,18 @@ describe('the island edge', () => {
   });
 });
 
+describe('fast movement', () => {
+  it('sprinting at the slowest frame rate never tunnels through a small solid', () => {
+    const post: Circle = { x: 0, z: -6, r: 0.3 };
+    const world = island([post]);
+    const w = start(world);
+    for (let i = 0; i < 40; i++) w.update(0.1, press({ fwd: 1, sprint: true }), world);
+    expect(w.z).toBeGreaterThan(post.z);
+  });
+});
+
 describe('flying', () => {
-  it('double-tapping Space switches flight on and off', () => {
+  it('double-tapping Space switches flight on, and never off', () => {
     const world = island();
     const w = start(world);
     expect(w.tapSpace(10)).toBe(false);
@@ -283,7 +293,16 @@ describe('flying', () => {
     expect(w.fly).toBe(true);
     expect(w.tapSpace(10.4)).toBe(false); // a fresh first tap, not a third
     expect(w.fly).toBe(true);
-    expect(w.tapSpace(10.6)).toBe(true);
+    expect(w.tapSpace(10.6)).toBe(false);
+    expect(w.fly).toBe(true);
+  });
+
+  it('lands on touching the ground while descending', () => {
+    const world = island();
+    const w = start(world);
+    w.setFly(true);
+    run(w, world, press({ jump: true }), 1);
+    run(w, world, press({ down: true }), 6);
     expect(w.fly).toBe(false);
   });
 
@@ -340,7 +359,7 @@ describe('flying', () => {
     w.setFly(true);
     for (let i = 0; i < 300; i++) {
       w.update(1 / 60, press({ fwd: 1, down: true }), hill);
-      expect(w.y).toBeGreaterThanOrEqual(Math.max(hill.heightAt(w.x, w.z), WALK.waterLevel) - 1e-9);
+      expect(w.y).toBeGreaterThanOrEqual(Math.max(hill.heightAt(w.x, w.z), WALK.waterLevel) - 0.25); // landing ends flight; walking settles within 0.25
     }
     const sea = island([], () => -5);
     const s = start(sea);
