@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../server/src/db';
 import { Ledger } from '../server/src/economy/ledger';
-import { AWAKE_MOMENTS_PER_DAY, systemPrompt } from '../server/src/brain/prompt';
+import { awakeDays, systemPrompt } from '../server/src/brain/prompt';
 import { World } from '../server/src/world/world';
 
 const T0 = 1_800_000_000_000;
@@ -26,7 +26,9 @@ describe('what a moment costs, as facts', () => {
     expect(mc.quick).toBeCloseTo((c1 + c2) / 2, 10);
     expect(mc.deep).toBeCloseTo(c3, 10);
     expect(mc.normal).toBeUndefined();
-    expect(AWAKE_MOMENTS_PER_DAY).toBe(480);
+    // 270 s quiet gap: 8 h is ~107 moments, not 480.
+    expect(awakeDays(10, 0.001, 270_000)).toBe(Math.floor(10 / ((0.001 * (8 * 3600)) / 270)));
+    expect(awakeDays(10, 0.001, 60_000)).toBe(20);
   });
 
   it('keeps the sleep wording to facts, with no advice either way', () => {

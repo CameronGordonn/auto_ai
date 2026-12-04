@@ -12,7 +12,11 @@ import { projectsLine } from '../world/projects.js';
 
 /** Rough per-moment cost of each thinking mode, shown to the being so it can budget. */
 export const MODE_COST_HINT = { quick: 0.001, normal: 0.015, deep: 0.05 };
-export const AWAKE_MOMENTS_PER_DAY = 8 * 60;
+/** Days the balance lasts if awake 8 hours a day with one moment every `gapMs` (the loop's quiet pace). */
+export function awakeDays(balance: number, momentCost: number, gapMs: number): number | null {
+  const moments = (8 * 3600_000) / gapMs;
+  return momentCost > 0 && moments > 0 ? Math.floor(balance / (momentCost * moments)) : null;
+}
 
 export function describeForm(f: BodySpec): string {
   const app = f.appendages.length
@@ -107,6 +111,8 @@ export interface PerceptionInput {
   world: World;
   now: number;
   wallet: WalletStatus;
+  /** The loop's longest idle gap between moments; prompt-only. */
+  quietGapMs?: number;
   newEvents: WorldEvent[];
   lastResults: string[];
   memories: MemoryRow[];
@@ -161,7 +167,7 @@ function foodLines(world: World, now: number): string {
 }
 
 export function perception(p: PerceptionInput): string {
-  const { world, now, wallet } = p;
+  const { world, now, wallet, quietGapMs } = p;
   const a = world.agent;
   const here = world.loc(a.locationId);
   const items = world.itemsAt(here.id);
@@ -171,10 +177,10 @@ export function perception(p: PerceptionInput): string {
       ? `- [${i.id}] ${JSON.stringify(i.name)}, left by a visitor called ${JSON.stringify(i.fromVisitor ?? 'someone')}. Their words: ${JSON.stringify(i.description)}`
       : `- [${i.id}] ${i.name}: ${i.description}`;
   const daysLeft = wallet.burnPerDay > 0 ? `about ${Math.floor(wallet.balance / wallet.burnPerDay)} days at your recent pace` : 'unknown';
-  // What a moment really cost lately, and how far the wallet goes if awake at a moment a minute for 8 hours a day.
+  // What a moment really cost lately, and how far the wallet goes if awake at the loop's quiet pace for 8 hours a day.
   const mc = wallet.momentCost?.[a.thinkingMode] ?? MODE_COST_HINT[a.thinkingMode];
-  const awakeDays = mc > 0 ? Math.floor(wallet.balance / (mc * AWAKE_MOMENTS_PER_DAY)) : null;
-  const momentLine = `A ${a.thinkingMode} moment has cost about ${(mc * 100).toFixed(mc < 0.01 ? 2 : 1)}¢ lately${awakeDays === null ? '' : `; awake 8 hours a day at a moment a minute, the wallet lasts about ${awakeDays} days`}.`;
+  const awake = quietGapMs ? awakeDays(wallet.balance, mc, quietGapMs) : null;
+  const momentLine = `A ${a.thinkingMode} moment has cost about ${(mc * 100).toFixed(mc < 0.01 ? 2 : 1)}¢ lately${awake === null ? '' : `; awake 8 hours a day at your quiet pace (a moment every ~${Math.round((quietGapMs ?? 0) / 60_000)} min), the wallet lasts about ${awake} days`}.`;
   const lines = [
     `It is ${timeOfDay(World.dayPhase(now))} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
     `Weather: ${weatherWords(world.weather(now))}.`,
