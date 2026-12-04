@@ -363,7 +363,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
 
-  const net = attachWebSocket(server, world, (k) => metrics.bump(k));
+  const net = attachWebSocket(
+    server,
+    world,
+    (k) => metrics.bump(k),
+    () => ledger.canThink().ok,
+  );
 
   // Push changes to clients: events immediately, agent state throttled, items on change.
   let agentDirty = false;

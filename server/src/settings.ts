@@ -24,6 +24,7 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
   // the brain's pace (brain/loop.ts); 0 would mean a moment on every 250 ms tick
   THINK_INTERVAL_S: { min: 1 },
   IDLE_MAX_INTERVAL_S: { min: 1 },
+  VISITOR_WAKE_MIN_GAP_MIN: { min: 0 }, // a visitor's chat may wake it at most this often
   REFLECT_MIN_ACTIONS: { min: 1, integer: true },
   // the model client (llm/)
   ANTHROPIC_MAX_RETRIES: { min: 0, max: 10, integer: true },

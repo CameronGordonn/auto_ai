@@ -599,7 +599,7 @@ $('chat').addEventListener('submit', (e) => {
     toast(`${agent.identity.name || 'It'} heard you. It may answer when it next thinks, usually within a minute.`);
   else if (agent)
     toast(
-      `${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; your words will be waiting when it wakes.`,
+      `${agent.identity.name || 'It'} is ${agent.mode === 'sleeping' ? 'asleep' : agent.mode}; ${agent.mode === 'sleeping' ? 'speaking may wake it, and your words will be waiting if not' : 'your words will be waiting when it wakes'}.`,
     );
 });
 
