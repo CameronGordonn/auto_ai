@@ -167,9 +167,9 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     const nightK = 1 - sky.day;
     fireflies.update(t, nightK);
     post.setNight(nightK);
-    for (const m of night.lanterns) m.emissiveIntensity = 0.4 + nightK * 2.6;
-    for (const m of glowMaterials) m.emissiveIntensity = 0.8 + nightK * 2.4;
-    if (night.beacon) night.beacon.emissiveIntensity = (Math.sin(t * 3) > 0.6 ? 5 : 0.4) * (0.4 + nightK);
+    for (const m of night.lanterns) m.emissiveIntensity = 0.3 + nightK * 1.5;
+    for (const m of glowMaterials) m.emissiveIntensity = 0.6 + nightK * 1.4;
+    if (night.beacon) night.beacon.emissiveIntensity = (Math.sin(t * 3) > 0.6 ? 2.5 : 0.3) * (0.4 + nightK);
     if (night.water) {
       night.water.emissiveIntensity = 0.02 + nightK * 0.06 + Math.sin(t * 1.3) * 0.01;
       night.water.normalMap?.offset.set(t * 0.01, t * 0.006);
