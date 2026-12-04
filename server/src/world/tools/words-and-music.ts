@@ -22,7 +22,7 @@ export const wordsAndMusicTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ ctx, world, memory, now, agent: a, input, name }) => {
+    run: ({ being, ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to write');
       const form = String(input.form ?? '');
@@ -47,7 +47,7 @@ export const wordsAndMusicTools: Tool[] = [
         data: { artifactId: w.id, kind: 'writing' },
       });
       memory.add('event', `I wrote a ${form} called "${title}" (#${w.id}).`, 5, now);
-      world.lift(0.05);
+      world.lift(0.05, being);
       return okr(`wrote #${w.id}` + repeatNote(ctx, title, w.id));
     },
   },
@@ -64,7 +64,7 @@ export const wordsAndMusicTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ ctx, world, memory, now, agent: a, input, name }) => {
+    run: ({ being, ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to compose');
       const title = String(input.title ?? '')
@@ -78,7 +78,7 @@ export const wordsAndMusicTools: Tool[] = [
         now,
       );
       a.needs.energy -= CREATE_ENERGY_COST;
-      world.lift(0.05);
+      world.lift(0.05, being);
       world.agentChanged();
       world.emit({
         type: 'action',
@@ -102,12 +102,12 @@ export const wordsAndMusicTools: Tool[] = [
         properties: { artifact_id: { type: 'integer' } },
       },
     },
-    run: ({ ctx, world, agent: a, input, name }) => {
+    run: ({ being, ctx, world, agent: a, input, name }) => {
       const w = ctx.studio.get(Number(input.artifact_id));
       if (!w || (w.kind !== 'music' && w.kind !== 'writing')) return fail('you can perform your music or writing');
       if (a.needs.energy < 0.02) return fail('you are too tired to perform');
       a.needs.energy -= 0.02;
-      world.lift(0.03);
+      world.lift(0.03, being);
       world.agentChanged();
       const audience = world.present.size;
       world.emit({

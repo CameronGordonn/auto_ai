@@ -78,8 +78,8 @@ const USES: Record<Location['kind'], Use> = {
   tower: {
     pose: 'climb',
     verb: (n, here) => `${n} climbs ${here.name}.`,
-    run: ({ world, now }, here) => {
-      world.vantage = { locationId: here.id, height: TOWER_TOP, until: now + VANTAGE_MS };
+    run: ({ world, now, being }, here) => {
+      world.setVantage(being, { locationId: here.id, height: TOWER_TOP, until: now + VANTAGE_MS });
       const others = [...world.locations.values()].filter((l) => l.id !== here.id).map((l) => l.name);
       return `You climb to the top of ${here.name}. The whole hamlet lies below: ${others.join(', ')}, and the sea all round. For the next ${VANTAGE_MS / 60_000} minutes, while you stay here, photographs you take are from up here, with a wider view.`;
     },
@@ -192,10 +192,10 @@ export const landmarkTools: Tool[] = [
       input_schema: { type: 'object', additionalProperties: false, properties: {} },
     },
     run: (turn) => {
-      const { world, now, agent: a, name } = turn;
+      const { world, now, being, agent: a, name } = turn;
       const here = world.loc(a.locationId);
-      if (!world.atStandingSpot()) return fail(`you are not standing by the landmark of ${here.name}`);
-      const last = world.landmarkUsedAt.get(here.id);
+      if (!world.atStandingSpot(being)) return fail(`you are not standing by the landmark of ${here.name}`);
+      const last = world.landmarkUsedAt(being).get(here.id);
       if (last !== undefined && now - last < LANDMARK_COOLDOWN_MS) {
         const [was, left] = [Math.floor((now - last) / 60_000), Math.ceil((last + LANDMARK_COOLDOWN_MS - now) / 60_000)];
         return fail(
@@ -204,7 +204,7 @@ export const landmarkTools: Tool[] = [
       }
       const use = USES[here.kind];
       const result = use.run(turn, here);
-      world.landmarkUsedAt.set(here.id, now);
+      world.landmarkUsedAt(being).set(here.id, now);
       world.emit({ type: 'action', actor: 'agent', text: use.verb(name, here), data: { use: use.pose, locationId: here.id } });
       return okr(result);
     },

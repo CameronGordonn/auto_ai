@@ -1,6 +1,6 @@
 // Its body and mind: moving, holding and eating things, speaking, its journal, memory, goal, sleep, thinking mode and form.
 import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../../shared/form.js';
-import { type ThinkingMode } from '../../../../shared/types.js';
+import { type AgentState, type ThinkingMode } from '../../../../shared/types.js';
 import { EDIBLE_KINDS } from '../map.js';
 import { type World } from '../world.js';
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
@@ -20,11 +20,11 @@ export const beingTools: Tool[] = [
         properties: { location_id: str('id of the destination location') },
       },
     },
-    run: ({ world, agent: a, input, name }) => {
+    run: ({ being, world, agent: a, input, name }) => {
       const to = String(input.location_id ?? '');
       if (!world.locations.has(to)) return fail(`no location called "${to}"`);
       if (to === a.locationId) return fail('you are already there');
-      const path = world.startTravel(to);
+      const path = world.startTravel(to, being);
       if (!path) return fail('there is no path there');
       world.emit({ type: 'action', actor: 'agent', text: `${name} sets off for ${world.loc(to).name}.`, data: { path } });
       return okr(`traveling via ${path.map((p) => world.loc(p).name).join(' → ')}`);
@@ -37,7 +37,7 @@ export const beingTools: Tool[] = [
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, properties: {} },
     },
-    run: ({ world }) => okr(describeHere(world)),
+    run: ({ world, agent }) => okr(describeHere(world, agent)),
   },
   {
     def: {
@@ -86,13 +86,13 @@ export const beingTools: Tool[] = [
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, required: ['item_id'], properties: { item_id: str('id of the item') } },
     },
-    run: ({ world, agent: a, input, name }) => {
+    run: ({ being, world, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
       if (!it || !(it.heldByAgent || it.locationId === a.locationId)) return fail('that item is not here');
       if (!EDIBLE_KINDS.has(it.kind)) return fail(`the ${it.name} is not edible`);
       world.items.delete(it.id);
       a.needs.satiety = Math.min(1, a.needs.satiety + 0.35);
-      world.lift(0.05);
+      world.lift(0.05, being);
       world.itemsChanged();
       world.agentChanged();
       world.emit({ type: 'ate', actor: 'agent', text: `${name} eats the ${it.name}.`, data: { itemId: it.id } });
@@ -261,8 +261,8 @@ export const beingTools: Tool[] = [
   },
 ];
 
-function describeHere(world: World): string {
-  const here = world.loc(world.agent.locationId);
+function describeHere(world: World, agent: AgentState): string {
+  const here = world.loc(agent.locationId);
   const items = world.itemsAt(here.id);
   const itemText = items.length
     ? items.map((i) => `- [${i.id}] ${i.name}: ${i.description}${i.fromVisitor ? ` (left by ${i.fromVisitor})` : ''}`).join('\n')

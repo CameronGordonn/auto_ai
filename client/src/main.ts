@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { footprint, type XZ } from '../../shared/spots';
-import type { AgentState, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
+import type { AgentState, BeingBody, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
+import { castOf, formKey } from './beings';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
@@ -96,6 +97,8 @@ let dayPhase = 0.5;
 const pinnedPhase = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('phase') ?? NaN) : NaN;
 let creature: Creature | null = null;
 let creatureFormKey = '';
+/** Any other beings on the island (#218), drawn where they are; the camera, tag and replay follow Murmel. */
+const othersShown = new Map<string, { body: BeingBody; creature: Creature; key: string }>();
 const shownPos = new THREE.Vector3();
 let shownHeading = 0;
 /** The island's clock, from the server's time of day, so every visitor sees it potter about in the same way. */
@@ -331,8 +334,35 @@ function flyToPlace(id: string) {
   if (anchor) nav.flyTo(() => anchor.clone(), 24, false);
 }
 
+/** Build, rebuild or remove the other beings' creatures to match the list. */
+function syncOthers(list: BeingBody[]) {
+  if (!world) return;
+  const seen = new Set<string>();
+  for (const b of list) {
+    seen.add(b.id);
+    const had = othersShown.get(b.id);
+    if (had && had.key === formKey(b)) {
+      had.body = b;
+      continue;
+    }
+    if (had) {
+      world.scene.remove(had.creature.group);
+      had.creature.dispose();
+    }
+    const c = buildCreature(b.identity.form, { light: quality === 'high' });
+    world.scene.add(c.group);
+    othersShown.set(b.id, { body: b, creature: c, key: formKey(b) });
+  }
+  for (const [id, o] of othersShown) {
+    if (seen.has(id)) continue;
+    world.scene.remove(o.creature.group);
+    o.creature.dispose();
+    othersShown.delete(id);
+  }
+}
+
 function ensureCreature(a: AgentState) {
-  const key = JSON.stringify(a.identity.form);
+  const key = formKey(a);
   if (!world || key === creatureFormKey) return;
   if (creature) {
     creature.group.remove(tag);
@@ -523,7 +553,9 @@ function connect() {
     const m = JSON.parse(ev.data) as ServerMessage;
     if (m.type === 'snapshot') onSnapshot(m.snapshot);
     else if (m.type === 'agent') {
-      agent = m.agent;
+      const cast = castOf(m);
+      agent = cast.main;
+      syncOthers(cast.others);
       dayPhase = m.dayPhase;
       islandClock.observe(m.dayPhase, performance.now());
       liveWeather = m.weather;
@@ -581,14 +613,16 @@ function onSnapshot(s: WorldSnapshot) {
   liveWeather = s.weather;
   world.setWeather(s.weather);
   for (const l of s.locations) snapshotLocations.set(l.id, l);
-  agent = s.agent;
+  const cast = castOf(s);
+  agent = cast.main;
+  syncOthers(cast.others);
   dayPhase = s.dayPhase;
   islandClock.observe(s.dayPhase, performance.now());
   // The first snapshot puts it straight where it is; after a reconnect it carries on from where it is shown.
   if (!snapshotSeen) {
     snapshotSeen = true;
     aimed = null;
-    shownPos.set(...s.agent.position);
+    shownPos.set(...agent.position);
   }
   ensureCreature(agent);
   renderAgent(agent);
@@ -955,6 +989,16 @@ renderer.setAnimationLoop((ts) => {
       creature.body.scale.y *= use.squash;
     }
     creature.setNight(world.night());
+    // Other beings stand where the server has them; live only, as a replay is Murmel's alone.
+    for (const { body: b, creature: c } of othersShown.values()) {
+      c.group.visible = live && b.mode !== 'unborn';
+      if (!c.group.visible) continue;
+      const sleeping = b.mode !== 'awake';
+      c.group.position.set(b.position[0], Math.max(world.heightAt(b.position[0], b.position[2]), -0.2) + c.rideHeight, b.position[2]);
+      c.group.rotation.y = b.heading;
+      c.update(sleeping ? t * 0.3 : t, !!b.travel, sleeping);
+      c.setNight(world.night());
+    }
     world.update(Number.isFinite(pinnedPhase) ? pinnedPhase : shownPhase, t);
     if (t - themeClock > 1) {
       themeClock = t;

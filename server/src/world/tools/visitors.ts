@@ -14,7 +14,7 @@ export const visitorTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ world, now, agent: a, input, name }) => {
+    run: ({ being, world, now, agent: a, input, name }) => {
       const text = String(input.text ?? '')
         .trim()
         .slice(0, 280);
@@ -43,7 +43,7 @@ export const visitorTools: Tool[] = [
         text: `${name} leaves a note${to ? ` for ${to}` : ''}: "${text}"`,
         data: { itemId: id, ...(to ? { visitor: to } : {}) },
       });
-      world.lift(0.02);
+      world.lift(0.02, being);
       return okr('note left');
     },
   },
@@ -64,7 +64,7 @@ export const visitorTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ being, world, memory, now, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
       const who = String(input.visitor_name ?? '').trim();
       const note = String(input.note ?? '')
@@ -87,7 +87,7 @@ export const visitorTools: Tool[] = [
         data: { itemId: it.id, visitor: v.name },
       });
       memory.add('event', `I gave ${v.name} the ${it.name}.`, 6, now);
-      world.lift(0.04);
+      world.lift(0.04, being);
       return okr(`the ${it.name} waits here for ${v.name}`);
     },
   },

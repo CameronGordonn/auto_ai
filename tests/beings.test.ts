@@ -107,3 +107,48 @@ describe('per-being settings', () => {
     expect(envFor({ ADMIN_TOKEN: 'secret' }, 'admin').TOKEN).toBeUndefined();
   });
 });
+
+describe('the island-wide daily cap (#218)', () => {
+  const spend = (usd: number) => ({
+    provider: 'anthropic',
+    model: 'claude-sonnet-5-5',
+    inputTokens: 0,
+    outputTokens: Math.round(usd * 100_000), // $10 per million output tokens
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+
+  it('two beings cannot together spend more than the island cap, though each is under its own', () => {
+    const db = openDb(':memory:');
+    const island = { ...cfg, dailyCapUsd: 1, islandDailyCapUsd: 1 };
+    const [murmel, wren] = [new Ledger(db, island, T0), new Ledger(db, island, T0, 'wren')];
+    murmel.charge(spend(0.6), T0 + 1000);
+    expect(wren.canThink(T0 + 2000)).toEqual({ ok: true });
+    wren.charge(spend(0.5), T0 + 3000);
+    // Each spent less than its own $1 cap, but $1.10 together: neither thinks again today.
+    expect(murmel.status(T0 + 4000).spentToday).toBeCloseTo(0.6);
+    expect(wren.status(T0 + 4000).spentToday).toBeCloseTo(0.5);
+    expect(murmel.canThink(T0 + 4000)).toEqual({ ok: false, reason: 'daily_cap' });
+    expect(wren.canThink(T0 + 4000)).toEqual({ ok: false, reason: 'daily_cap' });
+    expect(murmel.islandSpentSince(T0)).toBeCloseTo(1.1);
+    // Tomorrow both may think again.
+    expect(wren.canThink(T0 + 86400_000)).toEqual({ ok: true });
+  });
+
+  it("each being's own cap still holds under the island's", () => {
+    const db = openDb(':memory:');
+    const wren = new Ledger(db, { ...cfg, dailyCapUsd: 0.2, islandDailyCapUsd: 5 }, T0, 'wren');
+    wren.charge(spend(0.25), T0 + 1000);
+    expect(wren.canThink(T0 + 2000)).toEqual({ ok: false, reason: 'daily_cap' });
+  });
+
+  it("defaults to Murmel's DAILY_CAP_USD, and no being's own settings can raise it", () => {
+    expect(configFromEnv({ DAILY_CAP_USD: '2' }).islandDailyCapUsd).toBe(2);
+    expect(configFromEnv({}).islandDailyCapUsd).toBe(3);
+    const env = { DAILY_CAP_USD: '2', ISLAND_DAILY_CAP_USD: '2.5', BEING_WREN_ISLAND_DAILY_CAP_USD: '99', BEING_WREN_DAILY_CAP_USD: '9' };
+    expect(beingSettings(env).ledger.islandDailyCapUsd).toBe(2.5);
+    expect(beingSettings(env, 'wren').ledger.islandDailyCapUsd).toBe(2.5);
+    expect(beingSettings({ BEING_WREN_DAILY_CAP_USD: '9' }, 'wren').ledger.islandDailyCapUsd).toBe(3);
+    expect(() => configFromEnv({ ISLAND_DAILY_CAP_USD: '3usd' })).toThrow();
+  });
+});

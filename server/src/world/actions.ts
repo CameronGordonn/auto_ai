@@ -1,6 +1,7 @@
 // The being's ONLY way to affect anything: validated world actions.
 // Each tool lives in tools/<family>.ts, its schema next to its handler. This file is the registry, and the
 // checks every action passes before its handler runs.
+import { MURMEL } from '../../../shared/beings.js';
 import type { ToolCall, ToolDef } from '../llm/provider.js';
 import { abilityTools } from './tools/abilities.js';
 import { beingTools } from './tools/being.js';
@@ -79,7 +80,8 @@ export function executeAction(ctx: ActionContext, call: ToolCall): ActionResult 
 
 function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   const { world, memory, now } = ctx;
-  const a = world.agent;
+  const being = ctx.being ?? MURMEL;
+  const a = world.body(being);
   const input = call.input ?? {};
   const tool = BY_NAME.get(call.name);
 
@@ -102,5 +104,5 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   }
 
   if (!tool) return fail(`unknown action ${call.name}`);
-  return tool.run({ ctx, world, memory, now, agent: a, input, name: a.identity.name || 'It', execute: executeAction });
+  return tool.run({ ctx, world, memory, now, being, agent: a, input, name: a.identity.name || 'It', execute: executeAction });
 }

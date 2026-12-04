@@ -1,5 +1,6 @@
 // What a camera sees from where the being stands: the island's places, what it built and grew, as solid shapes
 // for the photograph renderer (studio/photo.ts). Sizes and colours follow the island scene (client/src/scene.ts).
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { ISLAND_RADIUS } from '../../../shared/map.js';
 import { hash, slotPos } from '../../../shared/spots.js';
 import type { Design, Location, Plant, Structure, Vec3 } from '../../../shared/types.js';
@@ -281,14 +282,14 @@ export interface Framed {
 }
 
 /** Set up a shot from where the being is: of the place itself ('here', seen from a little way off) or looking out one way. */
-export function frameShot(world: World, aim: Aim, framing: Framing, now: number): Framed {
-  const a = world.agent;
+export function frameShot(world: World, aim: Aim, framing: Framing, now: number, being: BeingId = MURMEL): Framed {
+  const a = world.body(being);
   const here = world.loc(a.locationId);
   const ground = here.position[1];
   let eye: Vec3;
   let facing: number;
   let fov: number = FRAMINGS[framing];
-  const up = world.vantageAt(here.id, now);
+  const up = world.vantageAt(here.id, now, being);
   if (up !== null) {
     // From the top of the landmark it climbed: looking out over the hamlet ('here') or one way, and wider.
     const [x, z] = [here.position[0], here.position[2]];

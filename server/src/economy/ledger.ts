@@ -20,15 +20,23 @@ const MOST_EXPENSIVE = { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 }
 export interface LedgerConfig {
   startUsd: number; // initial allocation, credited once
   dailyCapUsd: number; // max compute spend per local calendar day
+  /**
+   * Max compute spend per local calendar day across every being on the island (#218), so adding beings can never
+   * exceed the keeper's budget. Read from the shared settings only; unset, it is the shared DAILY_CAP_USD (Murmel's cap),
+   * so with Murmel alone nothing changes. Left out (as in older tests), it is this being's own cap.
+   */
+  islandDailyCapUsd?: number;
   hibernateBelowUsd: number; // below this balance the being hibernates
   localUsdPerMTok: number; // optional electricity estimate for local models
 }
 
 /** Throws a SettingsError on a value that isn't a valid number, so a typo can never turn off the caps. */
 export function configFromEnv(env: Record<string, string | undefined> = process.env): LedgerConfig {
+  const dailyCapUsd = envNumber(env, 'DAILY_CAP_USD', 3);
   return {
     startUsd: envNumber(env, 'WALLET_START_USD', 50),
-    dailyCapUsd: envNumber(env, 'DAILY_CAP_USD', 3),
+    dailyCapUsd,
+    islandDailyCapUsd: envNumber(env, 'ISLAND_DAILY_CAP_USD', dailyCapUsd),
     hibernateBelowUsd: envNumber(env, 'HIBERNATE_BELOW_USD', 0.25),
     localUsdPerMTok: envNumber(env, 'LOCAL_USD_PER_MTOK', 0),
   };
@@ -189,6 +197,19 @@ export class Ledger {
     ).s;
   }
 
+  /** What every being on the island together has spent on thinking since `at` (#218). */
+  islandSpentSince(at: number): number {
+    return -(
+      this.db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ?`).get(at) as { s: number }
+    ).s;
+  }
+
+  /** Whether the island as a whole has reached its daily cap. Any being's ledger answers for all of them. */
+  islandCapReached(now = Date.now()): boolean {
+    const cap = this.cfg.islandDailyCapUsd ?? this.cfg.dailyCapUsd;
+    return this.islandSpentSince(startOfDay(now)) >= cap;
+  }
+
   status(now = Date.now()): WalletStatus {
     const balance = this.balance();
     const spentToday = this.spentSince(startOfDay(now));
@@ -204,7 +225,8 @@ export class Ledger {
       burnPerDay: this.burnPerDay(now),
       incomeLast7d: income,
       hibernating: balance < this.cfg.hibernateBelowUsd,
-      capReached: spentToday >= this.cfg.dailyCapUsd,
+      // Its own cap, or the island's (#218): once all beings together reach it, none of them thinks until tomorrow.
+      capReached: spentToday >= this.cfg.dailyCapUsd || this.islandCapReached(now),
     };
   }
 

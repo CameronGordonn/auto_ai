@@ -47,7 +47,7 @@ export const buildingTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ being, world, memory, now, agent: a, input, name }) => {
       const kind = String(input.kind ?? '') as StructureKind;
       if (!(STRUCTURE_KINDS as readonly string[]).includes(kind)) return fail(`you cannot build a "${kind}"`);
       const bname = String(input.name ?? '')
@@ -79,7 +79,7 @@ export const buildingTools: Tool[] = [
       });
       world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
-      world.lift(0.05);
+      world.lift(0.05, being);
       world.agentChanged();
       world.worldChanged();
       world.emit({
@@ -108,7 +108,7 @@ export const buildingTools: Tool[] = [
         },
       },
     },
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ being, world, memory, now, agent: a, input, name }) => {
       const bname = String(input.name ?? '')
         .trim()
         .slice(0, 40);
@@ -140,7 +140,7 @@ export const buildingTools: Tool[] = [
       });
       world.standClear(); // it may stand where this now is
       a.needs.energy -= BUILD_ENERGY_COST;
-      world.lift(0.06);
+      world.lift(0.06, being);
       world.agentChanged();
       world.worldChanged();
       world.emit({
@@ -171,7 +171,7 @@ export const buildingTools: Tool[] = [
         },
       },
     },
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ being, world, memory, now, agent: a, input, name }) => {
       const pname = String(input.name ?? '')
         .trim()
         .slice(0, 40);
@@ -217,7 +217,7 @@ export const buildingTools: Tool[] = [
         landmark: d.design,
       });
       a.needs.energy -= FOUND_ENERGY_COST;
-      world.lift(0.1);
+      world.lift(0.1, being);
       world.agentChanged();
       world.emit({
         type: 'built',
@@ -326,7 +326,7 @@ export const buildingTools: Tool[] = [
         properties: { item_id: str('id of a held seed item'), kind: { type: 'string', enum: [...PLANT_KINDS] } },
       },
     },
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ being, world, memory, now, agent: a, input, name }) => {
       const it = world.items.get(String(input.item_id ?? ''));
       const kind = String(input.kind ?? '') as PlantKind;
       if (!it || !it.heldByAgent) return fail('you are not holding that');
@@ -348,7 +348,7 @@ export const buildingTools: Tool[] = [
         data: { plantId: id },
       });
       memory.add('event', `I planted a ${kind.replace('_', ' ')} at ${world.loc(a.locationId).name}.`, 5, now);
-      world.lift(0.04);
+      world.lift(0.04, being);
       return okr(`planted; it will be grown in about ${PLANT_GROWTH[kind].matureHours} hours`);
     },
   },

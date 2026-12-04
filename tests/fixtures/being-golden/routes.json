@@ -1,5 +1,78 @@
 {
  "snapshot": {
+  "beings": [
+   {
+    "id": "murmel",
+    "identity": {
+     "name": "Ilo",
+     "selfDescription": "A small curious thing, new to the world.",
+     "form": {
+      "core": {
+       "shape": "sphere",
+       "size": 1.1573373738676311,
+       "segments": 3,
+       "segmentTaper": 0.9444308050675317
+      },
+      "palette": {
+       "primary": "#434183",
+       "secondary": "#eb6159",
+       "glow": "#218026"
+      },
+      "material": "glass",
+      "appendages": [
+       {
+        "kind": "horn",
+        "count": 3,
+        "length": 0.5401157377287745,
+        "placement": "around"
+       },
+       {
+        "kind": "tentacle",
+        "count": 3,
+        "length": 0.9703689076006412,
+        "placement": "bottom"
+       },
+       {
+        "kind": "antenna",
+        "count": 4,
+        "length": 1.2386706285178661,
+        "placement": "bottom"
+       }
+      ],
+      "eyes": {
+       "count": 4,
+       "size": 0.11796319640241563
+      },
+      "glowPattern": "stripes",
+      "locomotion": "crawl",
+      "voice": "a soft clicking, like pebbles in a pocket"
+     },
+     "bornAt": 1799571600000,
+     "formHistory": []
+    },
+    "mode": "awake",
+    "locationId": "shrine",
+    "position": [
+     2.3824143702234055,
+     0,
+     40.36043233300266
+    ],
+    "heading": 0.41822432957922917,
+    "travel": null,
+    "needs": {
+     "energy": 0,
+     "satiety": 0.7895833333334317,
+     "mood": 0.788516649198351
+    },
+    "goal": "",
+    "sleepUntil": 0,
+    "thinkingMode": "quick",
+    "lastSaid": {
+     "text": "I like it here",
+     "at": 1799572062000
+    }
+   }
+  ],
   "locations": [
    {
     "id": "burrow",

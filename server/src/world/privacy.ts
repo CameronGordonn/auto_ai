@@ -74,6 +74,8 @@ export class PrivateWords {
     add(this.staticText(), 0);
     for (const l of this.world.locations.values()) add(`${l.name} ${l.description ?? ''}`, 0);
     const rows = (sql: string) => this.tableRows(sql);
+    // Island-wide on purpose (#218): the visitors, what they said and this vocabulary are the island's, read without a
+    // being filter, so the same check holds for every being. Keep it global when a second being comes (#187).
     for (const r of rows('SELECT at, text FROM journal')) add(String(r.text), Number(r.at));
     for (const r of rows("SELECT at, title, statement, content FROM artifacts WHERE kind IN ('writing', 'music', 'art')"))
       add(`${r.title} ${r.statement} ${String(r.content).slice(0, 4000)}`, Number(r.at));

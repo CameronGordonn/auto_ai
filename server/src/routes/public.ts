@@ -1,5 +1,6 @@
 // Public routes: read-only views of the island, its works and its wallet, plus anonymous click counts.
 // Nothing here may reveal a visitor's name, IP, chat text or the text of a social mention (CLAUDE.md, rule 6).
+import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { Brain } from '../brain/loop.js';
@@ -21,8 +22,17 @@ import { thankYouCardPng } from '../studio/thankyou.js';
 import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
 import { isClickKey, type Metrics } from '../world/metrics.js';
 import { ReplayCache, replayHours } from '../world/replay.js';
+import type { Projects } from '../world/projects.js';
 import type { World } from '../world/world.js';
 import type { Route } from './route.js';
+
+/** What the per-being routes (`?being=<id>`) read for one being (#218). */
+export interface BeingView {
+  memory: Pick<Memory, 'journal'>;
+  ledger: Pick<Ledger, 'status' | 'runway' | 'recent'>;
+  brain: Pick<Brain, 'beliefs'>;
+  projects: Pick<Projects, 'publicList'>;
+}
 
 export interface PublicDeps {
   db: DB;
@@ -43,6 +53,8 @@ export interface PublicDeps {
   version: string;
   /** How long the brain loop may go without a tick before /healthz reports it stalled (loopStallMs). */
   loopStallMs: number;
+  /** Every being's view, by id, for `?being=<id>` (#218). Unset, Murmel's from the deps above is the only one. */
+  beings?: ReadonlyMap<BeingId, BeingView>;
 }
 
 /** /healthz never calls the loop stalled sooner than this. */
@@ -104,7 +116,26 @@ export function publicRoutes({
   review,
   version,
   loopStallMs: stallMs,
+  beings,
 }: PublicDeps): Route[] {
+  /**
+   * The being a per-being route is about (#218): `?being=<id>`, or Murmel with none, so the plain route is as it was.
+   * Answers 400 for a malformed id and 404 for one that doesn't live here, and returns null then.
+   * Each being shows the same fields Murmel does, and nothing more (rule 6).
+   */
+  const whose = (url: URL, res: Parameters<typeof json>[0]): { id: BeingId; view: BeingView } | null => {
+    const id = url.searchParams.get('being') ?? MURMEL;
+    if (!isBeingId(id)) {
+      json(res, 400, { error: 'bad being id' });
+      return null;
+    }
+    const view = beings ? beings.get(id) : id === MURMEL ? { memory, ledger, brain, projects: world.projects } : undefined;
+    if (!view || !world.beings.has(id)) {
+      json(res, 404, { error: 'not found' });
+      return null;
+    }
+    return { id, view };
+  };
   const renderLimiter = new RateLimiter(10, 60_000); // uncached PNG renders per IP
   const renderGlobal = new RateLimiter(40, 60_000); // uncached PNG renders overall (rendering blocks the event loop)
   const clickLimiter = new RateLimiter(30, 60_000); // reported clicks per IP
@@ -206,7 +237,14 @@ export function publicRoutes({
         return json(res, h.status, h.body);
       },
     },
-    { method: 'GET', path: '/api/journal', handle: ({ res }) => json(res, 200, memory.journal(50)) },
+    {
+      method: 'GET',
+      path: '/api/journal',
+      handle: ({ res, url }) => {
+        const b = whose(url, res);
+        return b && json(res, 200, b.view.memory.journal(50));
+      },
+    },
     {
       method: 'GET',
       path: /^\/fonts\/crimson-(regular|italic)\.ttf$/,
@@ -275,7 +313,10 @@ export function publicRoutes({
     {
       method: 'GET',
       path: '/api/wallet',
-      handle: ({ res }) => {
+      handle: ({ res, url }) => {
+        const b = whose(url, res);
+        if (!b) return;
+        const { ledger } = b.view;
         const now = Date.now();
         const status = ledger.status(now);
         // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
@@ -283,7 +324,14 @@ export function publicRoutes({
         return json(res, 200, { status, runway, recent: ledger.recent(30) });
       },
     },
-    { method: 'GET', path: '/api/mind', handle: ({ res }) => json(res, 200, { beliefs: brain.beliefs, identity: world.agent.identity }) },
+    {
+      method: 'GET',
+      path: '/api/mind',
+      handle: ({ res, url }) => {
+        const b = whose(url, res);
+        return b && json(res, 200, { beliefs: b.view.brain.beliefs, identity: world.body(b.id).identity });
+      },
+    },
     { method: 'GET', path: '/api/artifacts', handle: ({ res }) => json(res, 200, studio.list(60).map(publicArtifact)) },
     {
       method: 'GET',
@@ -298,7 +346,14 @@ export function publicRoutes({
     { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
     { method: 'GET', path: '/api/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
     // Titles and progress only (checked as public text when written); its notes and reasons stay private.
-    { method: 'GET', path: '/api/projects', handle: ({ res }) => json(res, 200, world.projects.publicList(20)) },
+    {
+      method: 'GET',
+      path: '/api/projects',
+      handle: ({ res, url }) => {
+        const b = whose(url, res);
+        return b && json(res, 200, b.view.projects.publicList(20));
+      },
+    },
     {
       method: 'GET',
       path: /^\/api\/thank-you-card(-square)?\.png$/,
