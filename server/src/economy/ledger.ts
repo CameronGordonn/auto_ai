@@ -82,6 +82,8 @@ export interface WalletStatus {
   dailyCap: number;
   burnPerDay: number; // average compute spend over the last 3 days (or since the wallet began, if younger; at least 6 h)
   incomeLast7d: number;
+  /** Prompt-only: set by the loop, not part of the public wallet. */
+  momentCost?: Partial<Record<'quick' | 'normal' | 'deep', number>>;
   hibernating: boolean;
   capReached: boolean;
 }
@@ -204,6 +206,19 @@ export class Ledger {
       hibernating: balance < this.cfg.hibernateBelowUsd,
       capReached: spentToday >= this.cfg.dailyCapUsd,
     };
+  }
+
+  /** Average cost of one moment per thinking mode over the last 7 days (moments the ledger recorded with a mode). */
+  momentCost(now = Date.now()): Partial<Record<'quick' | 'normal' | 'deep', number>> {
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(detail, '$.mode') AS mode, AVG(-amount) AS avg FROM ledger
+         WHERE ${this.mine} AND kind = 'compute' AND at >= ? AND json_valid(detail) GROUP BY mode`,
+      )
+      .all(now - 7 * 86400_000) as Array<{ mode: string | null; avg: number }>;
+    const out: Partial<Record<'quick' | 'normal' | 'deep', number>> = {};
+    for (const r of rows) if (r.mode === 'quick' || r.mode === 'normal' || r.mode === 'deep') out[r.mode] = r.avg;
+    return out;
   }
 
   /** Spend per day, averaged over the last 3 days, or over the wallet's whole life if it is younger (at least 6 h). */
