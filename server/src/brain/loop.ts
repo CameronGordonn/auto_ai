@@ -446,7 +446,7 @@ export class Brain {
     kvSet(this.db, keyOf(this.being, 'last_tidy'), today);
     if (last === undefined) return false; // its first night starts at the next midnight
     const wallet = this.ledger.status(now);
-    if (wallet.hibernating || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
+    if (wallet.hibernating || wallet.capReached || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
     if (this.memory.count() < TIDY_MIN_MEMORIES) return false;
 
     const privacy = this.privacy;

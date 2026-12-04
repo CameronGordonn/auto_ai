@@ -135,6 +135,17 @@ describe('the island-wide daily cap (#218)', () => {
     expect(wren.canThink(T0 + 86400_000)).toEqual({ ok: true });
   });
 
+  it("with no island cap configured, only the being's own spend counts", () => {
+    const db = openDb(':memory:');
+    const cfgNoIsland = { ...cfg, dailyCapUsd: 1 };
+    delete (cfgNoIsland as { islandDailyCapUsd?: number }).islandDailyCapUsd;
+    const [murmel, wren] = [new Ledger(db, cfgNoIsland, T0), new Ledger(db, cfgNoIsland, T0, 'wren')];
+    murmel.charge(spend(0.6), T0 + 1000);
+    wren.charge(spend(0.5), T0 + 2000);
+    expect(murmel.status(T0 + 3000).capReached).toBe(false);
+    expect(wren.canThink(T0 + 3000)).toEqual({ ok: true });
+  });
+
   it("each being's own cap still holds under the island's", () => {
     const db = openDb(':memory:');
     const wren = new Ledger(db, { ...cfg, dailyCapUsd: 0.2, islandDailyCapUsd: 5 }, T0, 'wren');

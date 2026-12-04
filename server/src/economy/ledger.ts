@@ -206,8 +206,9 @@ export class Ledger {
 
   /** Whether the island as a whole has reached its daily cap. Any being's ledger answers for all of them. */
   islandCapReached(now = Date.now()): boolean {
-    const cap = this.cfg.islandDailyCapUsd ?? this.cfg.dailyCapUsd;
-    return this.islandSpentSince(startOfDay(now)) >= cap;
+    // Without an island cap there is only the being's own, which status() checks on its own spend.
+    if (this.cfg.islandDailyCapUsd === undefined) return false;
+    return this.islandSpentSince(startOfDay(now)) >= this.cfg.islandDailyCapUsd;
   }
 
   status(now = Date.now()): WalletStatus {
