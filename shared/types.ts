@@ -236,11 +236,17 @@ export interface Weather {
   wind: number;
 }
 
+/** One being's body and state, with its id (#218). */
+export type BeingBody = AgentState & { id: string };
+
 export interface WorldSnapshot {
   locations: Location[];
   items: Item[];
   structures: Structure[];
   plants: Plant[];
+  /** Every being on the island (#218). */
+  beings: BeingBody[];
+  /** Murmel's state, as in `beings`: kept so a page loaded before there could be more beings still works. */
   agent: AgentState;
   dayPhase: number; // 0..1, 0 = midnight, 0.5 = noon
   weather: Weather;
@@ -251,7 +257,7 @@ export interface WorldSnapshot {
 
 export type ServerMessage =
   | { type: 'snapshot'; snapshot: WorldSnapshot }
-  | { type: 'agent'; agent: AgentState; dayPhase: number; weather: Weather }
+  | { type: 'agent'; beings: BeingBody[]; agent: AgentState; dayPhase: number; weather: Weather }
   | { type: 'items'; items: Item[] }
   | { type: 'world'; locations: Location[]; structures: Structure[]; plants: Plant[] }
   | { type: 'event'; event: WorldEvent };

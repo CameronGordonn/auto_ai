@@ -1,6 +1,6 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
-import type { ThinkingMode, WorldEvent } from '../../../shared/types.js';
+import type { AgentState, ThinkingMode, WorldEvent } from '../../../shared/types.js';
 import type { BeingId } from '../../../shared/beings.js';
 import { keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
@@ -130,6 +130,10 @@ export class Brain {
   private state: BrainState;
   /** Whose mind this is (#186): one brain per being, with that being's memory and wallet. */
   readonly being: BeingId;
+  /** Its own body on the island (#218). */
+  private get body(): AgentState {
+    return this.world.body(this.being);
+  }
   private opts: BrainOptions;
 
   constructor(
@@ -165,7 +169,7 @@ export class Brain {
   async step(now = Date.now()): Promise<void> {
     if (this.busy) return;
     this.lastTickAt = now;
-    const a = this.world.agent;
+    const a = this.body;
 
     if (a.mode === 'hibernating') {
       if (this.ledger.canThink(now).ok) {
@@ -283,7 +287,7 @@ export class Brain {
         feedback = `\n\n(That body could not form: ${v.ok ? 'a name is required' : v.errors.join('; ')}. Try again.)`;
         continue;
       }
-      const a = this.world.agent;
+      const a = this.body;
       a.identity = {
         name,
         selfDescription: String(call.input.self_description ?? '').slice(0, 500),
@@ -311,7 +315,7 @@ export class Brain {
   }
 
   private async think(now: number): Promise<void> {
-    const a = this.world.agent;
+    const a = this.body;
     const newEvents = recentEvents(this.db, 30, this.state.lastEventId).filter((e) => VISIBLE_EVENT_TYPES.has(e.type));
     const outside = newEvents.some((e) => e.actor !== 'agent' && WAKING_EVENTS.has(e.type));
     this.quietStreak = outside ? 0 : this.quietStreak + 1;
@@ -343,9 +347,11 @@ export class Brain {
         system: systemPrompt(
           this.world,
           this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+          this.being,
         ),
         perception: perception({
           world: this.world,
+          being: this.being,
           now,
           wallet: { ...this.ledger.status(now), momentCost: this.ledger.momentCost(now) },
           quietGapMs: this.opts.idleMaxIntervalMs,
@@ -385,6 +391,7 @@ export class Brain {
       const r = executeAction(
         {
           world: this.world,
+          being: this.being,
           memory: this.memory,
           studio: this.studio,
           gateway: this.gateway,
@@ -400,7 +407,7 @@ export class Brain {
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       traced.push(traceCall(call.name, call.input, r.ok, r.result));
       countDone(tally, call.name, r.ok);
-      if (call.name === 'sleep_for' && r.ok) sleepMinutes = Math.round((this.world.agent.sleepUntil - now) / 60_000);
+      if (call.name === 'sleep_for' && r.ok) sleepMinutes = Math.round((this.body.sleepUntil - now) / 60_000);
     }
     this.trace('moment', mode, d, traced, now);
     // Idle backoff: 1×, 2×, 4×… the base interval while nothing comes from outside, capped.
@@ -428,7 +435,7 @@ export class Brain {
    * there is no privacy check to hold merged text to.
    */
   async maybeConsolidate(now = Date.now()): Promise<boolean> {
-    const mode = this.world.agent.mode;
+    const mode = this.body.mode;
     if (mode !== 'awake' && mode !== 'sleeping') return false;
     // Fail closed: without the privacy check, nothing it merges could be checked as public text.
     if (!this.privacy) return false;
@@ -439,12 +446,12 @@ export class Brain {
     kvSet(this.db, keyOf(this.being, 'last_tidy'), today);
     if (last === undefined) return false; // its first night starts at the next midnight
     const wallet = this.ledger.status(now);
-    if (wallet.hibernating || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
+    if (wallet.hibernating || wallet.capReached || wallet.spentToday + MODE_COST_HINT.quick > wallet.dailyCap) return false;
     if (this.memory.count() < TIDY_MIN_MEMORIES) return false;
 
     const privacy = this.privacy;
     const shown = this.memory.strongest(TIDY_SHOWN, now);
-    const a = this.world.agent;
+    const a = this.body;
     const works = this.studio.list(6);
     const facts = [
       shopSummary(this.gateway.shopReport(now)),
@@ -459,6 +466,7 @@ export class Brain {
         system: systemPrompt(
           this.world,
           this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+          this.being,
         ),
         perception: tidyPerception(shown, facts, now),
         tools: [TIDY_TOOL],
@@ -495,7 +503,7 @@ export class Brain {
    * what visitors clicked, what sold, what it spent) and reflects on what worked. Its lessons become beliefs.
    */
   async maybeLookBack(now = Date.now()): Promise<boolean> {
-    if (!this.weekInNumbers || this.world.agent.mode !== 'awake') return false;
+    if (!this.weekInNumbers || this.body.mode !== 'awake') return false;
     const last = kvGet<number>(this.db, keyOf(this.being, 'last_lookback'));
     if (last === undefined) {
       kvSet(this.db, keyOf(this.being, 'last_lookback'), now); // its first week starts now
@@ -507,7 +515,7 @@ export class Brain {
     this.world.emit({
       type: 'system',
       actor: 'world',
-      text: `${this.world.agent.identity.name || 'The being'} looks back on its week.`,
+      text: `${this.body.identity.name || 'The being'} looks back on its week.`,
       data: { lookback: true },
     });
     this.memory.add('observation', `My week, in numbers:\n${numbers}`, 6, now);
@@ -535,6 +543,7 @@ export class Brain {
         system: systemPrompt(
           this.world,
           this.social?.platforms.map((p) => PLATFORM_LABEL[p]),
+          this.being,
         ),
         perception:
           'You pause to reflect. These are your experiences since you last reflected:\n' +

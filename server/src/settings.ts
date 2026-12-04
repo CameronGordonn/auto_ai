@@ -14,6 +14,7 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
   // the wallet (economy/ledger.ts)
   WALLET_START_USD: { min: 0 },
   DAILY_CAP_USD: { min: 0 },
+  ISLAND_DAILY_CAP_USD: { min: 0 }, // all beings together; unset, the same as DAILY_CAP_USD
   HIBERNATE_BELOW_USD: { min: 0 },
   LOCAL_USD_PER_MTOK: { min: 0 },
   ALERT_LOW_WALLET_USD: { min: 0 },

@@ -1,5 +1,6 @@
 import type {
   AgentState,
+  BeingBody,
   Item,
   Locomotion,
   Location,
@@ -122,6 +123,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 /** The key a being's state is saved under: `agent` for Murmel, as before #186, and `agent:<id>` for any other. */
 export const beingKey = (id: BeingId): string => keyOf(id, 'agent');
 
+/** Up a landmark, seeing from its top until `until`. */
+export type Vantage = { locationId: string; height: number; until: number };
+
 export class World {
   readonly locations = new Map<string, Location>();
   readonly items = new Map<string, Item>();
@@ -141,20 +145,30 @@ export class World {
   set agent(a: AgentState) {
     this.beings.set(MURMEL, a);
   }
+  /** Every being's body, with its id, as the client draws them (#218). */
+  bodies(): BeingBody[] {
+    return [...this.beings].map(([id, a]) => ({ id, ...a }));
+  }
+  /** A being's body and state. Throws for a being that does not live here. */
+  body(being: BeingId = MURMEL): AgentState {
+    const a = this.beings.get(being);
+    if (!a) throw new Error(`no being ${being} on the island`);
+    return a;
+  }
   private listeners = new Set<Listener>();
   /** Tools being run right now, innermost last (a ritual runs tools inside its own call). */
   private toolStack: string[] = [];
   private dirty = false;
   /** When each kind of wild food last gathered again (kind → ms). */
   private lastWildAt: Record<string, number>;
-  /** How much being met has lifted mood today (in memory; a restart starts the day afresh). */
-  private metToday = { day: '', total: 0 };
+  /** How much being met has lifted each being's mood today (in memory; a restart starts the day afresh). */
+  private metToday = new Map<BeingId, { day: string; total: number }>();
   /** The island's own weather seed, kept so a restart doesn't change the weather. */
   readonly weatherSeed: number;
-  /** Up a landmark (the Signal Tower), seeing from its top until then; in memory, and ended by setting off. */
-  vantage: { locationId: string; height: number; until: number } | null = null;
-  /** When it last used each place's landmark (in memory). */
-  readonly landmarkUsedAt = new Map<string, number>();
+  /** Each being up a landmark (the Signal Tower), seeing from its top until then; in memory, and ended by setting off. */
+  private readonly vantages = new Map<BeingId, Vantage>();
+  /** When each being last used each place's landmark (in memory). */
+  private readonly landmarkUses = new Map<BeingId, Map<string, number>>();
 
   constructor(
     private db: DB,
@@ -183,7 +197,7 @@ export class World {
     }
     for (const id of kvGet<BeingId[]>(db, 'beings') ?? [MURMEL])
       this.beings.set(id, kvGet<AgentState>(db, beingKey(id)) ?? World.newAgent(this.loc('burrow').position));
-    this.standClear(); // saves from before standing spots have it at the place's middle, inside the landmark
+    this.standClear(); // saves from before standing spots have them at the place's middle, inside the landmark
     // A fresh clock starts now, so a restart never makes food appear at once.
     const wild = kvGet<Record<string, number>>(db, 'wild') ?? {};
     this.lastWildAt = Object.fromEntries(WILD_FOOD.map((w) => [w.kind, wild[w.kind] ?? now]));
@@ -357,12 +371,30 @@ export class World {
     this.locations.set(id, { ...l, landmark, redesignedAt: now });
     this.persistPlaces();
     this.worldChanged();
-    if (this.agent.locationId === id) this.standClear(); // a bigger centerpiece may now reach where it stood
+    // A bigger centerpiece may now reach where a being there stood.
+    for (const [being, a] of this.beings) if (a.locationId === id) this.standClear(being);
+  }
+
+  /** The being's vantage, if it is up a landmark. */
+  vantageOf(being: BeingId = MURMEL): Vantage | null {
+    return this.vantages.get(being) ?? null;
+  }
+
+  setVantage(being: BeingId, v: Vantage | null): void {
+    if (v) this.vantages.set(being, v);
+    else this.vantages.delete(being);
+  }
+
+  /** When the being last used each place's landmark. */
+  landmarkUsedAt(being: BeingId = MURMEL): Map<string, number> {
+    let m = this.landmarkUses.get(being);
+    if (!m) this.landmarkUses.set(being, (m = new Map()));
+    return m;
   }
 
   /** Standing at its place's standing spot (shared/spots.ts), not travelling: where it can use the landmark. */
-  atStandingSpot(): boolean {
-    const a = this.agent;
+  atStandingSpot(being: BeingId = MURMEL): boolean {
+    const a = this.body(being);
     const l = this.locations.get(a.locationId);
     if (a.travel || !l) return false;
     const d = Math.hypot(a.position[0] - l.position[0], a.position[2] - l.position[2]);
@@ -370,9 +402,9 @@ export class World {
   }
 
   /** How high it sees from at this place now, if it climbed its landmark; else null. */
-  vantageAt(locationId: string, now: number): number | null {
-    const v = this.vantage;
-    return v && v.locationId === locationId && now < v.until && !this.agent.travel ? v.height : null;
+  vantageAt(locationId: string, now: number, being: BeingId = MURMEL): number | null {
+    const v = this.vantageOf(being);
+    return v && v.locationId === locationId && now < v.until && !this.body(being).travel ? v.height : null;
   }
 
   /** The newest of the last `scan` events that matches, or undefined. */
@@ -385,9 +417,16 @@ export class World {
     return recentEvents(this.db, scan).reverse().filter(match);
   }
 
-  /** While it is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over. */
-  standClear(): void {
-    const a = this.agent;
+  /**
+   * While a being is at a place, keep it beside the landmark, not inside it, nor inside a neighbour's that reaches over.
+   * With no being named, every being: a change to the ground may move any of them.
+   */
+  standClear(being?: BeingId): void {
+    if (being === undefined) {
+      for (const id of this.beings.keys()) this.standClear(id);
+      return;
+    }
+    const a = this.body(being);
     const l = this.locations.get(a.locationId);
     if (a.travel || !l) return;
     const was: XZ = [a.position[0], a.position[2]];
@@ -424,6 +463,8 @@ export class World {
 
   snapshot(now = Date.now()): WorldSnapshot {
     return {
+      // Every being's body (#218); `agent` stays Murmel's, for clients from before there could be more than one.
+      beings: this.bodies(),
       locations: [...this.locations.values()],
       items: [...this.items.values()],
       structures: [...this.structures.values()],
@@ -479,16 +520,17 @@ export class World {
     for (const l of this.listeners) l({ kind: 'world' });
   }
 
-  startTravel(to: string): string[] | null {
-    const path = this.findPath(this.agent.locationId, to);
+  startTravel(to: string, being: BeingId = MURMEL): string[] | null {
+    const a = this.body(being);
+    const path = this.findPath(a.locationId, to);
     if (!path || path.length < 2) return path;
     // It sets off from where it stands, if that is beside the place it is at (tests and old saves may not agree).
     const here = this.loc(path[0]);
-    const stood: XZ = [this.agent.position[0], this.agent.position[2]];
+    const stood: XZ = [a.position[0], a.position[2]];
     const near = Math.hypot(stood[0] - here.position[0], stood[1] - here.position[2]) <= standRadius(here) + 2;
     const start = near ? outside(here, stood) : standingSpot(here, this.loc(path[1]), this.places());
-    this.agent.travel = { path, leg: 0, legProgress: 0, start };
-    this.vantage = null; // it climbs down to set off
+    a.travel = { path, leg: 0, legProgress: 0, start };
+    this.setVantage(being, null); // it climbs down to set off
     this.agentChanged();
     return path;
   }
@@ -499,8 +541,8 @@ export class World {
    * A visitor speaking can wake a sleeping being (#219), at most once per `minGapMs`. The caller says whether it
    * may think at all (not hibernating, under the daily cap). Returns whether it woke. What it does next is its own.
    */
-  wakeForVisitor(now: number, minGapMs: number, mayThink: boolean): boolean {
-    const a = this.agent;
+  wakeForVisitor(now: number, minGapMs: number, mayThink: boolean, being: BeingId = MURMEL): boolean {
+    const a = this.body(being);
     if (a.mode !== 'sleeping' || !mayThink || now - this.lastVisitorWakeAt < minGapMs) return false;
     this.lastVisitorWakeAt = now;
     a.mode = 'awake';
@@ -513,7 +555,14 @@ export class World {
   /** Advance the simulation by dt milliseconds. */
   tick(dtMs: number, now = Date.now()): void {
     const dt = dtMs / 1000;
-    const a = this.agent;
+    for (const a of this.beings.values()) this.tickBody(a, dt, now);
+    this.growPlants(now);
+    this.regrowWild(now);
+    this.agentChanged();
+  }
+
+  /** One being's needs, sleep and travel. */
+  private tickBody(a: AgentState, dt: number, now: number): void {
     const n = a.needs;
 
     if (a.mode === 'awake') {
@@ -535,10 +584,7 @@ export class World {
     n.satiety = clamp(n.satiety, 0, 1);
     n.mood = clamp(n.mood, -1, 1);
 
-    if (a.travel && a.mode === 'awake') this.advanceTravel(dt);
-    this.growPlants(now);
-    this.regrowWild(now);
-    this.agentChanged();
+    if (a.travel && a.mode === 'awake') this.advanceTravel(a, dt);
   }
 
   private growPlants(now: number): void {
@@ -579,19 +625,21 @@ export class World {
   }
 
   /** Lift (or lower) mood by a small amount. */
-  lift(amount: number): void {
-    this.agent.needs.mood = clamp(this.agent.needs.mood + amount, -1, 1);
+  lift(amount: number, being: BeingId = MURMEL): void {
+    const n = this.body(being).needs;
+    n.mood = clamp(n.mood + amount, -1, 1);
     this.agentChanged();
   }
 
   /** Being met by the world (a visitor's words or gift, a sale): lifts mood, at most MET_LIFT_PER_DAY a day. */
-  feelMet(amount: number, now = Date.now()): void {
+  feelMet(amount: number, now = Date.now(), being: BeingId = MURMEL): void {
     const day = dayOf(now);
-    if (this.metToday.day !== day) this.metToday = { day, total: 0 };
-    const add = Math.min(amount, MET_LIFT_PER_DAY - this.metToday.total);
+    let met = this.metToday.get(being);
+    if (met?.day !== day) this.metToday.set(being, (met = { day, total: 0 }));
+    const add = Math.min(amount, MET_LIFT_PER_DAY - met.total);
     if (add <= 0) return;
-    this.metToday.total += add;
-    this.lift(add);
+    met.total += add;
+    this.lift(add, being);
   }
 
   /** Home, a place it founded, or somewhere with something it built or grew. */
@@ -664,8 +712,7 @@ export class World {
     }
   }
 
-  private advanceTravel(dt: number): void {
-    const a = this.agent;
+  private advanceTravel(a: AgentState, dt: number): void {
     const t = a.travel!;
     let remaining = SPEED[a.identity.form.locomotion] * dt;
     // Bounded loop: float rounding can leave `remaining` at a tiny value that never reaches 0.

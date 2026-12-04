@@ -28,7 +28,7 @@ export const makingTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ ctx, world, memory, now, agent: a, input, name }) => {
+    run: ({ being, ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to make anything');
       const title = String(input.title ?? '')
@@ -48,7 +48,7 @@ export const makingTools: Tool[] = [
         now,
       );
       a.needs.energy -= CREATE_ENERGY_COST;
-      world.lift(0.05);
+      world.lift(0.05, being);
       world.agentChanged();
       world.emit({
         type: 'action',
@@ -82,7 +82,7 @@ export const makingTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ ctx, world, memory, now, agent: a, input, name }) => {
+    run: ({ being, ctx, world, memory, now, agent: a, input, name }) => {
       if (ctx.studio.countSince(now - 86400_000) >= MAX_CREATIONS_PER_DAY) return fail('you have made enough today; rest your hands');
       if (a.needs.energy < CREATE_ENERGY_COST) return fail('you are too tired to take a photograph');
       const title = String(input.title ?? '')
@@ -93,7 +93,7 @@ export const makingTools: Tool[] = [
       if (!AIMS.includes(aim)) return fail(`aim must be one of ${AIMS.join(', ')}`);
       const framing = String(input.framing ?? '') as Framing;
       if (!(framing in FRAMINGS)) return fail(`framing must be one of ${Object.keys(FRAMINGS).join(', ')}`);
-      const shot = frameShot(world, aim, framing, now);
+      const shot = frameShot(world, aim, framing, now, being);
       const { svg, seen } = photographSvg(shot.scene);
       const inIt = describeShot(shot, seen);
       const place = world.loc(a.locationId).name;
@@ -111,7 +111,7 @@ export const makingTools: Tool[] = [
         now,
       );
       a.needs.energy -= CREATE_ENERGY_COST;
-      world.lift(0.05);
+      world.lift(0.05, being);
       world.agentChanged();
       world.emit({
         type: 'action',
@@ -126,7 +126,7 @@ export const makingTools: Tool[] = [
         now,
       );
       return okr(
-        `took photograph #${photo.id} (${shot.scene.sky}${weatherNote}, ${framing}${world.vantageAt(a.locationId, now) !== null ? ', from up high' : ''}). In the picture: ${inIt}.` +
+        `took photograph #${photo.id} (${shot.scene.sky}${weatherNote}, ${framing}${world.vantageAt(a.locationId, now, being) !== null ? ', from up high' : ''}). In the picture: ${inIt}.` +
           repeatNote(ctx, title, photo.id),
       );
     },

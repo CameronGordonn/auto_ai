@@ -429,7 +429,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       every(200, () => {
         if (agentDirty) {
           const now = Date.now();
-          net.broadcast({ type: 'agent', agent: world.agent, dayPhase: World.dayPhase(now), weather: world.weather(now) });
+          net.broadcast({
+            type: 'agent',
+            beings: world.bodies(),
+            agent: world.agent,
+            dayPhase: World.dayPhase(now),
+            weather: world.weather(now),
+          });
         }
         if (itemsDirty) net.broadcast({ type: 'items', items: [...world.items.values()] });
         if (worldDirty)

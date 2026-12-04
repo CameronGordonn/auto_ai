@@ -114,6 +114,9 @@ export function lastDays(n: number, now = Date.now()): string[] {
   return [...days];
 }
 
+// Several beings (#218): the week in numbers is the island's, its ledger sums read without a being filter. With
+// Murmel alone they are its own. Before a second being thinks here (#187), give each being's look-back its own sums
+// (filter with ofBeing(id) from db.ts) and keep the public /api/review an island-wide aggregate.
 export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review {
   const days = lastDays(Math.max(1, Math.min(31, nDays)), now);
   const from = dayBounds(days[0])!.from;

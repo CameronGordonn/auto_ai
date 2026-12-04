@@ -49,6 +49,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Several beings (#218): the digest is still the island's, read without a being filter, and written in Murmel's name.
+// While Murmel is the only being that is all of it. When a second being thinks here (#187), split its counts, spend
+// and journal line by being here (filter with ofBeing(id) from db.ts), or name each being in one shared digest.
 export function buildDigest(db: DB, day: string, beingName: string): Digest | null {
   const b = dayBounds(day);
   if (!b) return null;

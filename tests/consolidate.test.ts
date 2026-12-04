@@ -48,7 +48,12 @@ class Tidier implements Decider {
   }
 }
 
-function setup(opts: { memories?: number; ledger?: Partial<{ startUsd: number; dailyCapUsd: number; hibernateBelowUsd: number }> } = {}) {
+function setup(
+  opts: {
+    memories?: number;
+    ledger?: Partial<{ startUsd: number; dailyCapUsd: number; islandDailyCapUsd: number; hibernateBelowUsd: number }>;
+  } = {},
+) {
   const db = openDb(':memory:');
   const world = new World(db, NIGHT - 30 * DAY);
   world.agent.identity = { name: 'Murmel', selfDescription: 'A small being.', form: SEED_FORM, bornAt: NIGHT - 20 * DAY, formHistory: [] };
@@ -159,6 +164,10 @@ describe('when it tidies', () => {
     const capped = setup({ ledger: { dailyCapUsd: 0.0005 } }); // less than one quick call
     expect(await capped.brain.maybeConsolidate(NIGHT)).toBe(false);
     expect(capped.decider.tidies).toBe(0);
+
+    const island = setup({ ledger: { islandDailyCapUsd: 0 } }); // the island's cap is reached, its own is not
+    expect(await island.brain.maybeConsolidate(NIGHT)).toBe(false);
+    expect(island.decider.tidies).toBe(0);
 
     const unborn = setup();
     unborn.world.agent.mode = 'unborn';

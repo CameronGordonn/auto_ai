@@ -29,5 +29,7 @@ export function envFor(env: Env, id: BeingId): Env {
 
 export function beingSettings(env: Env, id: BeingId = MURMEL): BeingSettings {
   const mine = envFor(env, id);
-  return { id, env: mine, brain: brainOptionsFromEnv(mine), ledger: configFromEnv(mine) };
+  // The island's cap is the keeper's, shared by every being: always read from the shared settings, never a being's own.
+  const ledger = { ...configFromEnv(mine), islandDailyCapUsd: configFromEnv(env).islandDailyCapUsd };
+  return { id, env: mine, brain: brainOptionsFromEnv(mine), ledger };
 }

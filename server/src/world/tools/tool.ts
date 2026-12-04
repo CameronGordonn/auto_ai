@@ -1,5 +1,6 @@
 // What a tool is: its schema (what the model sees) and its handler (what it does), kept together.
 // The registry and the checks every action passes first are in ../actions.ts.
+import type { BeingId } from '../../../../shared/beings.js';
 import type { AgentState } from '../../../../shared/types.js';
 import type { AbilityBook } from '../../abilities/abilities.js';
 import type { Memory } from '../../brain/memory.js';
@@ -15,6 +16,8 @@ import type { World } from '../world.js';
 
 export interface ActionContext {
   world: World;
+  /** The being acting (#218): its body is the one that moves, climbs and feels. Murmel when unset. */
+  being?: BeingId;
   memory: Memory;
   studio: Studio;
   gateway: Gateway;
@@ -43,6 +46,8 @@ export interface Turn {
   world: World;
   memory: Memory;
   now: number;
+  /** The acting being's id and body. */
+  being: BeingId;
   agent: AgentState;
   input: Record<string, unknown>;
   /** The being's name, for narration ("It" before it has one). */
