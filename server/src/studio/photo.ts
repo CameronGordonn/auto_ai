@@ -78,7 +78,36 @@ export function mix(a: string, b: string, t: number): string {
       .join('')
   );
 }
-const n = (v: number) => (Math.round(v * 10) / 10).toString();
+/** Coordinates and sizes stay within ±10× the frame; anything further out is unseen, and only invites a rasteriser failure. */
+const LIMIT = IW * 10;
+const n = (v: number) => (Math.round(Math.max(-LIMIT, Math.min(LIMIT, v)) * 10) / 10).toString();
+
+const SIMPLE_SHAPE = /<(ellipse|circle|rect)\b[^>]*\/>/g;
+
+/**
+ * Drops the simple shapes that would be invisible or that resvg can't take: non-finite numbers, zero or negative sizes, and
+ * shapes wholly outside the frame (resvg panics natively on those when translucent, which aborts the whole process; see #215).
+ */
+export function dropUnsoundShapes(markup: string): string {
+  return markup.replace(SIMPLE_SHAPE, (tag, kind: string) => {
+    const a: Record<string, number> = {};
+    for (const [, k, v] of tag.matchAll(/\s(cx|cy|rx|ry|r|x|y|width|height|stroke-width)="([^"]*)"/g)) a[k] = Number(v);
+    if (Object.values(a).some((v) => !Number.isFinite(v))) return '';
+    const stroke = tag.includes('stroke="') && !tag.includes('stroke="none"') ? (a['stroke-width'] ?? 1) / 2 : 0;
+    let box: [number, number, number, number]; // left, top, right, bottom
+    if (kind === 'ellipse') {
+      if (!(a.rx > 0 && a.ry > 0)) return '';
+      box = [(a.cx ?? 0) - a.rx, (a.cy ?? 0) - a.ry, (a.cx ?? 0) + a.rx, (a.cy ?? 0) + a.ry];
+    } else if (kind === 'circle') {
+      if (!(a.r > 0)) return '';
+      box = [(a.cx ?? 0) - a.r, (a.cy ?? 0) - a.r, (a.cx ?? 0) + a.r, (a.cy ?? 0) + a.r];
+    } else {
+      if ((a.width !== undefined && !(a.width > 0)) || (a.height !== undefined && !(a.height > 0))) return '';
+      box = [a.x ?? 0, a.y ?? 0, (a.x ?? 0) + (a.width ?? IW), (a.y ?? 0) + (a.height ?? IH)];
+    }
+    return box[2] + stroke < 0 || box[0] - stroke > IW || box[3] + stroke < 0 || box[1] - stroke > IH ? '' : tag;
+  });
+}
 
 /** The camera: where a point in the world lands on the print, and how far ahead of the camera it is. */
 export function camera(scene: Pick<PhotoScene, 'eye' | 'facing' | 'fov'>) {
@@ -318,7 +347,7 @@ export function photographSvg(scene: PhotoScene): Shot {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PRINT} ${PRINT}" width="${PRINT}" height="${PRINT}"><defs>${defs}</defs>` +
     `<rect width="${PRINT}" height="${PRINT}" fill="${PAPER}"/>` +
-    `<g transform="translate(${MARGIN} ${MARGIN})">${out.join('')}<rect width="${IW}" height="${IH}" fill="url(#${id}v)"/>${border}</g>` +
+    `<g transform="translate(${MARGIN} ${MARGIN})">${dropUnsoundShapes(out.join(''))}<rect width="${IW}" height="${IH}" fill="url(#${id}v)"/>${border}</g>` +
     `<rect x="${MARGIN}" y="${MARGIN}" width="${IW}" height="${IH}" fill="none" stroke="#000000" stroke-opacity="0.12"/></svg>`;
   return { svg, seen };
 }
