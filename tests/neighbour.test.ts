@@ -410,3 +410,76 @@ describe('who hears a visitor (client, #187)', () => {
     expect(hearerOf(false, { x: 48, z: 2 }, m, [{ ...wren, born: false }])).toBe(MURMEL);
   });
 });
+
+describe('boot with the shrine gone (#187)', () => {
+  it('a founded place on the shrine does not stop the neighbour from arriving', async () => {
+    const { openDb, kvSet } = await import('../server/src/db');
+    const { World } = await import('../server/src/world/world');
+    const db = openDb(':memory:');
+    kvSet(db, 'foundedPlaces', [
+      { id: 'on-the-shrine', name: 'On It', description: 'x', position: [4, 0, 44], neighbors: [], kind: 'clearing', foundedAt: 1 },
+    ]);
+    const w = new World(db, Date.now());
+    expect(w.locations.has('shrine')).toBe(false);
+    expect(() => w.addBeing(NEIGHBOUR, 'shrine')).not.toThrow();
+    const home = w.body(NEIGHBOUR).locationId;
+    expect(w.locations.has(home)).toBe(true);
+    expect(home).not.toBe('on-the-shrine');
+  });
+});
+
+describe('?keeper=1 opens nothing (#187)', () => {
+  async function client(a: App, query: string) {
+    const { default: WS } = await import('ws');
+    const base = await listen(a);
+    const ws = new WS(`${base.replace('http', 'ws')}/ws${query}`);
+    const got: Array<{ type: string; snapshot?: { beings: Array<{ id: string }> } }> = [];
+    ws.on('message', (raw) => got.push(JSON.parse(raw.toString())));
+    await new Promise((r) => ws.once('open', r));
+    await new Promise((r) => setTimeout(r, 100));
+    return { ws, got };
+  }
+
+  it('NEIGHBOUR_PUBLIC=false: a ?keeper=1 client sees no neighbour and cannot chat with it', async () => {
+    const a = app({ NEIGHBOUR_PUBLIC: 'false' });
+    bornAwake(a, NEIGHBOUR, 'Wren');
+    a.world.emit({ type: 'said', actor: 'agent', text: 'Wren hums.', being: NEIGHBOUR });
+    const { ws, got } = await client(a, '?keeper=1');
+    const snap = got.find((m) => m.type === 'snapshot')!;
+    expect(snap.snapshot!.beings.map((b) => b.id)).toEqual([MURMEL]);
+    expect(JSON.stringify(snap)).not.toContain('Wren hums.');
+    ws.send(JSON.stringify({ type: 'chat', text: 'hello there', to: NEIGHBOUR }));
+    await new Promise((r) => setTimeout(r, 100));
+    const chat = recentEvents(a.db, 20).filter((e) => e.type === 'chat');
+    expect(chat.length).toBe(1);
+    expect(chat[0].being ?? MURMEL).toBe(MURMEL);
+    ws.close();
+  });
+
+  it('public (default): chat to the neighbour is routed to it', async () => {
+    const a = app();
+    bornAwake(a, NEIGHBOUR, 'Wren');
+    const { ws } = await client(a, '');
+    ws.send(JSON.stringify({ type: 'chat', text: 'hello there', to: NEIGHBOUR }));
+    await new Promise((r) => setTimeout(r, 100));
+    const chat = recentEvents(a.db, 20).filter((e) => e.type === 'chat');
+    expect(chat[0]?.being).toBe(NEIGHBOUR);
+    ws.close();
+  });
+});
+
+describe("the digest stays Murmel's (#187)", () => {
+  it('quote and spend ignore the neighbour', async () => {
+    const { buildDigest } = await import('../server/src/world/digest');
+    const a = app();
+    const t = new Date(2026, 0, 5, 12).getTime();
+    const ins = (sql: string, ...p: unknown[]) => a.db.prepare(sql).run(...p);
+    ins('INSERT INTO journal (at, text, being) VALUES (?, ?, ?)', t, 'the neighbour wrote first', NEIGHBOUR);
+    ins('INSERT INTO journal (at, text, being) VALUES (?, ?, ?)', t + 1, 'murmel wrote second', MURMEL);
+    ins("INSERT INTO ledger (at, kind, amount, detail, being) VALUES (?, 'compute', ?, '', ?)", t, -5, NEIGHBOUR);
+    ins("INSERT INTO ledger (at, kind, amount, detail, being) VALUES (?, 'compute', ?, '', ?)", t, -1, MURMEL);
+    const d = buildDigest(a.db, '2026-01-05', 'Murmel');
+    expect(d?.quote).toBe('murmel wrote second');
+    expect(d?.counts.spentUsd).toBe(1);
+  });
+});

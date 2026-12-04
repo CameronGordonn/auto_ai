@@ -204,6 +204,31 @@ describe('thinking less when nothing happens', () => {
     expect(d.at[before + 1] - d.at[before]).toBe(60_000);
   });
 
+  it('backs off a birth that keeps failing, rather than retrying every tick', async () => {
+    for (const mode of ['empty', 'throw'] as const) {
+      let calls = 0;
+      const d: Decider = {
+        async decide(req) {
+          calls++;
+          if (mode === 'throw') throw new Error('provider down');
+          const r = await new MockProvider(1).decide(req);
+          return { ...r, calls: [] }; // never calls be_born
+        },
+      };
+      const { brain, t0 } = setup(d);
+      const err = console.error;
+      console.error = () => {};
+      try {
+        for (let now = t0; now < t0 + 3_600_000; now += 250) await brain.step(now);
+      } finally {
+        console.error = err;
+      }
+      // First try at once, then 5 min, 10 min, 20 min: a handful, never one per tick.
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThanOrEqual(mode === 'empty' ? 12 : 4);
+    }
+  });
+
   it('reflects on a quiet stretch in quick mode, while birth stays deep', async () => {
     const d = new Idle();
     const { world, memory, brain, t0 } = setup(d);

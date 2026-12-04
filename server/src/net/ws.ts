@@ -24,7 +24,7 @@ const RESERVED =
 
 interface Visitor {
   ws: WebSocket;
-  /** The keeper's own browser (?keeper=1): sees a being kept off the public site (#187). */
+  /** The keeper's own browser (?keeper=1): only left out of the visit counts. It opens nothing. */
   keeper: boolean;
   ip: string;
   name: string;
@@ -72,15 +72,12 @@ export function attachWebSocket(
   const send = (ws: WebSocket, m: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
   /** One message for everyone, or one per audience (#187): the keeper's browser, and visitors (null sends them nothing). */
   const broadcast = (m: Broadcast) => {
-    const of = (keeper: boolean) => {
-      const msg = typeof m === 'function' ? m(keeper) : m;
-      return msg && JSON.stringify(msg);
-    };
-    const data = { keeper: of(true), visitor: of(false) };
-    for (const v of visitors) {
-      const d = data[v.keeper ? 'keeper' : 'visitor'];
-      if (d && v.ws.readyState === v.ws.OPEN) v.ws.send(d);
-    }
+    // Every socket gets the public view: ?keeper=1 is only a counting flag, so it can't unlock a hidden being.
+    // The keeper sees a hidden being on the desk, through the token-protected /api/admin/neighbour.
+    const msg = typeof m === 'function' ? m(false) : m;
+    const d = msg && JSON.stringify(msg);
+    if (!d) return;
+    for (const v of visitors) if (v.ws.readyState === v.ws.OPEN) v.ws.send(d);
   };
 
   // Who is here, by chosen name. Names are self-chosen and unverified: they are a courtesy, not an identity.
@@ -119,15 +116,15 @@ export function attachWebSocket(
       return;
     }
     // The keeper's own browser (signed in to the desk) connects with ?keeper=1 and isn't counted. Anyone can
-    // send it, but all it does is leave their own visit out of the counts, and show a being the keeper has kept
-    // off the public site (NEIGHBOUR_PUBLIC=false, #187: a soft curtain, not a secret); no IPs are kept or compared.
+    // send it, and all it does is leave their own visit out of the counts; it opens nothing. A being the keeper
+    // keeps off the public site (NEIGHBOUR_PUBLIC=false, #187) is shown to nobody here, and no chat reaches it.
     const keeper = new URL(req.url ?? '/ws', 'http://island').searchParams.has('keeper');
     const v: Visitor = { ws, keeper, ip, name: 'a visitor', lastChatAt: 0, lastOfferingAt: 0 };
     visitors.add(v);
     const counted = !keeper;
     const tally = (key: 'visits' | 'chat' | 'offering') => counted && count?.(key);
     tally('visits');
-    send(ws, { type: 'snapshot', snapshot: world.snapshot(Date.now(), keeper) });
+    send(ws, { type: 'snapshot', snapshot: world.snapshot(Date.now(), false) });
 
     let burst = 0;
     let burstStart = Date.now();
@@ -171,9 +168,10 @@ export function attachWebSocket(
         if (!text) return;
         if (now - limits.chat < CHAT_GAP_MS) return send(ws, systemNote('Give it a moment before speaking again.'));
         limits.chat = now;
-        if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'message');
         // Who hears it (#187): the being the visitor is following or nearest, if it is awake to visitors; else Murmel.
-        const to = hearer(msg.to, keeper);
+        const to = hearer(msg.to);
+        // Visitor records are Murmel's (its memory of who came by); a chat the neighbour hears doesn't touch them.
+        if (v.name !== 'a visitor' && to === MURMEL) world.touchVisitor(v.name, now, 'message');
         world.wakeForVisitor(now, visitorWakeGapMs, mayThink(to), to);
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name }, ...(to === MURMEL ? {} : { being: to }) });
         world.feelMet(0.02, now, to);
@@ -217,8 +215,8 @@ export function attachWebSocket(
   });
 
   /** The being a visitor's words go to: one that lives here, isn't switched off, and that this visitor can see. */
-  const hearer = (to: unknown, keeper: boolean): BeingId =>
-    isBeingId(to) && world.beings.has(to) && !world.dormant.has(to) && (keeper || !world.hidden.has(to)) ? to : MURMEL;
+  const hearer = (to: unknown): BeingId =>
+    isBeingId(to) && world.beings.has(to) && !world.dormant.has(to) && !world.hidden.has(to) ? to : MURMEL;
 
   return {
     broadcast,

@@ -31,7 +31,7 @@ import { eventBeing, insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } f
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
-import { ISLAND_RADIUS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
+import { ISLAND_RADIUS, LOCATIONS, MIN_PLACE_GAP, mapPlaces } from '../../../shared/map.js';
 import { initialItems } from './map.js';
 import { newWeatherSeed, weatherAt } from './weather.js';
 
@@ -185,13 +185,37 @@ export class World {
   }
 
   /**
+   * Where a new being starts: the place asked for, or, when a founded place pushed it off the map, the nearest map place
+   * still here (never a founded one). Null if none is left.
+   */
+  private homeFor(id: string): Location | null {
+    const asked = this.locations.get(id);
+    if (asked) return asked;
+    const want = LOCATIONS.find((l) => l.id === id)?.position;
+    const mapIds = new Set(LOCATIONS.map((l) => l.id));
+    let best: Location | null = null;
+    let bestD = Infinity;
+    for (const l of this.locations.values()) {
+      if (!mapIds.has(l.id)) continue;
+      const d = want ? Math.hypot(l.position[0] - want[0], l.position[2] - want[2]) : 0;
+      if (d < bestD) [best, bestD] = [l, d];
+    }
+    return best;
+  }
+
+  /**
    * A second being comes to live here (#187): an unborn body at `locationId`, recorded in the kv's list of beings so it
    * is born once. Its brain's first moment is its birth. Does nothing for a being that already lives here.
    */
   addBeing(id: BeingId, locationId: string): AgentState {
     const had = this.beings.get(id);
     if (had) return had;
-    const here = this.loc(locationId);
+    const here = this.homeFor(locationId);
+    if (!here) {
+      console.warn(`[world] no place for ${id} to start at (${locationId} is gone); not adding it yet`);
+      return World.newAgent([0, 0, 0]);
+    }
+    locationId = here.id;
     const a = { ...World.newAgent(here.position), locationId, home: locationId };
     this.beings.set(id, a);
     kvSet(this.db, 'beings', [...this.beings.keys()]);

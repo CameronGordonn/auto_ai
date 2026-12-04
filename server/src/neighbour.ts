@@ -68,6 +68,7 @@ export function setUpNeighbour(
     return null;
   }
   world.addBeing(NEIGHBOUR, NEIGHBOUR_HOME);
+  if (!world.beings.has(NEIGHBOUR)) return null; // no free place to start at; logged by the world
   const settings = beingSettings(env, NEIGHBOUR);
   const memory = new Memory(db, NEIGHBOUR);
   const ledger = new Ledger(db, settings.ledger, now, NEIGHBOUR);

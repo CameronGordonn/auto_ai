@@ -208,7 +208,8 @@ export class Brain {
     }
     // Something happened while it was idling: think as soon as the normal interval allows.
     if (this.nudged && a.mode === 'awake') this.nextThinkAt = Math.min(this.nextThinkAt, this.lastThoughtAt + this.opts.thinkIntervalMs);
-    if (a.mode === 'awake' && (a.travel || now < this.nextThinkAt)) return;
+    if (a.mode === 'awake' && a.travel) return;
+    if ((a.mode === 'awake' || a.mode === 'unborn') && now < this.nextThinkAt) return;
 
     const gate = this.ledger.canThink(now);
     if (!gate.ok) {
@@ -238,7 +239,8 @@ export class Brain {
       else await this.think(now);
     } catch (err) {
       console.error('[brain] error:', err);
-      this.nextThinkAt = now + 5 * 60_000; // back off on provider errors
+      // Back off on provider errors; an unborn being backs off further each time (5 min, doubling, at most 6 h).
+      this.nextThinkAt = a.mode === 'unborn' ? now + this.birthBackoff() : now + 5 * 60_000;
     } finally {
       this.busy = false;
     }
@@ -280,6 +282,7 @@ export class Brain {
   private async birth(now: number): Promise<void> {
     let feedback = '';
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0 && !this.ledger.canThink(now).ok) break; // the allowance or wallet ran out between attempts
       const d = await this.call(
         {
           system: birthSystemPrompt(this.world, this.being),
@@ -322,11 +325,20 @@ export class Brain {
       this.memory.add('event', `I came into being and chose to be: ${a.identity.selfDescription}`, 10, now);
       this.state.lastEventId = recentEvents(this.db, 1).at(-1)?.id ?? 0;
       this.saveState();
+      this.birthFailures = 0;
       this.nextThinkAt = now + 5_000;
       return;
     }
-    console.error('[brain] birth failed 3 times; will retry later');
-    this.nextThinkAt = now + 10 * 60_000;
+    console.error('[brain] birth failed; will retry later');
+    this.nextThinkAt = now + this.birthBackoff();
+  }
+
+  private birthFailures = 0;
+  /** How long to wait after a failed birth: 5 minutes, doubling with each failure in a row, at most 6 hours. */
+  private birthBackoff(): number {
+    const ms = Math.min(5 * 60_000 * 2 ** this.birthFailures, 6 * 3_600_000);
+    this.birthFailures++;
+    return ms;
   }
 
   private async think(now: number): Promise<void> {

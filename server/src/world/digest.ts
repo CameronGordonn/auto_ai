@@ -108,16 +108,22 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
       earned += r.net;
     }
   }
+  if (has(db, 'ledger')) ownedByBeing(db, 'ledger');
+  if (has(db, 'journal')) ownedByBeing(db, 'journal');
   const spent = has(db, 'ledger')
     ? -(
-        db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ?").get(from, to) as {
+        db
+          .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ? AND ${ofBeing(MURMEL)}`)
+          .get(from, to) as {
           s: number;
         }
       ).s
     : 0;
   const quote = has(db, 'journal')
-    ? ((db.prepare('SELECT text FROM journal WHERE at >= ? AND at < ? ORDER BY id LIMIT 1').get(from, to) as { text: string } | undefined)
-        ?.text ?? null)
+    ? ((
+        db.prepare(`SELECT text FROM journal WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id LIMIT 1`).get(from, to) as
+          { text: string } | undefined
+      )?.text ?? null)
     : null;
 
   const s: string[] = [];
