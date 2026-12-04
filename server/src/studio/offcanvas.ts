@@ -1,6 +1,7 @@
-// resvg panics natively (aborting the whole process) on any translucent shape lying wholly outside the canvas (#215, #228).
-// Such a shape can't be seen, so we drop it before rasterising. Only provably invisible shapes go: when a box can't be worked
-// out (unknown transform, unknown element, odd attribute) the shape stays.
+// resvg panics natively (aborting the whole process) on translucent shapes lying wholly outside the canvas (#215, #228).
+// A shape wholly off the visible viewport is invisible whatever its opacity, so we drop it before rasterising. Only shapes
+// whose geometry is certain go: when anything could change where a shape lands (unknown transform, inherited stroke,
+// filters, styles, letterboxing, odd syntax) the whole SVG is returned untouched.
 
 type M = [number, number, number, number, number, number]; // a b c d e f, as in SVG matrix()
 const I: M = [1, 0, 0, 1, 0, 0];
@@ -59,18 +60,19 @@ const arg = (a: Map<string, string>, k: string, dflt?: number): number | null =>
   return NUM.test(s.trim()) ? Number(s) : null;
 };
 
-/** A box that holds every point of a path (control points bound Bezier curves), or null when unsure. */
+/** A box that holds every point of a path (control points bound Bezier curves), or null when unsure (S, T and A are not handled). */
 function pathBox(d: string): Box | null {
+  if (/[sStTaA]/.test(d)) return null;
   const toks = d.match(/[a-zA-Z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g);
   if (!toks || toks.join('').length < d.replace(/[\s,]/g, '').length) return null;
-  const COUNT: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+  const COUNT: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, q: 4, z: 0 };
   let [x, y, sx, sy] = [0, 0, 0, 0];
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
-  const add = (px: number, py: number, pad = 0) => {
-    box[0] = Math.min(box[0], px - pad);
-    box[1] = Math.min(box[1], py - pad);
-    box[2] = Math.max(box[2], px + pad);
-    box[3] = Math.max(box[3], py + pad);
+  const add = (px: number, py: number) => {
+    box[0] = Math.min(box[0], px);
+    box[1] = Math.min(box[1], py);
+    box[2] = Math.max(box[2], px);
+    box[3] = Math.max(box[3], py);
   };
   let i = 0;
   let cmd = '';
@@ -92,18 +94,7 @@ function pathBox(d: string): Box | null {
     const oy = rel ? y : 0;
     if (lc === 'h') x = v[0] + ox;
     else if (lc === 'v') y = v[0] + oy;
-    else if (lc === 'a') {
-      // The arc stays near the ellipse through both ends; radii that get scaled up to reach are bounded by chord x aspect.
-      const [ex, ey] = [v[5] + ox, v[6] + oy];
-      const [rx, ry] = [Math.abs(v[0]), Math.abs(v[1])];
-      const chord = Math.hypot(ex - x, ey - y);
-      const big = Math.max(rx, ry);
-      const small = Math.min(rx, ry);
-      const pad = small > 0 ? 2 * big * Math.max(1, chord / small) + chord : chord;
-      add(x, y, pad);
-      add(ex, ey, pad);
-      [x, y] = [ex, ey];
-    } else {
+    else {
       // every pair is a point (relative to the segment start for lowercase); the last is the new position
       for (let k = 0; k + 1 < n; k += 2) add(v[k] + ox, v[k + 1] + oy);
       x = v[n - 2] + ox;
@@ -159,59 +150,81 @@ function localBox(kind: string, a: Map<string, string>): Box | null {
   return box;
 }
 
-const translucent = (a: Map<string, string>, tag: string): boolean => {
-  if (/rgba\(|hsla\(/i.test(tag) || /\bstyle\s*=/.test(tag)) return true;
-  for (const k of ['opacity', 'fill-opacity', 'stroke-opacity']) {
-    const v = a.get(k);
-    if (v !== undefined && !(NUM.test(v.trim()) && Number(v) >= 1)) return true;
-  }
-  return false;
-};
-
 const SHAPES = new Set(['circle', 'ellipse', 'rect', 'line', 'polygon', 'polyline', 'path']);
 const MARGIN = 2;
 
-/**
- * Drops translucent shapes lying wholly outside the viewBox, once their transforms (and their parent groups') are applied.
- * Anything it can't be sure about is left alone.
- */
+/** Drops shapes wholly outside the viewBox, once their transforms (and their parent groups') are applied. Unsure: returns the SVG as it is. */
 export function dropOffCanvasShapes(svg: string): string {
-  if (/<(style|script|use|foreignObject)\b/i.test(svg) || svg.includes('<!')) return svg;
+  if (/<(style|script|use|foreignObject)\b/i.test(svg) || svg.includes('<!') || svg.includes("='")) return svg;
+  if (/transform-origin|\bfilter\s*=|marker|stroke-miterlimit/i.test(svg)) return svg;
+  if (/\bstyle\s*=\s*"[^"]*(transform|stroke)/i.test(svg)) return svg;
   const root = /<svg\b[^>]*>/.exec(svg);
   if (!root) return svg;
   const ra = attrs(root[0]);
+  if (ra.has('stroke') || ra.has('stroke-width')) return svg;
   const vb = nums(ra.get('viewBox') ?? '');
+  const w = ra.has('width') ? arg(ra, 'width') : undefined;
+  const h = ra.has('height') ? arg(ra, 'height') : undefined;
+  if (w === null || h === null || (w !== undefined && w <= 0) || (h !== undefined && h <= 0)) return svg;
   let view: Box;
-  if (vb && vb.length === 4 && vb[2] > 0 && vb[3] > 0) view = [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]];
-  else {
-    const [w, h] = [arg(ra, 'width'), arg(ra, 'height')];
-    if (w === null || h === null || w <= 0 || h <= 0) return svg;
-    view = [0, 0, w, h];
-  }
-  // Only plain <g> groups below the root are tracked; inside any other container (defs, clipPath, nested svg...) nothing is touched.
-  const stack: { m: M | null; trans: boolean; plain: boolean }[] = [];
-  const rootState = { m: I as M | null, trans: translucent(ra, root[0]), plain: true };
-  const top = () => stack[stack.length - 1] ?? rootState;
+  if (vb && vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+    // a differently shaped viewport letterboxes the viewBox: don't guess where the visible area ends
+    if (w !== undefined && h !== undefined && Math.abs(w / h - vb[2] / vb[3]) > 1e-3 * (vb[2] / vb[3])) return svg;
+    view = [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]];
+  } else if (w !== undefined && h !== undefined) view = [0, 0, w, h];
+  else return svg;
+
+  // Tokenise by hand (linear, no backtracking). A '<' inside a tag, or a tag without '>', means broken input.
+  const parts: string[] = [];
+  const stack: { m: M | null; plain: boolean }[] = [];
+  let pos = 0;
   let first = true;
-  return svg.replace(/<(\/?)([a-zA-Z][\w:-]*)\b[^>]*?(\/?)>/g, (tag, close: string, name: string, self: string) => {
+  const top = () => stack[stack.length - 1] ?? { m: I as M | null, plain: true };
+  for (;;) {
+    const lt = svg.indexOf('<', pos);
+    if (lt < 0) {
+      parts.push(svg.slice(pos));
+      break;
+    }
+    const gt = svg.indexOf('>', lt);
+    if (gt < 0) return svg;
+    const tag = svg.slice(lt, gt + 1);
+    if (tag.indexOf('<', 1) >= 0) return svg;
+    parts.push(svg.slice(pos, lt));
+    pos = gt + 1;
+    const mt = /^<(\/?)([a-zA-Z][\w:-]*)/.exec(tag);
+    if (!mt) {
+      parts.push(tag); // <?xml ... ?>
+      continue;
+    }
+    const [, close, name] = mt;
+    const self = tag.endsWith('/>');
     if (first) {
       first = false;
-      if (name === 'svg') return tag; // the root
+      if (name === 'svg') {
+        parts.push(tag); // the root
+        continue;
+      }
     }
     if (close) {
       stack.pop();
-      return tag;
+      parts.push(tag);
+      continue;
     }
     const a = attrs(tag);
     const p = top();
     if (SHAPES.has(name)) {
       if (!p.plain || !p.m || !self) {
-        if (!self) stack.push({ m: null, trans: false, plain: false });
-        return tag;
+        if (!self) stack.push({ m: null, plain: false });
+        parts.push(tag);
+        continue;
       }
       const t = parseTransform(a.get('transform'));
       const box = t && localBox(name, a);
-      if (!t || !box || !(p.trans || translucent(a, tag))) return tag;
+      if (!t || !box) {
+        parts.push(tag);
+        continue;
+      }
       const m = mul(p.m, t);
       const xs: number[] = [];
       const ys: number[] = [];
@@ -224,18 +237,22 @@ export function dropOffCanvasShapes(svg: string): string {
         xs.push(m[0] * px + m[2] * py + m[4]);
         ys.push(m[1] * px + m[3] * py + m[5]);
       }
-      if (![...xs, ...ys].every(Number.isFinite)) return tag;
       const out =
-        Math.max(...xs) < view[0] - MARGIN ||
-        Math.min(...xs) > view[2] + MARGIN ||
-        Math.max(...ys) < view[1] - MARGIN ||
-        Math.min(...ys) > view[3] + MARGIN;
-      return out ? '' : tag;
+        [...xs, ...ys].every(Number.isFinite) &&
+        (Math.max(...xs) < view[0] - MARGIN ||
+          Math.min(...xs) > view[2] + MARGIN ||
+          Math.max(...ys) < view[1] - MARGIN ||
+          Math.min(...ys) > view[3] + MARGIN);
+      if (!out) parts.push(tag);
+      continue;
     }
+    // a container or anything else: a stroke set here would be inherited by the shapes below, so give up
+    if (a.has('stroke') || a.has('stroke-width')) return svg;
     if (!self) {
       const t = name === 'g' && p.plain && p.m ? parseTransform(a.get('transform')) : null;
-      stack.push({ m: t && p.m ? mul(p.m, t) : null, trans: p.trans || translucent(a, tag), plain: name === 'g' && p.plain });
+      stack.push({ m: t && p.m ? mul(p.m, t) : null, plain: name === 'g' && p.plain });
     }
-    return tag;
-  });
+    parts.push(tag);
+  }
+  return parts.join('');
 }

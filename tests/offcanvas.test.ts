@@ -28,6 +28,8 @@ const bad = {
   path: '<path d="M6000 100 L6200 100 L6100 300 Z" fill="#fff" opacity="0.14"/>',
   pathRel: '<path d="M 6000 100 c 100 0 200 100 300 200 l 10 10 h 20 v 5" fill="none" stroke="#000" stroke-width="2" opacity="0.14"/>',
   rgba: '<rect x="6000" y="1" width="50" height="5" fill="rgba(0,0,0,0.2)"/>',
+  hex8: '<rect x="6000" y="1" width="50" height="5" fill="#000000aa"/>',
+  gradient: '<rect x="6000" y="1" width="50" height="5" fill="url(#g)"/>',
 };
 
 describe('off-canvas translucent shapes', () => {
@@ -45,11 +47,16 @@ describe('off-canvas translucent shapes', () => {
     }
   });
 
-  it('leaves visible, opaque or undeterminable shapes exactly as they are', () => {
+  it('drops an opaque off-canvas shape too, whatever its opacity', () => {
+    const out = dropOffCanvasShapes(doc('<rect x="6000" y="0" width="50" height="5" fill="#000"/><circle cx="5" cy="5" r="2"/>'));
+    expect(out).not.toMatch(/6000/);
+    expect(out).toMatch(/<circle cx="5"/);
+  });
+
+  it('leaves visible or undeterminable shapes exactly as they are', () => {
     const fine = [
       '<ellipse cx="500" cy="400" rx="30" ry="12" fill="#fff" opacity="0.2"/>',
       '<ellipse cx="-20" cy="400" rx="60" ry="12" fill="#fff" opacity="0.2"/>', // straddles the edge
-      '<rect x="6000" y="0" width="50" height="5" fill="#000"/>', // opaque: resvg copes
       '<g transform="translate(-500 0)"><circle cx="520" cy="10" r="5" fill="#000" opacity="0.2"/></g>', // moved back on
       '<g transform="scale(10)"><circle cx="50" cy="50" r="5" fill="#000" opacity="0.2"/></g>',
       '<circle cx="500" cy="500" r="5" fill="#000" opacity="0.2" transform="rotate(45 500 500)"/>',
@@ -119,4 +126,74 @@ describe('off-canvas translucent shapes', () => {
     expect(r.err).not.toMatch(/panicked/);
     expect(r.out.split('\n').pop()).toBe('200 image/png PNG');
   }, 60_000);
+
+  const gone = '<rect x="6000" y="1" width="50" height="5" fill="#000" opacity="0.2"/>';
+  const same = (svg: string) => expect(dropOffCanvasShapes(svg)).toBe(svg);
+  const dropped = (svg: string) => expect(dropOffCanvasShapes(svg)).not.toMatch(/6000/);
+
+  it('keeps shapes inside defs, patterns, gradients, clip paths and nested svgs', () => {
+    for (const c of [
+      `<defs>${gone}</defs>`,
+      `<defs><pattern id="p" width="10" height="10">${gone}</pattern></defs>`,
+      `<defs><linearGradient id="g"><stop offset="0" stop-color="#000" stop-opacity="0.1"/></linearGradient></defs>`,
+      `<clipPath id="c">${gone}</clipPath>`,
+      `<svg x="0" y="0" width="100" height="100">${gone}</svg>`,
+    ])
+      same(doc(c));
+    dropped(doc(`<g>${gone}</g>`));
+  });
+
+  it('gives up on use, style, comments, scripts and foreignObject', () => {
+    same(doc(`${gone}<use href="#a"/>`));
+    same(doc(`<style>rect{stroke:red}</style>${gone}`));
+    same(doc(`<!-- hi -->${gone}`));
+    same(doc(`<foreignObject>${gone}</foreignObject>`));
+  });
+
+  it('works from width and height when there is no viewBox, and gives up without either', () => {
+    dropped(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">${gone}</svg>`);
+    same(`<svg xmlns="http://www.w3.org/2000/svg">${gone}</svg>`);
+  });
+
+  it('gives up on malformed or unterminated input', () => {
+    same(`<svg viewBox="0 0 10 10" width="10" height="10">${gone}<rect x="6000"`);
+    same(`<svg viewBox="0 0 10 10" width="10" height="10"><rect <rect x="6000" y="1" width="5" height="5"/></svg>`);
+    same('not svg at all');
+    same('');
+  });
+
+  it('is linear on a long run of unterminated tags', () => {
+    const t = Date.now();
+    const input = '<a'.repeat(50000);
+    expect(dropOffCanvasShapes(input)).toBe(input);
+    const withHead = `<svg viewBox="0 0 10 10" width="10" height="10">${'<a'.repeat(50000)}>`;
+    expect(dropOffCanvasShapes(withHead)).toBe(withHead);
+    expect(Date.now() - t).toBeLessThan(100);
+  });
+
+  it('gives up on single-quoted attributes, transform-origin, filters, markers and styles that move or stroke', () => {
+    same(doc("<rect x='6000' y='1' width='50' height='5'/>"));
+    same(doc(`<rect x="6000" y="1" width="50" height="5" transform="rotate(45)" transform-origin="500 500"/>`));
+    same(doc(`<g filter="url(#f)">${gone}</g>`));
+    same(doc(`<path d="M6000 1 L6010 1" marker-end="url(#m)"/>`));
+    same(doc(`<rect x="6000" y="1" width="50" height="5" style="transform:translate(-6000px)"/>`));
+    same(doc(`<line x1="6000" y1="1" x2="6001" y2="1" style="stroke:#000;stroke-width:9000"/>`));
+  });
+
+  it('gives up when a stroke is set on an ancestor, whether wide or inherited', () => {
+    same(doc(`<g stroke="#000" stroke-width="9000"><line x1="-3000" y1="1" x2="-2990" y2="1"/></g>`));
+    same(doc(`<g stroke="#000">${gone}</g>`));
+    same(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" stroke="#000" stroke-width="9000">${gone}</svg>`);
+  });
+
+  it('gives up on a letterboxed viewport but not on a matching one', () => {
+    same(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="2000" height="1000">${gone}</svg>`);
+    dropped(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="500" height="500">${gone}</svg>`);
+  });
+
+  it('keeps paths with arcs and smooth curves, whose reach is not worked out', () => {
+    same(doc('<path d="M6000 1 A 9000 9000 0 0 0 -6000 1" fill="none" stroke="#000"/>'));
+    same(doc('<path d="M6000 1 S 10 10 6000 9"/>'));
+    same(doc('<path d="M6000 1 q 10 10 20 0 t 20 0"/>'));
+  });
 });
