@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import type { XZ } from '../../shared/spots';
+import { footprint, type XZ } from '../../shared/spots';
 import type { AgentState, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
@@ -15,6 +15,7 @@ import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
+import { eyeHeight, WALK, Walker, type Circle, type WalkInput, type WalkWorld } from './walk';
 import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
@@ -116,10 +117,17 @@ $('find').addEventListener('click', () => nav.findBeing(near()));
 $('overview').addEventListener('click', () => nav.overview());
 const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') return closeOverlays();
+  if (e.key === 'Escape') {
+    if (isTyping(e)) return void (e.target as HTMLElement).blur?.();
+    const open = overlayOpen();
+    closeOverlays();
+    if (!open && walker.active && !escReleasedMouse()) exitWalk();
+    return;
+  }
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') nav.findBeing(near());
   if (e.key === 'o' || e.key === 'O') nav.overview();
+  if ((e.key === 'v' || e.key === 'V') && !overlayOpen()) toggleWalk();
   if (e.key === 'm' || e.key === 'M') setPanelOpen(document.body.classList.contains('panel-closed'));
 });
 nav.bindKeys(isTyping);
@@ -159,6 +167,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!t.closest('.pop, #nav-buttons, #support, #welcome-support')) togglePop('', false);
   if (!t.closest('#map-slot')) minimap.setExpanded(false);
 });
+const overlayOpen = () => !$('welcome').hidden || !$('support-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
 function closeOverlays() {
   togglePop('', false);
   showWelcome(false);
@@ -229,7 +238,10 @@ if (!pref.get('welcomed') && !location.pathname.startsWith('/work/')) showWelcom
 // Walking on touch screens.
 if (touchScreen) {
   $('joystick').hidden = false;
-  touchJoystick($('joystick'), (fwd, side, run) => nav.setAxis(fwd, side, run));
+  touchJoystick($('joystick'), (fwd, side, run) => {
+    Object.assign(touchWalk, { fwd, side, run });
+    if (!walker.active) nav.setAxis(fwd, side, run);
+  });
 }
 
 // "You": a small wisp where you're standing when you walk around on your own.
@@ -632,12 +644,12 @@ nameInput.addEventListener('change', () => {
 });
 
 // Double-click anywhere, or click the being itself, to fly to it and follow.
-renderer.domElement.addEventListener('dblclick', () => nav.findBeing(near()));
+renderer.domElement.addEventListener('dblclick', () => !walker.active && nav.findBeing(near()));
 const raycaster = new THREE.Raycaster();
 let downAt: [number, number] | null = null;
 renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || !creature || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  if (walker.active || !downAt || !creature || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   raycaster.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
   if (raycaster.intersectObject(creature.group, true).length) nav.findBeing(near(0.75));
 });
@@ -696,6 +708,185 @@ function syncTheme(night: number | null) {
   if (next !== shownTheme) document.documentElement.dataset.island = shownTheme = next;
 }
 syncTheme(null);
+
+// ---------- walking and flying (the maths is in walk.ts) ----------
+const walker = new Walker();
+const walkKeys = new Set<string>();
+/** The touch controls: joystick, and the Jump and Down buttons. */
+const touchWalk = { fwd: 0, side: 0, run: false, jump: false, down: false };
+const walkWorld: WalkWorld = { heightAt: (x, z) => world!.heightAt(x, z), solids: [] };
+const WALK_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift', 'c']);
+const walkBtn = $<HTMLButtonElement>('walk');
+const flyBtn = $<HTMLButtonElement>('fly');
+const canvas = renderer.domElement;
+const pointerLocked = () => document.pointerLockElement === canvas;
+let unlockedAt = 0;
+let shownFly = false;
+
+/** What stands in the way: landmarks, the being's structures, and the being itself. */
+function currentSolids(): Circle[] {
+  const out = [...(world?.structureSolids() ?? [])];
+  for (const l of snapshotLocations.values()) out.push({ x: l.position[0], z: l.position[2], r: footprint(l) });
+  if (creature && agent && agent.mode !== 'unborn') {
+    out.push({ x: creature.group.position.x, z: creature.group.position.z, r: creature.radius * 0.8 });
+  }
+  return out;
+}
+
+function syncWalkUi() {
+  const on = walker.active;
+  document.body.classList.toggle('walking', on);
+  document.body.classList.toggle('flying', on && walker.fly);
+  walkBtn.setAttribute('aria-pressed', String(on));
+  flyBtn.hidden = !on;
+  flyBtn.setAttribute('aria-pressed', String(on && walker.fly));
+  $('walk-mode').hidden = !on;
+  $('walk-mode').textContent = walker.fly ? 'Fly' : 'Walk';
+  $('jump-btn').textContent = walker.fly ? 'Up' : 'Jump';
+  shownFly = walker.fly;
+}
+
+function showWalkHint() {
+  if (pref.get('walkHint')) return;
+  pref.set('walkHint', '1');
+  const el = $('walk-hint');
+  el.textContent = touchScreen
+    ? 'Walk with the left thumb and drag anywhere else to look. Jump jumps; two taps on it, or the Fly button, switches flight.'
+    : 'WASD or the arrow keys move. The mouse looks. Space jumps and Shift runs. Tap Space twice to fly (Space up, Shift or C down). V or Esc leaves.';
+  el.hidden = false;
+  setTimeout(() => (el.hidden = true), 10000);
+}
+
+function enterWalk() {
+  if (walker.active || !world) return;
+  if (replay.playing) return toast('The replay is playing. Skip it to walk the island.');
+  // Start where you are looking, facing the way you were facing.
+  let dx = controls.target.x - camera.position.x;
+  let dz = controls.target.z - camera.position.z;
+  if (Math.hypot(dx, dz) < 0.5) {
+    const d = camera.getWorldDirection(new THREE.Vector3());
+    [dx, dz] = [d.x, d.z];
+  }
+  walkWorld.solids = currentSolids();
+  walker.enter(controls.target.x, controls.target.z, Math.atan2(-dx, -dz), eyeHeight(creature?.radius ?? 1.5), walkWorld);
+  nav.release();
+  nav.setAxis(0, 0);
+  controls.enabled = false;
+  camera.rotation.order = 'YXZ';
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  togglePop('', false);
+  if (!touchScreen) lockPointer();
+  syncWalkUi();
+  showWalkHint();
+}
+
+/** Hand the camera back to the orbit controls: a little way behind and above where you stood, looking the way you were. */
+function exitWalk() {
+  if (!walker.active) return;
+  const [fx, fz] = walker.forward;
+  const ahead: XZ = [walker.x + fx * 8, walker.z + fz * 8];
+  const behind: XZ = [walker.x - fx * 6, walker.z - fz * 6];
+  controls.target.set(ahead[0], groundAt(...ahead), ahead[1]);
+  camera.position.set(behind[0], Math.max(walker.y, groundAt(...behind)) + 5, behind[1]);
+  camera.rotation.order = 'XYZ';
+  walker.exit();
+  walkKeys.clear();
+  touchWalk.jump = touchWalk.down = false;
+  controls.enabled = true;
+  if (pointerLocked()) document.exitPointerLock();
+  syncWalkUi();
+}
+nav.beforeFlight = exitWalk;
+
+const toggleWalk = () => (walker.active ? exitWalk() : enterWalk());
+walkBtn.addEventListener('click', toggleWalk);
+flyBtn.addEventListener('click', () => walker.setFly(!walker.fly));
+
+function lockPointer() {
+  try {
+    const p = canvas.requestPointerLock() as unknown;
+    if (p instanceof Promise) p.catch(() => undefined);
+  } catch {
+    /* no pointer lock here: dragging looks instead */
+  }
+}
+document.addEventListener('pointerlockchange', () => {
+  if (!pointerLocked()) {
+    unlockedAt = performance.now();
+    walkKeys.clear();
+  }
+});
+/** Esc lets go of the mouse first; only a further Esc leaves walking. */
+const escReleasedMouse = () => performance.now() - unlockedAt < 250;
+
+document.addEventListener('mousemove', (e) => {
+  if (walker.active && pointerLocked()) walker.look(e.movementX, e.movementY, WALK.mouseLook);
+});
+// Without the mouse locked (touch, or a browser that won't), dragging on the island looks around.
+const drags = new Map<number, [number, number]>();
+canvas.addEventListener('pointerdown', (e) => {
+  if (!walker.active) return;
+  if (e.pointerType === 'mouse' && !pointerLocked()) lockPointer();
+  drags.set(e.pointerId, [e.clientX, e.clientY]);
+});
+canvas.addEventListener('pointermove', (e) => {
+  const last = drags.get(e.pointerId);
+  if (!last || !walker.active || pointerLocked()) return;
+  walker.look(e.clientX - last[0], e.clientY - last[1], e.pointerType === 'mouse' ? WALK.mouseLook : WALK.touchLook);
+  drags.set(e.pointerId, [e.clientX, e.clientY]);
+});
+for (const ev of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(ev, (e) => drags.delete(e.pointerId));
+
+addEventListener('keydown', (e) => {
+  if (!walker.active || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (!WALK_KEYS.has(k)) return;
+  e.preventDefault(); // Space and the arrows must not scroll or press a focused button
+  walkKeys.add(k);
+  if (k === ' ' && !e.repeat) walker.tapSpace(performance.now() / 1000);
+});
+addEventListener('keyup', (e) => {
+  walkKeys.delete(e.key.toLowerCase());
+  if (walker.active && e.key === ' ' && !isTyping(e)) e.preventDefault();
+});
+addEventListener('blur', () => walkKeys.clear());
+document.addEventListener('visibilitychange', () => document.hidden && walkKeys.clear());
+
+// Touch: Jump (Up in flight; two quick taps switch flight) and Down.
+const holdButton = (id: string, on: (down: boolean) => void) => {
+  const el = $(id);
+  const set = (down: boolean) => (e: Event) => (e.preventDefault(), on(down));
+  el.addEventListener('pointerdown', (e) => (el.setPointerCapture(e.pointerId), set(true)(e)));
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, set(false));
+};
+holdButton('jump-btn', (down) => {
+  touchWalk.jump = down;
+  if (down) walker.tapSpace(performance.now() / 1000);
+});
+holdButton('down-btn', (down) => (touchWalk.down = down));
+
+function walkInput(): WalkInput {
+  const k = walkKeys;
+  const unit = (v: number) => Math.max(-1, Math.min(1, v));
+  const key = (...names: string[]) => (names.some((n) => k.has(n)) ? 1 : 0);
+  return {
+    fwd: unit(key('w', 'arrowup') - key('s', 'arrowdown') + touchWalk.fwd),
+    side: unit(key('d', 'arrowright') - key('a', 'arrowleft') + touchWalk.side),
+    jump: k.has(' ') || touchWalk.jump,
+    // The joystick pushed all the way runs; in flight there's no running, so that doesn't go down.
+    sprint: k.has('shift') || (touchWalk.run && !walker.fly),
+    down: k.has('c') || touchWalk.down,
+  };
+}
+
+/** One frame of walking: move, then put the camera at the eyes. */
+function stepWalk(dt: number) {
+  walkWorld.solids = walker.fly ? [] : currentSolids();
+  walker.update(dt, walkInput(), walkWorld);
+  camera.position.set(walker.x, walker.y + walker.eye, walker.z);
+  camera.rotation.set(walker.pitch, walker.yaw, 0);
+  if (walker.fly !== shownFly) syncWalkUi();
+}
 
 const timer = new THREE.Timer();
 const target = new THREE.Vector3();
@@ -773,7 +964,7 @@ renderer.setAnimationLoop((ts) => {
     marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
     creatureShadow.mesh.visible = shownAgent.mode !== 'unborn';
     creatureShadow.place(shownPos.x, shownPos.z, groundAt, creature.group.position.y, world.night());
-    wisp.visible = !nav.following && nav.walkedRecently();
+    wisp.visible = !walker.active && !nav.following && nav.walkedRecently();
     if (wisp.visible) {
       wisp.position.copy(controls.target).setY(controls.target.y + 0.3 + Math.sin(t * 2.4) * 0.12);
       wispHalo.scale.setScalar(1 + Math.sin(t * 3) * 0.12);
@@ -785,13 +976,17 @@ renderer.setAnimationLoop((ts) => {
     updateOffscreen();
     if (t - mapClock > 1 / 15) {
       mapClock = t;
-      const f = controls.target.clone().sub(camera.position);
+      const f = walker.active ? camera.getWorldDirection(target) : controls.target.clone().sub(camera.position);
       minimap.setViewDirection(-Math.PI / 2 - Math.atan2(f.z, f.x));
       minimap.draw(t);
     }
   }
-  nav.update(dt, world ? (x, z) => world!.heightAt(x, z) : undefined);
-  controls.update();
+  if (walker.active && replay.playing) exitWalk();
+  if (walker.active) stepWalk(dt);
+  else {
+    nav.update(dt, world ? (x, z) => world!.heightAt(x, z) : undefined);
+    controls.update();
+  }
   if (world) world.render(camera);
   else renderer.render(new THREE.Scene(), camera);
   if (world) labels.render(world.scene, camera);

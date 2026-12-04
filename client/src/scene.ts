@@ -1,6 +1,7 @@
 // The hamlet: terrain, sky, plants, every place and what's in it, and the day/night cycle.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import type { Circle } from './walk';
 import type { Item, Location, Plant, Structure, Weather } from '../../shared/types';
 import { buildLandmark, type Refs } from './gfx/landmarks';
 import { buildDesign, glowMaterials } from './gfx/materials';
@@ -30,6 +31,8 @@ export interface WorldView {
   /** Places and paths can be added (the being founds places and lays paths). */
   syncLocations(locations: Location[]): void;
   heightAt(x: number, z: number): number;
+  /** Round patches of ground the being's structures stand on, for walking round them (walk.ts). */
+  structureSolids(): readonly Circle[];
   locationAnchors: Map<string, THREE.Vector3>;
   render(camera: THREE.Camera): void;
   setSize(w: number, h: number): void;
@@ -210,7 +213,8 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   // ---------- things the being built and planted ----------
   const decorGroup = new THREE.Group();
   scene.add(decorGroup);
-  const decor = new Map<string, { obj: THREE.Object3D; key: string }>();
+  const decor = new Map<string, { obj: THREE.Object3D; key: string; solid?: Circle }>();
+  let solids: Circle[] = [];
   const slotPos = (locationId: string, slot: number): [number, number] => {
     const base = byId.get(locationId)!.position;
     const a = (slot / 8) * Math.PI * 2 + hash(locationId) * 6.28 + 0.4;
@@ -219,7 +223,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   };
   const setDecor = (structures: Structure[], plants: Plant[]) => {
     const live = new Set<string>();
-    const place = (id: string, key: string, locationId: string, slot: number, make: () => THREE.Object3D) => {
+    const place = (id: string, key: string, locationId: string, slot: number, make: () => THREE.Object3D, solid = false) => {
       if (!byId.has(locationId)) return;
       live.add(id);
       if (decor.get(id)?.key === key) return;
@@ -233,12 +237,17 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
       obj.rotation.y = Math.atan2(base[0] - x, base[2] - z);
       obj.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = o.receiveShadow = true) : null));
       decorGroup.add(obj);
-      decor.set(id, { obj, key });
+      decor.set(id, { obj, key, solid: solid ? roundBounds(obj) : undefined });
     };
     for (const st of structures) {
       const key = st.kind === 'custom' ? `custom${JSON.stringify(st.design)}` : `${st.kind}${st.color}${st.name}`;
-      place(st.id, key, st.locationId, st.slot, () =>
-        st.kind === 'custom' && st.design ? buildDesign(st.design) : structureMesh(st, night),
+      place(
+        st.id,
+        key,
+        st.locationId,
+        st.slot,
+        () => (st.kind === 'custom' && st.design ? buildDesign(st.design) : structureMesh(st, night)),
+        true,
       );
     }
     for (const pl of plants) {
@@ -251,6 +260,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
         decor.delete(id);
       }
     }
+    solids = [...decor.values()].flatMap((d) => (d.solid ? [d.solid] : []));
   };
   const setPlaceNames = (locs: Location[]) => {
     for (const l of locs) {
@@ -268,6 +278,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     setPlaceNames,
     syncLocations,
     heightAt,
+    structureSolids: () => solids,
     locationAnchors,
     render: (camera) => {
       viewer.copy(camera.position);
@@ -277,6 +288,14 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     night: () => 1 - sky.day,
     setWeather: (w, fast) => weather.set(w, fast),
   };
+}
+
+/** The round patch of ground an object stands on: its box on x and z, from a thin signpost to a hut. */
+function roundBounds(obj: THREE.Object3D): Circle {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const mid = box.getCenter(new THREE.Vector3());
+  return { x: mid.x, z: mid.z, r: Math.min(2.5, Math.max(0.3, Math.max(size.x, size.z) / 2)) };
 }
 
 function structureMesh(st: Structure, night: Refs): THREE.Object3D {

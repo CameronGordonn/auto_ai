@@ -31,6 +31,8 @@
       <div id="nav-buttons">
         <button id="find" type="button" title="Find it and follow it (F)" aria-pressed="true">Find <span class="being-name">Murmel</span></button>
         <button id="overview" type="button" title="See the whole island (O)">Whole island</button>
+        <button id="walk" type="button" title="Walk the island yourself, first person (V)" aria-pressed="false">Walk</button>
+        <button id="fly" type="button" title="Switch flight on or off (tap Space twice)" aria-pressed="false" hidden>Fly</button>
         <button id="menu" type="button" title="Help, graphics and sound" aria-expanded="false" aria-controls="menu-pop">Help</button>
       </div>
     </div>
@@ -52,6 +54,7 @@
       <ul class="keys">
         <li><kbd>F</kbd> finds <span class="being-name">it</span> and follows it</li>
         <li><kbd>O</kbd> shows the whole island</li>
+        <li><kbd>V</kbd> walks the island in first person: <kbd>Space</kbd> jumps, <kbd>Shift</kbd> runs, <kbd>Space</kbd> twice flies</li>
         <li><kbd>M</kbd> shows or hides its panel</li>
       </ul>
     </div>
@@ -84,6 +87,9 @@
     </div>
 
     <div id="joystick" hidden aria-hidden="true"><div class="knob"></div></div>
+    <div id="walk-pad" aria-hidden="true"><button id="jump-btn" type="button" tabindex="-1">Jump</button><button id="down-btn" type="button" tabindex="-1">Down</button></div>
+    <div id="walk-mode" role="status" hidden>Walk</div>
+    <div id="walk-hint" role="status" hidden></div>
 
     <button id="offscreen" type="button" hidden></button>
     <button id="panel-open" type="button" title="Show its panel (M)" hidden>Show <span class="being-name">Murmel</span></button>
