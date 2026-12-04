@@ -13,6 +13,18 @@ export interface Post {
   setNight(night: number): void;
 }
 
+/** Bloom strength by time of night: soft by day, lantern-lit but not blinding at night. */
+export const BLOOM = { dayStrength: 0.25, nightStrength: 0.5, radius: 0.35, dayThreshold: 0.95, nightThreshold: 0.85 };
+
+/**
+ * How much bloom survives at a camera height: a camera low over the ground sits inside the lanterns' glow, so it
+ * gets only 30% of the bloom, rising smoothly to full strength from a height of 25 up.
+ */
+export function bloomCloseUp(cameraHeight: number): number {
+  const t = Math.min(1, Math.max(0, (cameraHeight - 3) / 22));
+  return 0.3 + 0.7 * t * t * (3 - 2 * t);
+}
+
 export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post {
   if (!enabled) {
     return { render: (s, c) => renderer.render(s, c), setSize() {}, setNight() {} };
@@ -20,14 +32,16 @@ export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   const renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.55, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, BLOOM.radius, BLOOM.dayThreshold);
   const grade = new ShaderPass(GRADE);
   composer.addPass(renderPass);
   composer.addPass(bloom);
   composer.addPass(grade);
   composer.addPass(new OutputPass());
+  let night = 0;
   return {
     render(scene, camera) {
+      bloom.strength = (BLOOM.dayStrength + night * (BLOOM.nightStrength - BLOOM.dayStrength)) * bloomCloseUp(camera.position.y);
       renderPass.scene = scene;
       renderPass.camera = camera;
       composer.render();
@@ -36,10 +50,10 @@ export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);
     },
-    setNight(night) {
-      bloom.strength = 0.35 + night * 0.55;
-      grade.uniforms.night.value = night;
-      bloom.threshold = 0.92 - night * 0.2;
+    setNight(n) {
+      night = n;
+      grade.uniforms.night.value = n;
+      bloom.threshold = BLOOM.dayThreshold - n * (BLOOM.dayThreshold - BLOOM.nightThreshold);
     },
   };
 }

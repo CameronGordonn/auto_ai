@@ -6,6 +6,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Appendage, BodySpec } from '../../../shared/types';
 
+/** Rendering intensity of Murmel's glow (colour and whether it glows are its own; this only tames the brightness). */
+const GLOW_SCALE = 0.7;
+
 export interface Creature {
   group: THREE.Group; // positioned by the caller
   body: THREE.Group; // inner group animated by locomotion (bob, roll, squash)
@@ -390,7 +393,7 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
   const glow = new THREE.MeshStandardMaterial({
     color: spec.palette.glow,
     emissive: new THREE.Color(spec.palette.glow),
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.5 * GLOW_SCALE,
     roughness: 0.6,
   });
   // Thin parts (petals, fins, wings) are seen from both sides; glass ones are drawn as frosted film.
@@ -446,7 +449,7 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
       ? new THREE.MeshStandardMaterial({
           color: spec.palette.glow,
           emissive: new THREE.Color(spec.palette.glow),
-          emissiveIntensity: 1.6,
+          emissiveIntensity: 1.6 * GLOW_SCALE,
           roughness: 1,
         })
       : null;
@@ -766,7 +769,7 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
     for (const e of eyes) e.scale.y = open;
 
     // glow
-    const g = 1.2 + Math.sin(t * 2) * 0.6;
+    const g = (1.2 + Math.sin(t * 2) * 0.6) * GLOW_SCALE;
     glow.emissiveIntensity = g;
     const glowFilm = flats.get(glow) as THREE.MeshStandardMaterial | undefined;
     if (glowFilm) glowFilm.emissiveIntensity = g * 0.25; // thin, so lit more gently, keeping its colour
@@ -779,12 +782,12 @@ export function buildCreature(spec: BodySpec, opts: { light?: boolean } = {}): C
       // After dark, the light of its glow scatters through frosted glass, so the whole body glows faintly.
       for (const m of [primary, secondary]) {
         m.emissive.set(spec.palette.glow);
-        m.emissiveIntensity = night * 0.1 * (g / 1.2);
+        m.emissiveIntensity = night * 0.1 * (g / (1.2 * GLOW_SCALE));
       }
     }
     if (light) light.intensity = night * (asleep ? 2 : 4) * (0.85 + Math.sin(t * 2) * 0.15) * Math.max(1, sizeScale);
     const breathGlow = 0.85 + Math.sin(t * (asleep ? 0.8 : 1.4)) * 0.15;
-    if (innerMat) innerMat.emissiveIntensity = (1.2 + night * 1.6) * breathGlow;
+    if (innerMat) innerMat.emissiveIntensity = (1.2 + night * 1.6) * GLOW_SCALE * breathGlow;
     for (const rim of rims) rim.set((0.18 + night * 0.35) * breathGlow);
     if (haloMat) haloMat.opacity = (0.06 + night * 0.3) * breathGlow;
   };
