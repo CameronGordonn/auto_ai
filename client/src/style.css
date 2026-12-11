@@ -42,6 +42,11 @@
 }
 #loading.done { opacity: 0; pointer-events: none; }
 #loading .lantern { width: 26px; height: 36px; border-radius: 13px; background: radial-gradient(circle at 45% 40%, #fffdf2, #ffe2a0 60%, #f2a85a); box-shadow: 0 0 40px 12px #ffc56b66; animation: glow 1.8s ease-in-out infinite alternate; }
+/* A browser without 3D (#237): the note sits where the island would be, beside the panel (above it on a phone). */
+body.plain #loading { right: 396px; padding: 24px; font-size: 18px; text-align: center; z-index: 1; }
+body.plain #loading p { max-width: 34em; margin: 0; }
+body.plain #needs, body.plain #offer, body.plain #sheet-handle { display: none; }
+@media (max-width: 720px) { body.plain #loading { right: 0; bottom: calc(46vh + 16px); font-size: 16px; } }
 @keyframes glow { from { opacity: 0.55; transform: translateY(2px); } to { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { #loading .lantern { animation: none; } }
 #reconnect { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 3px 12px; font-size: 15px; color: var(--ink); }

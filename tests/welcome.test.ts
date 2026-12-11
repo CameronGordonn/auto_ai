@@ -18,6 +18,8 @@ describe('the welcome card leads to the work', () => {
     const openStudio = main.match(/function openStudio\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
     expect(openStudio).toContain('setPanelOpen(true)');
     expect(openStudio).toContain(`button[data-tab="studio"]')?.click()`);
-    expect(main).toMatch(/if \(activeTab === 'studio'\) \{\s*void loadStudio\(\);\s*report\('studio_open'\);/);
+    // The tabs are wired in panel/tabs.ts, shared with the plain page for browsers without 3D (#237).
+    expect(main).toContain('wireTabs();');
+    expect(read('client/src/panel/tabs.ts')).toMatch(/if \(active === 'studio'\) \{\s*void loadStudio\(\);\s*report\('studio_open'\);/);
   });
 });

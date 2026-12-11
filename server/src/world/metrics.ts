@@ -17,8 +17,8 @@ const VIA_LABEL: Record<ViaSource, string> = {
   launch: 'the launch post',
 };
 
-/** Keys a browser may report with /api/click. Anything else is ignored. */
-const CLICK_KEY = new RegExp(`^(donate|studio_open|say_hello|buy:\\d{1,6}|work_open:\\d{1,6}|via:(${VIA_SOURCES.join('|')}))$`);
+/** Keys a browser may report with /api/click. Anything else is ignored. `no_3d`: a browser that couldn't show the island (#237). */
+const CLICK_KEY = new RegExp(`^(donate|studio_open|say_hello|no_3d|buy:\\d{1,6}|work_open:\\d{1,6}|via:(${VIA_SOURCES.join('|')}))$`);
 export const isClickKey = (k: unknown): k is string => typeof k === 'string' && CLICK_KEY.test(k);
 
 /** Arrivals per source from metric totals (sources with none are left out). */
