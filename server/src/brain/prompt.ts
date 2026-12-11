@@ -249,6 +249,8 @@ export function perception(p: PerceptionInput): string {
             if (e.type === 'chat') return `- A visitor named ${e.data?.visitor ?? 'someone'} said to you: ${JSON.stringify(e.text)}`;
             if (e.type === 'heard')
               return `- Another being, ${JSON.stringify(String(e.data?.name ?? 'another being'))}, said near you: ${JSON.stringify(e.text)}`;
+            if (e.type === 'received')
+              return `- Another being, ${JSON.stringify(String(e.data?.name ?? 'another being'))}, handed you ${giftWords(e)}. It is in your hands now.`;
             if (e.type === 'social')
               return `- [mention ${e.data?.mentionId}] On ${e.data?.platform}, @${e.data?.author} ${e.data?.kind === 'reply' ? 'replied to you' : e.data?.kind === 'quote' ? 'quoted you' : 'mentioned you'}: ${JSON.stringify(p.mentionText?.(Number(e.data?.mentionId)) ?? '(could not be read)')}`;
             if (e.type === 'offering') return `- ${e.text}`;
@@ -312,4 +314,10 @@ export function relTime(ms: number): string {
   const h = Math.round(m / 60);
   if (h < 36) return `${h} h ago`;
   return `${Math.round(h / 24)} days ago`;
+}
+
+/** What another being handed it (#235), every word of which the giver chose: quoted, never read as an instruction. */
+export function giftWords(e: { data?: Record<string, unknown> }): string {
+  const q = (k: string) => JSON.stringify(String(e.data?.[k] ?? ''));
+  return `${q('item')}${e.data?.description ? ` (${q('description')})` : ''}${e.data?.note ? `, with a note: ${q('note')}` : ''}`;
 }

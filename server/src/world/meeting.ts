@@ -5,7 +5,8 @@
 // hour, so two beings can't talk each other into spending the island's cap. See docs/threat-model-beings.md.
 // Nothing here says how either should feel about or treat the other (rule 9).
 import type { BeingId } from '../../../shared/beings.js';
-import type { BodySpec } from '../../../shared/types.js';
+import { MURMEL } from '../../../shared/beings.js';
+import type { BodySpec, Item } from '../../../shared/types.js';
 import { eventBeing } from '../db.js';
 import { cleanInput, cleanVisitorName } from '../safety/text.js';
 import { envNumber } from '../settings.js';
@@ -109,7 +110,7 @@ export function nearbyLines(world: World, being: BeingId, now: number): string[]
   });
 }
 
-/** Lines this pair heard from each other in the last hour, both ways. */
+/** Lines (and gifts, #235) this pair received from each other in the last hour, both ways. */
 export function exchangesLastHour(world: World, x: BeingId, y: BeingId, now: number): number {
   return world.heardCount(x, y, now - HOUR_MS);
 }
@@ -142,6 +143,51 @@ export function hear(world: World, speaker: BeingId, text: string, now: number):
     out.heard.push(hearer);
   }
   return out;
+}
+
+/** How much of a given item's name and description, and of the note with it, the receiver perceives (#235). */
+export const GIFT_NAME_MAX = 60;
+export const GIFT_DESCRIPTION_MAX = 200;
+export const GIFT_NOTE_MAX = 200;
+
+export type Handed = { ok: true; to: BeingId } | { ok: false; why: 'nobody' | 'capped' };
+
+/**
+ * A being hands something it holds to another being near it (#235). The item goes straight into the receiver's
+ * hands, its name and description cleaned like a visitor's words (they were the giver's to write); the receiver
+ * perceives it, quoted, as an event of its own the next time it thinks. A gift counts toward the pair's hourly cap
+ * like a line of speech, and doesn't wake a sleeping receiver. Nothing moves between their wallets.
+ */
+export function handOver(world: World, giver: BeingId, toName: string, it: Item, note: string, now: number): Handed {
+  const want = toName.trim().toLowerCase();
+  const to = beingsNear(world, giver).find((id) => nameOf(world, id, giver).toLowerCase() === want);
+  if (!to) return { ok: false, why: 'nobody' };
+  if (exchangesLastHour(world, giver, to, now) >= world.meeting.exchangesPerHour) return { ok: false, why: 'capped' };
+  it.name = cleanInput(it.name, GIFT_NAME_MAX) || 'something';
+  it.description = cleanInput(it.description, GIFT_DESCRIPTION_MAX);
+  it.heldByAgent = true;
+  it.locationId = null;
+  // Murmel's things name no being (they read as they always have); another being's carry its id.
+  if (to === MURMEL) {
+    delete it.heldBy;
+    delete it.by;
+  } else {
+    it.heldBy = to;
+    it.by = to;
+  }
+  const words = cleanInput(note, GIFT_NOTE_MAX);
+  const name = nameOf(world, giver, to);
+  world.emit({
+    type: 'received',
+    actor: 'being',
+    // The text is only what came from the giver, so the privacy check (privacy.ts) treats it like its words.
+    text: [it.name, it.description, words].filter(Boolean).join('. '),
+    data: { from: giver, name, itemId: it.id, item: it.name, description: it.description, ...(words ? { note: words } : {}) },
+    being: to,
+    at: now,
+  });
+  world.itemsChanged();
+  return { ok: true, to };
 }
 
 /** The meeting rules a world uses until the server sets its own (tests and tools that build a World directly). */

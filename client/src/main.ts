@@ -485,7 +485,7 @@ $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 const feed = $('feed');
 function addEvent(e: WorldEvent) {
   // What one being heard another say (#188) is already in the stream as the speaker's own words.
-  if (e.type === 'heard') return;
+  if (e.type === 'heard' || e.type === 'received') return; // a gift between beings (#235) shows as the giver's action
   if (e.data?.social) setTimeout(() => void loadFollowLinks(), 8000); // its new post, once the platforms answer
   if (
     e.type === 'action' &&

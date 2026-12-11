@@ -216,6 +216,7 @@ export type WorldEventType =
   | 'offering'
   | 'chat'
   | 'heard' // another being near it said something aloud (#188); its words, cleaned like a visitor's
+  | 'received' // another being near it handed it something (#235); the item's words, cleaned like a visitor's
   | 'social' // someone outside the world mentioned or replied to the being on a social platform
   | 'system';
 

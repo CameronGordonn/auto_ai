@@ -72,6 +72,7 @@ export const NEIGHBOUR_TOOLS: ReadonlySet<string> = new Set([
   'drop',
   'eat',
   'say',
+  'give_to_being',
   'write_journal',
   'remember',
   'set_goal',
