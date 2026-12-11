@@ -6,7 +6,16 @@ import type { Artifact, Studio } from '../../studio/artifacts.js';
 import { withVia } from '../../world/metrics.js';
 import { blockedTerms } from '../policy.js';
 import type { GatewayNotice } from '../queue.js';
-import { asksForMoney, checkPost, LINK_TARGETS, MAX_POSTS_PER_DAY, MAX_REPLIES_PER_DAY, type LinkTarget } from './policy.js';
+import {
+  asksForMoney,
+  checkPost,
+  LINK_TARGETS,
+  MAX_POSTS_PER_DAY,
+  MAX_REPLIES_PER_DAY,
+  nextPostAt,
+  roughWait,
+  type LinkTarget,
+} from './policy.js';
 import { PLATFORM_LABEL, PLATFORMS, type IncomingMention, type Platform, type PostImage, type SocialClient } from './types.js';
 
 export * from './types.js';
@@ -204,6 +213,11 @@ export class SocialGateway {
       postsToday:
         n(`SELECT COUNT(*) AS n FROM social_posts WHERE platform = ? AND kind = 'post' AND at >= ? AND ${live}`, platform, now - DAY) ?? 0,
       lastPostAt: n(`SELECT MAX(at) AS n FROM social_posts WHERE platform = ? AND kind = 'post' AND ${live}`, platform),
+      postTimesToday: (
+        this.db
+          .prepare(`SELECT at FROM social_posts WHERE platform = ? AND kind = 'post' AND at >= ? AND ${live} ORDER BY at`)
+          .all(platform, now - DAY) as Array<{ at: number }>
+      ).map((r) => r.at),
       repliesToday: n(`SELECT COUNT(*) AS n FROM social_posts WHERE kind = 'reply' AND at >= ? AND ${live}`, now - DAY) ?? 0,
       lastAskAt: n(`SELECT MAX(at) AS n FROM social_posts WHERE asks = 1 AND ${live}`),
       recentTexts: (
@@ -447,7 +461,14 @@ export class SocialGateway {
       const c = this.clients.get(p)!;
       const f = kvGet<{ n: number | null }>(this.db, `social_followers_${p}`)?.n;
       const h = this.history(p, now);
-      return `${PLATFORM_LABEL[p]}${c.handle ? ` @${c.handle}` : ''} (${f ?? '?'} followers, ${h.postsToday}/${MAX_POSTS_PER_DAY} posts today)`;
+      const wait = nextPostAt(h, now) - now;
+      const when =
+        wait <= 0
+          ? ''
+          : h.postsToday >= MAX_POSTS_PER_DAY
+            ? `, room again in about ${roughWait(wait)}`
+            : `, next post in about ${roughWait(wait)}`;
+      return `${PLATFORM_LABEL[p]}${c.handle ? ` @${c.handle}` : ''} (${f ?? '?'} followers, ${h.postsToday}/${MAX_POSTS_PER_DAY} posts in the last 24 h${when})`;
     });
     const replies = this.history(this.platforms[0]!, now).repliesToday;
     return `Your social accounts: ${parts.join(', ')}; ${replies}/${MAX_REPLIES_PER_DAY} replies today.${this.paused ? ' Your keeper has paused posting for now.' : ''}`;
