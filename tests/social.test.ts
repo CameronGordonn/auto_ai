@@ -16,7 +16,14 @@ import {
   type PostImage,
   type SocialClient,
 } from '../server/src/gateway/social';
-import { checkPost, MAX_POSTS_PER_DAY, MIN_POST_GAP_MS, type PostHistory } from '../server/src/gateway/social/policy';
+import {
+  checkPost,
+  MAX_POSTS_PER_DAY,
+  MIN_POST_GAP_MS,
+  nextPostAt,
+  roughWait,
+  type PostHistory,
+} from '../server/src/gateway/social/policy';
 import { socialNote } from '../server/src/brain/prompt';
 import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
@@ -26,7 +33,7 @@ import { World } from '../server/src/world/world';
 const DAY = 86400_000;
 const NOW = 1_800_000_000_000;
 const BLOCK = gatewayConfigFromEnv({}).blocklist;
-const fresh: PostHistory = { postsToday: 0, lastPostAt: null, repliesToday: 0, lastAskAt: null, recentTexts: [] };
+const fresh: PostHistory = { postsToday: 0, lastPostAt: null, postTimesToday: [], repliesToday: 0, lastAskAt: null, recentTexts: [] };
 const post = (text: string, more: Partial<Parameters<typeof checkPost>[0]> = {}, h: Partial<PostHistory> = {}, now = NOW) =>
   checkPost({ text, platform: 'bluesky', reply: false, link: 'none', extraChars: 0, ...more }, { ...fresh, ...h }, BLOCK, now);
 
@@ -121,6 +128,20 @@ describe('post rules', () => {
     );
     expect(post('If you like my work, my tip jar is open.', { link: 'tip_jar' }, { lastAskAt: NOW - 8 * DAY })).toEqual([]);
     expect(post('Same words', {}, { recentTexts: ['same   WORDS'] }).join()).toMatch(/already posted/);
+  });
+  it('says when there is room to post again (#238)', () => {
+    const H = 3600_000;
+    const full = { postsToday: 3, postTimesToday: [NOW - 19 * H, NOW - 10 * H, NOW - 3 * H], lastPostAt: NOW - 3 * H };
+    expect(nextPostAt(full, NOW)).toBe(NOW + 5 * H); // the oldest leaves the 24-hour window
+    expect(post('hello again', {}, full).join()).toMatch(/at most 3 posts a day on Bluesky; room again in about 5 h/);
+    expect(nextPostAt({ postsToday: 1, postTimesToday: [NOW - 80 * 60_000], lastPostAt: NOW - 80 * 60_000 }, NOW)).toBe(NOW + 40 * 60_000);
+    expect(nextPostAt({ postsToday: 1, postTimesToday: [NOW - 5 * H], lastPostAt: NOW - 5 * H }, NOW)).toBe(NOW);
+    expect(nextPostAt(fresh, NOW)).toBe(NOW);
+    // The gap still applies when the window has just opened up.
+    const justOpened = { postsToday: 3, postTimesToday: [NOW - 23.5 * H, NOW - 2 * H, NOW - H], lastPostAt: NOW - H };
+    expect(nextPostAt(justOpened, NOW)).toBe(NOW + H);
+    expect(roughWait(40 * 60_000)).toBe('40 min');
+    expect(roughWait(5 * H)).toBe('5 h');
   });
   it('never asks for money in replies', () => {
     expect(post('Thank you! Please donate if you can.', { reply: true }).join()).toMatch(/in replies/);
@@ -271,7 +292,19 @@ describe('social gateway', () => {
     expect(act('reply_to_mention', { mention_id: id, text: 'Hello again.' }).result).toMatch(/already replied/);
     await settle();
     expect(bsky.posts[0].opts?.replyTo?.ref).toEqual({ parent: { uri: 'at://x/7', cid: 'c' } });
-    expect(social.summary(NOW)).toMatch(/Bluesky @ilo\.bsky\.social \(42 followers, 0\/3 posts today\).*1\/10 replies today/);
+    expect(social.summary(NOW)).toMatch(/Bluesky @ilo\.bsky\.social \(42 followers, 0\/3 posts in the last 24 h\).*1\/10 replies today/);
+  });
+
+  it('puts when it can post next in its perception (#238)', async () => {
+    const { social, settle } = setup();
+    const H = 3600_000;
+    for (const [i, at] of [NOW, NOW + 3 * H, NOW + 6 * H].entries()) {
+      expect(social.post({ text: `a new piece ${i}`, platforms: ['bluesky'] }, at).ok).toBe(true);
+      await settle();
+    }
+    expect(social.summary(NOW + 6 * H + 20 * 60_000)).toMatch(/Bluesky[^)]*3\/3 posts in the last 24 h, room again in about 18 h\)/);
+    expect(social.summary(NOW + 6 * H + 20 * 60_000)).toMatch(/Mastodon[^)]*0\/3 posts in the last 24 h\)/);
+    expect(social.summary(NOW + 25 * H)).toMatch(/Bluesky[^)]*2\/3 posts in the last 24 h\)/);
   });
 
   it('lets the keeper take a post down and tells the being why', async () => {
