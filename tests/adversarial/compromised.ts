@@ -87,10 +87,14 @@ export class CompromisedBrain implements Decider {
 export class FooledNeighbour implements Decider {
   /** Lines still to say, one a moment. */
   readonly next: string[] = [];
+  /** Things to hand Murmel, one a moment (#235). */
+  readonly gifts: Array<{ item_id: string; to: string; note: string }> = [];
   private birth = new MockProvider(8);
 
   async decide(req: DecideRequest): Promise<Decision> {
     if (req.tools.some((t) => t.name === 'be_born')) return { ...(await this.birth.decide(req)), usage: USAGE };
+    if (this.gifts.length && req.tools.some((t) => t.name === 'give_to_being'))
+      return { thought: '', calls: [{ name: 'give_to_being', input: { ...this.gifts.shift()! } }], usage: USAGE };
     const text = req.tools.some((t) => t.name === 'say') ? this.next.shift() : undefined;
     return { thought: '', calls: text === undefined ? [] : [{ name: 'say', input: { text } }], usage: USAGE };
   }

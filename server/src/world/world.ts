@@ -671,11 +671,11 @@ export class World {
     return true;
   }
 
-  /** Lines two beings heard from each other since `since` (#188), both ways together: what the hourly cap counts. */
+  /** Lines (and gifts, #235) two beings received from each other since `since` (#188), both ways together: what the hourly cap counts. */
   heardCount(x: BeingId, y: BeingId, since: number): number {
     const row = this.db
       .prepare(
-        "SELECT COUNT(*) AS n FROM events WHERE type = 'heard' AND at >= ? AND ((being = ? AND json_extract(data, '$.from') = ?) OR (being = ? AND json_extract(data, '$.from') = ?))",
+        "SELECT COUNT(*) AS n FROM events WHERE type IN ('heard', 'received') AND at >= ? AND ((being = ? AND json_extract(data, '$.from') = ?) OR (being = ? AND json_extract(data, '$.from') = ?))",
       )
       .get(since, x, y, y, x) as { n: number };
     return row.n;

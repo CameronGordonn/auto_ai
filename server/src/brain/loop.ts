@@ -17,7 +17,7 @@ import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyT
 import { whose, type World } from '../world/world.js';
 import type { Memory } from './memory.js';
 import { applyTidy, TIDY_MIN_MEMORIES, TIDY_SHOWN, TIDY_TOOL, tidyPerception } from './consolidate.js';
-import { birthSystemPrompt, MODE_COST_HINT, perception, relTime, shopSummary, systemPrompt } from './prompt.js';
+import { birthSystemPrompt, giftWords, MODE_COST_HINT, perception, relTime, shopSummary, systemPrompt } from './prompt.js';
 import { traceCall, type TraceCall, type TraceKind, type Traces } from './traces.js';
 import { envNumber } from '../settings.js';
 
@@ -55,7 +55,7 @@ export function brainOptionsFromEnv(env: Record<string, string | undefined> = pr
 }
 
 /** Events that mean "something in the world needs attention" (not the being's own doings). */
-const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift', 'social', 'heard']);
+const WAKING_EVENTS = new Set(['chat', 'offering', 'system', 'grew', 'gift', 'social', 'heard', 'received']);
 
 export const BIRTH_TOOL: ToolDef = {
   name: 'be_born',
@@ -100,7 +100,7 @@ interface BrainState {
   tally?: Tally;
 }
 
-const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system', 'social', 'heard']);
+const VISIBLE_EVENT_TYPES = new Set<WorldEvent['type']>(['chat', 'offering', 'arrived', 'woke', 'system', 'social', 'heard', 'received']);
 const MAX_BELIEFS = 12;
 
 export class Brain {
@@ -357,6 +357,9 @@ export class Brain {
       // Another being's words are kept like a visitor's (#188): apart from its own thoughts, never its own vocabulary.
       if (e.type === 'heard')
         this.memory.add('visitor', `${e.data?.name ?? 'Another being'}, another being, said near me: ${e.text}`, 5, e.at);
+      // What another being handed it (#235): its words about the thing, kept like a visitor's offering.
+      if (e.type === 'received')
+        this.memory.add('visitor', `${e.data?.name ?? 'Another being'}, another being, handed me ${giftWords(e)}.`, 6, e.at);
       if (e.type === 'offering') this.memory.add('visitor', e.text, 6, e.at);
       const said = e.type === 'social' ? this.social?.mention(Number(e.data?.mentionId))?.text : undefined;
       if (said)

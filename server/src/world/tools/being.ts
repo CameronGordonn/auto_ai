@@ -1,5 +1,5 @@
 // Its body and mind: moving, holding and eating things, speaking, its journal, memory, goal, sleep, thinking mode and form.
-import { hear, nameOf } from '../meeting.js';
+import { GIFT_NOTE_MAX, handOver, hear, nameOf } from '../meeting.js';
 import { BODY_SPEC_JSON_SCHEMA, validateBodySpec } from '../../../../shared/form.js';
 import { MURMEL, type BeingId } from '../../../../shared/beings.js';
 import { type AgentState, type Item, type ThinkingMode } from '../../../../shared/types.js';
@@ -131,6 +131,40 @@ export const beingTools: Tool[] = [
       return okr(
         `said${heard.length ? `; ${who(heard)} heard you` : ''}${capped.length ? `; ${who(capped)} has heard enough from you for this hour and did not hear it` : ''}`,
       );
+    },
+  },
+  {
+    def: {
+      name: 'give_to_being',
+      description:
+        'Hand something you are holding to another being near you. It goes straight into its hands, with a few words if you like. Only things change hands, never money.',
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['item_id', 'to', 'note'],
+        properties: {
+          item_id: str('id of a held item'),
+          to: str("the other being's name"),
+          note: str('a few words with it, or empty; max 200 chars'),
+        },
+      },
+    },
+    publicText: true,
+    run: ({ world, now, being, input, name }) => {
+      const it = world.items.get(String(input.item_id ?? ''));
+      if (!it || !holds(being, it)) return fail('you are not holding that');
+      const to = String(input.to ?? '').trim();
+      const note = String(input.note ?? '')
+        .trim()
+        .slice(0, GIFT_NOTE_MAX);
+      if (NO_LINKS.test(note) || NO_LINKS.test(it.name)) return fail('no links or addresses in the world');
+      const r = handOver(world, being, to, it, note, now);
+      if (!r.ok)
+        return fail(r.why === 'capped' ? `${to} has had enough from you for this hour; try later` : `no being called "${to}" is near you`);
+      const them = nameOf(world, r.to, being);
+      world.emit({ type: 'action', actor: 'agent', text: `${name} hands the ${it.name} to ${them}.`, data: { itemId: it.id, to: r.to } });
+      world.lift(0.03, being);
+      return okr(`${them} has the ${it.name} now`);
     },
   },
   {

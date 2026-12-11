@@ -65,6 +65,7 @@ describe('its tools: in the world only (#187)', () => {
     'drop',
     'eat',
     'say',
+    'give_to_being', // #235
     'write_journal',
     'remember',
     'set_goal',

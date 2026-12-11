@@ -44,6 +44,7 @@ const BY_TOOL: Record<string, Activity> = {
   change_form: 'making',
   say: 'people',
   give_gift: 'people',
+  give_to_being: 'people',
   leave_note: 'people',
   post_update: 'people',
   reply_to_mention: 'people',

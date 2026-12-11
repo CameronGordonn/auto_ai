@@ -126,7 +126,7 @@ export class PrivateWords {
       if (i.origin === 'visitor' && i.createdAt >= since) texts.push(`${i.name}. ${i.description ?? ''}`);
     }
     const notMine = being && isBeingId(being) ? ` AND json_extract(data, '$.from') IS NOT '${being}'` : '';
-    const fromBeings = this.tableRows(`SELECT text FROM events WHERE type = 'heard' AND at >= ${since}${notMine}`).map((r) =>
+    const fromBeings = this.tableRows(`SELECT text FROM events WHERE type IN ('heard', 'received') AND at >= ${since}${notMine}`).map((r) =>
       String(r.text),
     );
     return { visitors: runsOf(texts), beings: runsOf(fromBeings) };
