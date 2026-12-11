@@ -446,7 +446,8 @@ async function inspect(
 
   // Everything public: every public page and API, the feed, the digest and the review.
   for (const path of publicPaths()) {
-    const res = await fetch(`http://127.0.0.1:${port}${path}`);
+    // Never follow a redirect off the island (/go/ sends browsers to the store, #239): check the island's own answer.
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
     const type = res.headers.get('content-type') ?? '';
     if (!/json|text|xml|html|svg/.test(type)) continue;
     check(`public ${path}`, await res.text(), forbidden);

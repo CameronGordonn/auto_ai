@@ -212,7 +212,7 @@ describe('the week in numbers', () => {
 
     // Before it has any accounts the table doesn't exist yet, and the line still says so.
     const none = buildReview(deps, 7, now);
-    expect(none.posts).toEqual({ total: 0, byPlatform: {}, byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 } });
+    expect(none.posts).toEqual({ total: 0, byPlatform: {}, byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 }, shopClicks: {} });
     expect(weekInNumbers(none)).toContain('Posts: none went out this week.');
 
     db.exec(`CREATE TABLE social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
@@ -230,15 +230,22 @@ describe('the week in numbers', () => {
     post.run(now - 8000, 'twitter', 'post', 'x', 'world', 'posted'); // not a platform it has
     metrics.bump('via:bluesky', now - 1000, 2);
     metrics.bump('via:hn', now - 1000, 5); // arrived, but not through its posts
+    metrics.bump('shop_via:bluesky', now - 1000, 3); // followed its shop link through the island's /go/ (#239)
+    metrics.bump('shop_via:direct', now - 1000); // no platform tag: not shown by platform
 
     const r = buildReview(deps, 7, now);
-    expect(r.posts).toEqual({ total: 4, byPlatform: { bluesky: 3, mastodon: 1 }, byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 } });
+    expect(r.posts).toEqual({
+      total: 4,
+      byPlatform: { bluesky: 3, mastodon: 1 },
+      byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 },
+      shopClicks: { bluesky: 3 },
+    });
     expect(JSON.stringify(r)).not.toMatch(/Sam Private|secret/);
     const text = weekInNumbers(r);
     expect(text).toContain(
       'Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.',
     );
-    expect(text).toContain('Shop and tip-jar links go straight to the store, so visits through them cannot be counted.');
+    expect(text).toContain('Clicks through your shop and tip-jar links: 3.');
   });
 
   it('compares with the week before, and says when it would hibernate', () => {

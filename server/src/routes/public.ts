@@ -1,6 +1,7 @@
 // Public routes: read-only views of the island, its works and its wallet, plus anonymous click counts.
 // Nothing here may reveal a visitor's name, IP, chat text or the text of a social mention (CLAUDE.md, rule 6).
 import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
+import { isViaSource } from '../../../shared/via.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
 import type { Brain } from '../brain/loop.js';
@@ -20,7 +21,7 @@ import { svgToPng } from '../studio/export.js';
 import { fontBytes } from '../studio/fonts.js';
 import { thankYouCardPng } from '../studio/thankyou.js';
 import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
-import { isClickKey, type Metrics } from '../world/metrics.js';
+import { isClickKey, looksLikeAPerson, type Metrics } from '../world/metrics.js';
 import { ReplayCache, replayHours } from '../world/replay.js';
 import type { Projects } from '../world/projects.js';
 import type { World } from '../world/world.js';
@@ -226,6 +227,24 @@ export function publicRoutes({
         const key = url.searchParams.get('k');
         if (isClickKey(key) && clickLimiter.hit(ip)) metrics.bump(key);
         res.writeHead(204);
+        return res.end();
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/go\/(shop|\d+)$/,
+      handle: ({ req, res, url, ip, m }) => {
+        // A shop or tip-jar link in one of its posts (#239): count the click (per day and platform, never who), then
+        // send the browser on. Only to a published listing's own store page or the shop's front page, so it can't
+        // be used to send anyone anywhere else. Link-preview fetchers and bots are passed along uncounted.
+        const to = gateway.goUrl(m[1]!);
+        if (!to) return json(res, 404, { error: 'not found' });
+        if (looksLikeAPerson(req.headers) && clickLimiter.hit(ip)) {
+          metrics.bump(`go:${m[1]}`);
+          const via = url.searchParams.get('via');
+          metrics.bump(`shop_via:${isViaSource(via) ? via : 'direct'}`);
+        }
+        res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
         return res.end();
       },
     },
