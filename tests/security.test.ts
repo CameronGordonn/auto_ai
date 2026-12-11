@@ -311,6 +311,21 @@ describe('visitor names and the visitor book', () => {
     expect(cleanVisitorName('x', 'Ilo')).toBe('a visitor');
   });
 
+  it('folds lookalikes before checking reserved names and the being name (#236)', () => {
+    expect(cleanVisitorName('k\u0435eper', 'Ilo')).toBe('a visitor'); // Cyrillic е
+    expect(cleanVisitorName('\u0455y\u0455t\u03b5m', 'Ilo')).toBe('a visitor'); // Cyrillic ѕ, Greek ε
+    expect(cleanVisitorName('\u0430dmin', 'Ilo')).toBe('a visitor'); // Cyrillic а
+    expect(cleanVisitorName('Kéeper', 'Ilo')).toBe('a visitor');
+    expect(cleanVisitorName('k e e p e r', 'Ilo')).toBe('a visitor');
+    expect(cleanVisitorName('5ystem', 'Ilo')).toBe('a visitor');
+    expect(cleanVisitorName('\u0406lo', 'Ilo')).toBe('a visitor'); // Cyrillic І as the being's own name
+    expect(cleanVisitorName('Murm\u0435l', 'Murmel')).toBe('a visitor');
+    // Ordinary names, including non-Latin ones, are untouched.
+    expect(cleanVisitorName('Mara', 'Ilo')).toBe('Mara');
+    expect(cleanVisitorName('Зоя', 'Ilo')).toBe('Зоя');
+    expect(cleanVisitorName('Keeper of Bees', 'Ilo')).toBe('Keeper of Bees');
+  });
+
   it('keeps a bounded number of visitor records', () => {
     const { world } = setup();
     for (let i = 0; i < MAX_VISITOR_RECORDS + 50; i++) world.touchVisitor(`v${i}`, NOW + i, 'arrive');
