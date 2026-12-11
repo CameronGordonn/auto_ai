@@ -23,8 +23,12 @@ function setName(a: AgentState) {
   ($('chat-text') as HTMLInputElement).placeholder = `Say something to ${name}…`;
 }
 
+const BETWEEN_BEINGS = new Set<string>(['heard', 'received']);
+
 function addEvent(e: WorldEvent) {
-  if (e.being) return; // another being's life is shown on the island only
+  // Another being's life is shown on the island only; what one being heard or was handed by another (#188, #235)
+  // already shows as the other's own words or action, as in the island's feed.
+  if (e.being || BETWEEN_BEINGS.has(e.type)) return;
   const feed = $('feed');
   feed.insertAdjacentHTML('beforeend', `<div class="ev ${esc(e.type)}"><span class="t">${fmtTime(e.at)}</span> ${esc(e.text)}</div>`);
   while (feed.children.length > 80) feed.firstElementChild?.remove();
