@@ -21,6 +21,22 @@ const VIA_LABEL: Record<ViaSource, string> = {
 const CLICK_KEY = new RegExp(`^(donate|studio_open|say_hello|no_3d|buy:\\d{1,6}|work_open:\\d{1,6}|via:(${VIA_SOURCES.join('|')}))$`);
 export const isClickKey = (k: unknown): k is string => typeof k === 'string' && CLICK_KEY.test(k);
 
+/**
+ * A person following a link, not a link-preview fetcher or bot (#239). Modern browsers mark a click on a link as
+ * Sec-Fetch-Mode: navigate; servers that fetch the link to build a card (Mastodon instances, Bluesky's card
+ * service, chat apps) don't, and most say what they are in their User-Agent. Older browsers go uncounted.
+ */
+const BOT_UA =
+  /bot|crawl|spider|preview|fetch|mastodon|pleroma|akkoma|misskey|bluesky|cardyb|facebookexternalhit|slack|discord|whatsapp|telegram|embed|curl|wget|python|go-http|okhttp|node|axios|headless/i;
+export function looksLikeAPerson(headers: { 'sec-fetch-mode'?: string | string[]; 'user-agent'?: string }): boolean {
+  return headers['sec-fetch-mode'] === 'navigate' && !BOT_UA.test(headers['user-agent'] ?? '');
+}
+
+/** Clicks through shop and tip-jar links in its posts, per platform (#239), from metric totals. */
+export function shopArrivals(totals: Record<string, number>): Partial<Record<ViaSource, number>> {
+  return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`shop_via:${v}`]).map((v) => [v, totals[`shop_via:${v}`]]));
+}
+
 /** Arrivals per source from metric totals (sources with none are left out). */
 export function arrivals(totals: Record<string, number>): Partial<Record<ViaSource, number>> {
   return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`via:${v}`]).map((v) => [v, totals[`via:${v}`]]));

@@ -443,23 +443,46 @@ export class Gateway {
     return r ? { title: r.title, kind: (r.kind || 'work') as OfferKind } : null;
   }
 
-  /** For social posts: the work's own listing if it has one, otherwise the shop's front page. */
-  shopLink(artifactId?: number): string | null {
-    const rows = this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
+  private shopRows() {
+    return this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
+  }
+
+  /**
+   * For social posts: the work's own listing if it has one, otherwise the shop's front page. `key` is what the
+   * island's /go/<key> redirect takes (#239): the listing's id, or 'shop' for the front page.
+   */
+  shopListing(artifactId?: number): { key: string; url: string } | null {
+    const rows = this.shopRows();
     if (artifactId !== undefined) {
       const own =
         rows.find((p) => p.kind === 'work' && p.artifactId === artifactId) ??
         rows.find((p) => p.kind === 'bundle' && p.artifactIds.includes(artifactId));
-      if (own) return own.url;
+      if (own) return { key: String(own.id), url: own.url! };
     }
     const any = rows[0];
-    return any ? new URL(any.url!).origin : null;
+    return any ? { key: 'shop', url: new URL(any.url!).origin } : null;
+  }
+
+  shopLink(artifactId?: number): string | null {
+    return this.shopListing(artifactId)?.url ?? null;
   }
 
   /** The open tip jar, else the membership. */
+  supportListing(): { key: string; url: string } | null {
+    const rows = this.shopRows();
+    const p = rows.find((r) => r.kind === 'tip_jar') ?? rows.find((r) => r.kind === 'membership');
+    return p ? { key: String(p.id), url: p.url! } : null;
+  }
+
   supportLink(): string | null {
-    const rows = this.list('published', 500).filter((p) => p.channel === 'shop' && p.url && /^https:\/\//.test(p.url));
-    return (rows.find((p) => p.kind === 'tip_jar') ?? rows.find((p) => p.kind === 'membership'))?.url ?? null;
+    return this.supportListing()?.url ?? null;
+  }
+
+  /** Where /go/<key> sends a browser (#239). Only a published shop listing's own https URL, or the shop's front page: never anything else. */
+  goUrl(key: string): string | null {
+    if (key === 'shop') return this.shopListing()?.url ?? null;
+    if (!/^\d{1,9}$/.test(key)) return null;
+    return this.shopRows().find((p) => p.id === Number(key))?.url ?? null;
   }
 
   /** After you create (or publish) the store listing by hand. Optionally record the store's product id so sales are matched. */

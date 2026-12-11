@@ -6,7 +6,7 @@ import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
-import { arrivals, arrivalsText, type Metrics, type ViaSource } from './metrics.js';
+import { arrivals, arrivalsText, shopArrivals, type Metrics, type ViaSource } from './metrics.js';
 import { LINK_TARGETS, type LinkTarget } from '../gateway/social/policy.js';
 import { PLATFORM_LABEL, PLATFORMS } from '../gateway/social/types.js';
 
@@ -53,7 +53,8 @@ export interface Review {
   compared: { current: WindowTotals; previous: WindowTotals } | null;
   /** How often visitors opened works in this window, by kind of work (and how many different works). */
   opensByKind: Record<string, { opens: number; works: number }>;
-  shop: Array<ShopLine & { clicks: number }>;
+  /** clicks: "buy" pressed on the island; postClicks: followed from a link in one of its posts (#239). */
+  shop: Array<ShopLine & { clicks: number; postClicks: number }>;
   donateClicks: number;
   visitors: {
     visits: number;
@@ -85,12 +86,14 @@ export interface PostCounts {
   total: number;
   byPlatform: Record<string, number>;
   byLink: Record<LinkTarget, number>;
+  /** Clicks through its posts' shop and tip-jar links, per platform (#239): counted by the island's /go/ redirect. */
+  shopClicks: Partial<Record<ViaSource, number>>;
 }
 
 /** Counts of its sent posts since `from`. Only `world` links carry ?via=, so only they can show up as arrivals. */
 function postCounts(db: DB, from: number): PostCounts {
   const byLink = Object.fromEntries(LINK_TARGETS.map((l) => [l, 0])) as Record<LinkTarget, number>;
-  const out: PostCounts = { total: 0, byPlatform: {}, byLink };
+  const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {} };
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
   const rows = db
     .prepare(
@@ -199,7 +202,12 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
       hibernating: d.wallet.hibernating,
       breakEven: breakEven(runway.spendPerDay, d.shop, d.fees ?? feeEstimateFromEnv()),
     },
-    shop: d.shop.map((l) => ({ ...l, revenueUsd: round(l.revenueUsd), clicks: totals[`buy:${l.listingId}`] ?? 0 })),
+    shop: d.shop.map((l) => ({
+      ...l,
+      revenueUsd: round(l.revenueUsd),
+      clicks: totals[`buy:${l.listingId}`] ?? 0,
+      postClicks: totals[`go:${l.listingId}`] ?? 0,
+    })),
     donateClicks: totals.donate ?? 0,
     visitors: {
       visits: totals.visits ?? 0,
@@ -212,7 +220,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     },
     compared,
     opensByKind,
-    posts: postCounts(d.db, from),
+    posts: { ...postCounts(d.db, from), shopClicks: shopArrivals(totals) },
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
@@ -265,10 +273,11 @@ function postsText(r: Review): string {
     p.byLink.none ? `${p.byLink.none} had no link` : '',
   ].filter(Boolean);
   const through = PLATFORMS.reduce((s, k) => s + (r.visitors.arrivedVia[k as ViaSource] ?? 0), 0);
-  const uncounted = p.byLink.shop + p.byLink.tip_jar;
+  const toStore = p.byLink.shop + p.byLink.tip_jar;
+  const clicks = Object.values(p.shopClicks).reduce((s, n) => s + (n ?? 0), 0);
   return (
     `Posts: you posted ${times(p.total)} (${where}): ${links.join(', ')}. Visits that came through your posts: ${through}.` +
-    (uncounted ? ' Shop and tip-jar links go straight to the store, so visits through them cannot be counted.' : '')
+    (toStore || clicks ? ` Clicks through your shop and tip-jar links: ${clicks}.` : '')
   );
 }
 

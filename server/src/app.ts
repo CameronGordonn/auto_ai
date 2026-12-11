@@ -178,9 +178,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             ? `${publicBase}/work/${artifactId}`
             : publicBase
           : null
-        : target === 'shop'
-          ? gateway.shopLink(artifactId)
-          : gateway.supportLink(),
+        : (() => {
+            // Shop and tip-jar links go through the island's /go/<listing> (#239), so a click from a post is counted
+            // (per day and platform, never who) before the browser goes on to the store.
+            const l = target === 'shop' ? gateway.shopListing(artifactId) : gateway.supportListing();
+            if (!l) return null;
+            return /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? `${publicBase}/go/${l.key}` : l.url;
+          })(),
     image: (a) => {
       let png = svgToPng(a.content, 1200);
       if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
