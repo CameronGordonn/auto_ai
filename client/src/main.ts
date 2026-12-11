@@ -20,6 +20,7 @@ import { eyeHeight, WALK, Walker, type Circle, type WalkInput, type WalkWorld } 
 import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
+import { activeTab, wireTabs } from './panel/tabs';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
 import { KEEPER_DEVICE, report } from './ui/clicks';
 import { $, esc, fmtTime, safeUrl, toast } from './ui/dom';
@@ -523,11 +524,11 @@ function addEvent(e: WorldEvent) {
   feed.appendChild(div);
   while (feed.children.length > 300) feed.firstChild!.remove();
   if (atBottom) feed.scrollTop = feed.scrollHeight;
-  if (e.type === 'journal' && activeTab === 'journal') loadJournal();
+  if (e.type === 'journal' && activeTab() === 'journal') loadJournal();
   if (e.type === 'thought' && e.data?.reflection) loadBeliefs();
   if (e.data?.artifactId || e.type === 'system') refreshStudio();
   if (e.type === 'system' && /released|shop|membership|tip/i.test(e.text)) void loadListings();
-  if (activeTab === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) void loadAbilities();
+  if (activeTab() === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) void loadAbilities();
 }
 
 /** Only replay music for events that arrive live, not the backlog in a snapshot. */
@@ -543,24 +544,7 @@ soundBtn.addEventListener('click', async () => {
   syncSoundButton();
 });
 
-let activeTab = 'feed';
-document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
-  b.addEventListener('click', () => {
-    activeTab = b.dataset.tab!;
-    document
-      .querySelectorAll('#tabs button')
-      .forEach((x) => (x.classList.toggle('active', x === b), x.setAttribute('aria-selected', String(x === b))));
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === activeTab));
-    if (activeTab === 'journal') void loadJournal();
-    if (activeTab === 'beliefs') void loadBeliefs();
-    if (activeTab === 'studio') {
-      void loadStudio();
-      report('studio_open');
-    }
-    if (activeTab === 'abilities') void loadAbilities();
-    if (activeTab === 'posts') void loadFollowLinks();
-  }),
-);
+wireTabs();
 
 /** Open the panel at the Studio, with room to see the works on a phone. Goes through the tab, so it counts as a Studio open. */
 function openStudio() {
@@ -573,7 +557,7 @@ function openStudio() {
 Object.assign(host, {
   beingName: () => agent?.identity.name || 'it',
   setExhibits: (slots: Array<string | null>) => world?.setExhibits(slots),
-  activeTab: () => activeTab,
+  activeTab,
   soundChanged: syncSoundButton,
 });
 

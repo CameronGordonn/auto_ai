@@ -30,6 +30,7 @@ describe('click counting', () => {
       'via:reddit',
       'via:instagram',
       'via:launch',
+      'no_3d',
     ])
       expect(isClickKey(k)).toBe(true);
     for (const k of [
@@ -50,6 +51,8 @@ describe('click counting', () => {
       'via:launchpad',
       'say_hello ',
       'say_hello:1',
+      'no_3d ',
+      'no_3d:1',
     ])
       expect(isClickKey(k)).toBe(false);
   });
