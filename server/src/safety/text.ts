@@ -71,8 +71,15 @@ export function cleanVisitorName(raw: unknown, beingName = ''): string {
     .replace(/[^\p{L}\p{N} ._'-]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (name.length < 2 || RESERVED.test(name)) return ANONYMOUS;
-  if (beingName && name.toLowerCase() === beingName.toLowerCase()) return ANONYMOUS;
+  if (name.length < 2) return ANONYMOUS;
+  // Lookalikes, accents, spacing and leetspeak are folded first (#236): "kеeper" with a Cyrillic е,
+  // "k e e p e r" or "5ystem" are still reserved. The name itself is kept as typed.
+  const forms = variants(name);
+  if (forms.some((f) => RESERVED.test(f.trim()))) return ANONYMOUS;
+  if (beingName) {
+    const own = new Set(variants(beingName).map((f) => f.trim()));
+    if (forms.some((f) => own.has(f.trim()))) return ANONYMOUS;
+  }
   return name;
 }
 
