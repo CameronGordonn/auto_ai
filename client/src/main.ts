@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { MURMEL } from '../../shared/beings';
 import { footprint, type XZ } from '../../shared/spots';
 import type { AgentState, BeingBody, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
 import { applyMoves, castOf, formKey, hearerOf } from './beings';
@@ -20,6 +21,7 @@ import { eyeHeight, WALK, Walker, type Circle, type WalkInput, type WalkWorld } 
 import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
+import { hasTab, inStream, showBeing, shownBeing } from './panel/whose';
 import { glassLook } from './gfx/glass';
 import { activeTab, wireTabs } from './panel/tabs';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
@@ -483,7 +485,7 @@ function syncOthers(list: BeingBody[]) {
     tagEl.className = 'other-tag';
     tagEl.title = 'Go to it';
     tagEl.textContent = b.identity.name;
-    tagEl.addEventListener('click', () => flyToOther(b.id));
+    tagEl.addEventListener('click', () => selectBeing(b.id));
     wrap.append(bubble, tagEl);
     showSaid(bubble, b.lastSaid);
     const otherTag = new CSS2DObject(wrap);
@@ -498,6 +500,69 @@ function syncOthers(list: BeingBody[]) {
     world.scene.remove(o.creature.group);
     o.creature.dispose();
     othersShown.delete(id);
+  }
+  renderBeingSwitch();
+  // Another being's page follows its updates (Murmel's follows hers in renderAgent); gone from the island, back to hers.
+  const shown = shownBeing();
+  if (shown !== MURMEL) {
+    const o = othersShown.get(shown);
+    if (o) renderPanel(o.body);
+    else selectBeing(MURMEL, false);
+  }
+}
+
+/** The beings with a page in the panel (#264): Murmel, then any other public being once it is born and named. */
+let switchKey = '';
+function renderBeingSwitch() {
+  const list = [
+    { id: MURMEL, name: agent?.identity.name || 'Murmel' },
+    ...[...othersShown.values()]
+      .filter(({ body: b }) => b.mode !== 'unborn' && b.identity.name)
+      .map(({ body: b }) => ({ id: b.id, name: b.identity.name })),
+  ];
+  const key = JSON.stringify(list);
+  if (key === switchKey) return;
+  switchKey = key;
+  const el = $('beings');
+  el.hidden = list.length < 2;
+  el.innerHTML = list
+    .map(
+      (b) =>
+        `<button type="button" role="tab" data-being="${esc(b.id)}" aria-selected="${b.id === shownBeing()}" class="${b.id === shownBeing() ? 'active' : ''}" title="${esc(b.name)}'s page: what it thinks, writes and has">${esc(b.name)}</button>`,
+    )
+    .join('');
+}
+$('beings').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-being]');
+  if (b) selectBeing(b.dataset.being!);
+});
+
+/**
+ * Show a being's page in the panel (#264) and, unless told not to, fly to it. Another being's page has its own needs,
+ * wallet, journal and beliefs, and only its own lines in the Mind stream; Studio, Posts, Abilities and Support are
+ * Murmel's.
+ */
+function selectBeing(id: string, fly = true) {
+  const body = id === MURMEL ? agent : othersShown.get(id)?.body;
+  if (!body) return;
+  showBeing(id);
+  document.querySelectorAll<HTMLButtonElement>('#beings button').forEach((b) => {
+    const on = b.dataset.being === id;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.hidden = !hasTab(b.dataset.tab!)));
+  if (!hasTab(activeTab())) document.querySelector<HTMLButtonElement>('#tabs button[data-tab="feed"]')!.click();
+  $('support').hidden = id !== MURMEL;
+  for (const line of feed.children) (line as HTMLElement).hidden = !inStream((line as HTMLElement).dataset.being);
+  feed.scrollTop = feed.scrollHeight;
+  renderPanel(body);
+  void loadWallet();
+  if (activeTab() === 'journal') void loadJournal();
+  if (activeTab() === 'beliefs') void loadBeliefs();
+  if (fly) {
+    if (id === MURMEL) nav.findBeing(near());
+    else flyToOther(id);
   }
 }
 
@@ -535,8 +600,8 @@ function placeName(id: string | undefined) {
 
 // ---------- UI ----------
 
-function renderAgent(a: AgentState) {
-  $('unborn').hidden = a.mode !== 'unborn';
+/** The panel's header for the being whose page it shows (#264): its name, own words, state and needs. */
+function renderPanel(a: AgentState) {
   $('name').textContent = a.identity.name || '…';
   $('self').textContent = a.identity.selfDescription;
   $('mode-badge').textContent = MODE_LABEL[a.mode] ?? a.mode;
@@ -546,6 +611,12 @@ function renderAgent(a: AgentState) {
   ($('energy') as HTMLMeterElement).value = a.needs.energy;
   ($('satiety') as HTMLMeterElement).value = a.needs.satiety;
   ($('mood') as HTMLMeterElement).value = a.needs.mood;
+  ($('chat-text') as HTMLInputElement).placeholder = `Say something to ${a.identity.name || 'it'}…`;
+}
+
+function renderAgent(a: AgentState) {
+  $('unborn').hidden = a.mode !== 'unborn';
+  if (shownBeing() === MURMEL) renderPanel(a);
   showSaid(bubbleEl, a.lastSaid);
   const name = a.identity.name || 'it';
   tagEl.querySelector('b')!.textContent = a.identity.name || '';
@@ -563,7 +634,6 @@ function renderAgent(a: AgentState) {
     .forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
   tagEl.hidden = a.mode === 'unborn';
   document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
-  ($('chat-text') as HTMLInputElement).placeholder = `Say something to ${name}…`;
   $('welcome-self').textContent = a.identity.selfDescription ? `In its own words: “${a.identity.selfDescription}”` : '';
   minimap.setAgent(a);
   // Offerings default to wherever it is now, until you pick a place yourself.
@@ -603,6 +673,8 @@ function addEvent(e: WorldEvent) {
   const div = document.createElement('div');
   div.className = `ev ${e.type}${e.data?.social ? ' own-post' : ''}`;
   div.dataset.ev = String(e.id); // so a line the keeper hides can be taken off the page (unhide)
+  if (e.being) div.dataset.being = e.being; // another being's line, for its own page (#264)
+  div.hidden = !inStream(e.being);
   const me = storedName().toLowerCase();
   if (me && String(e.data?.visitor ?? '').toLowerCase() === me && e.actor !== 'visitor') div.classList.add('for-me');
   const who =
@@ -677,7 +749,7 @@ function openStudio() {
 
 // The panel's pages ask the island page only these things (panel/host.ts).
 Object.assign(host, {
-  beingName: () => agent?.identity.name || 'it',
+  beingName: () => (shownBeing() === MURMEL ? agent : othersShown.get(shownBeing())?.body)?.identity.name || 'it',
   setExhibits: (slots: Array<string | null>) => world?.setExhibits(slots),
   activeTab,
   soundChanged: syncSoundButton,
