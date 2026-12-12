@@ -108,7 +108,7 @@ export async function loadStudio() {
   const name = esc(host.beingName());
   $('studio').innerHTML = works.length
     ? (featured ? plate(featured) : '') +
-      (featured && rest.length ? `<p class="rest-head">Everything else <span class="being-name">${name}</span> has made</p>` : '') +
+      (featured && rest.length ? `<p class="rest-head">Everything else <span class="maker-name">${name}</span> has made</p>` : '') +
       `<div class="works">${rest
         .map((w) =>
           w.kind === 'art'
@@ -133,6 +133,7 @@ const workWord = (w: WorkSummary) =>
 
 /** A shared work, shown whole at the top of the Studio for whoever followed its link. */
 function plate(w: WorkSummary): string {
+  // Its maker's name, in its own class: Murmel's updates rewrite every .being-name on the page to Murmel's (#266).
   const name = esc(host.beingName());
   const body =
     w.kind === 'music'
@@ -145,7 +146,7 @@ function plate(w: WorkSummary): string {
   return (
     `<article class="plate" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}">` +
     (w.kind === 'art' ? `<img alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" />` : '') +
-    `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="being-name">${name}</span>, ${workStatus(w)}.</p>` +
+    `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="maker-name">${name}</span>, ${workStatus(w)}.</p>` +
     (w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '') +
     body +
     `<p class="plate-actions">${buyLink(w.id)}${shareButton()}</p></article>`
@@ -158,8 +159,8 @@ export const sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : 
 /** The work shown whole, kept across studio refreshes. */
 const highlighted: number | null = sharedWork;
 const SHARE = ' <button class="share" title="Share a link to this work">share</button>';
-/** A work's share page (/work/<id>) is Murmel's for now (#266): another being's works have no share button yet. */
-const shareButton = () => (shownBeing() === MURMEL ? SHARE : '');
+/** Every being's works have a share page (/work/<id>), which opens on its maker's page (#266). */
+const shareButton = () => SHARE;
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
   if (shownBeing() !== MURMEL && w.status === 'draft')

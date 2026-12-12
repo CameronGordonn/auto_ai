@@ -23,6 +23,8 @@ export interface FeedInfo {
   self: string; // this feed's own URL
   /** The being's name, for the journal page's heading. */
   name?: string;
+  /** The island page that opens on this being's page (#266): `/` for Murmel, `/?being=<id>` for another. */
+  home?: string;
 }
 
 // Characters XML 1.0 does not allow at all.
@@ -115,6 +117,7 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
     return url.pathname + url.search + url.hash;
   };
   const name = info.name ?? 'It';
+  const home = info.home ?? '/';
   const sorted = [...items].sort((a, b) => b.at - a.at).slice(0, limit);
   const year = (t: number) => new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone }).format(t);
   const thisYear = sorted.length ? year(sorted[0].at) : '';
@@ -200,7 +203,7 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
     xml(`The sea and sky at the island now, ${islandTimeOfDay(now, timeZone)}.`),
   );
   const empty = !sorted.length
-    ? `<p class="empty">${xml(name)} hasn't written anything yet. <a href="/">Visit the island</a> to see what it's doing now.</p>`
+    ? `<p class="empty">${xml(name)} hasn't written anything yet. <a href="${xml(home)}">Visit the island</a> to see what it's doing now.</p>`
     : '';
 
   return `<!doctype html>
@@ -267,12 +270,12 @@ footer p { margin: 0 0 0.5em; }
 ${horizon}
 <main>
 <header>
-<h1><a href="/">${xml(info.name ? `${info.name}'s journal` : info.title)}</a></h1>
+<h1><a href="${xml(home)}">${xml(info.name ? `${info.name}'s journal` : info.title)}</a></h1>
 <p class="intro">${xml(info.name ? `${info.name} is an AI living on its own small island. These are the things it writes, makes and shares, newest first.` : info.description)}</p>
 </header>
 ${opening}${body}${empty}
 <footer>
-<p><a href="/">Visit the island</a> to see what ${xml(name)} is doing now.</p>
+<p><a href="${xml(home)}">Visit the island</a> to see what ${xml(name)} is doing now.</p>
 <p>To follow along in a feed reader, use <span class="addr">${xml(info.self)}</span></p>
 </footer>
 </main>

@@ -90,10 +90,8 @@ export async function loadJournal() {
   );
   if (!got) return;
   const [entries, card, projects] = got.value;
-  const onePage =
-    shownBeing() === MURMEL
-      ? '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>'
-      : '';
+  // Every being's journal has its own page and feed (#266).
+  const onePage = `<p class="journal-page"><a href="${esc(forShown('/journal'))}" target="_blank" rel="noopener">Read the whole journal on one page</a> · <a href="${esc(forShown('/feed.xml'))}" target="_blank" rel="noopener" title="Its journal as an RSS feed">RSS</a></p>`;
   $('journal').innerHTML =
     card +
     projects +

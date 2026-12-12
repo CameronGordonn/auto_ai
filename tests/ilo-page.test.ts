@@ -96,7 +96,7 @@ describe("the panel's pages for another being", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads the neighbour's journal, projects, beliefs and wallet, and leaves out Murmel's day summary and journal page", async () => {
+  it("loads the neighbour's journal, projects, beliefs and wallet, with its own journal page and feed, and leaves out Murmel's day summary", async () => {
     const pages = await import('../client/src/panel/pages');
     showBeing(NEIGHBOUR);
     await pages.loadJournal();
@@ -109,12 +109,13 @@ describe("the panel's pages for another being", () => {
       '/api/wallet?being=neighbour',
     ]);
     expect(els.get('journal')!.innerHTML).toContain('half full of rainwater');
-    expect(els.get('journal')!.innerHTML).not.toContain('/journal"'); // the one-page journal is Murmel's
+    expect(els.get('journal')!.innerHTML).toContain('href="/journal?being=neighbour"'); // its own (#266)
+    expect(els.get('journal')!.innerHTML).toContain('href="/feed.xml?being=neighbour"');
     expect(els.get('beliefs')!.innerHTML).toContain('Small things are worth noticing.');
     expect(els.get('wallet')!.innerHTML).not.toBe('');
   });
 
-  it("shows the neighbour's own works in its Studio, without share buttons or touching the gallery (#266)", async () => {
+  it("shows the neighbour's own works in its Studio, each with a share button, without touching the gallery (#266)", async () => {
     const { loadStudio } = await import('../client/src/panel/studio');
     const { host } = await import('../client/src/panel/host');
     const hung: unknown[] = [];
@@ -126,7 +127,7 @@ describe("the panel's pages for another being", () => {
     expect(html).toContain('Shell Wall');
     expect(html).toContain('/api/artifacts/7/art.svg');
     expect(html).toContain('made on the island');
-    expect(html).not.toContain('class="share"');
+    expect(html).toContain('class="share"');
     expect(hung).toEqual([]);
     showBeing(MURMEL);
     asked.length = 0;
@@ -134,6 +135,20 @@ describe("the panel's pages for another being", () => {
     expect(asked).toEqual(['/api/artifacts']);
     expect(els.get('studio')!.innerHTML).toContain('class="share"');
     expect(hung).toEqual([]); // the gallery is hung from its own route, whoever's page is shown
+  });
+
+  it("names the maker of a shared work in a class of its own, which Murmel's updates leave alone (#266)", async () => {
+    vi.resetModules();
+    vi.stubGlobal('location', { pathname: '/work/7', origin: 'http://island', search: '' });
+    const whose = await import('../client/src/panel/whose');
+    whose.showBeing(NEIGHBOUR);
+    (await import('../client/src/panel/host')).host.beingName = () => 'Ilo';
+    await (await import('../client/src/panel/studio')).loadStudio();
+    whose.showBeing(MURMEL); // these fresh modules are the ones the next tests import
+    const html = els.get('studio')!.innerHTML;
+    expect(html).toContain('class="plate"');
+    expect(html).toContain('by <span class="maker-name">Ilo</span>');
+    expect(html).not.toContain('being-name');
   });
 
   it("hangs every being's works on its own wall of The Gallery, whichever page is shown (#266)", async () => {
