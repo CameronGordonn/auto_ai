@@ -13,6 +13,11 @@ export interface Post {
   setNight(night: number): void;
   /** What the scene itself is drawn into (null: straight to the screen), so its shaders can be compiled for it. */
   target: THREE.WebGLRenderTarget | null;
+  /**
+   * Compile the passes' own shaders (bloom, grade, output) without waiting on each, as the scene's are: left to the
+   * first frame, they held it for over a second.
+   */
+  compile(): Promise<unknown>;
 }
 
 /** Bloom strength by time of night: soft by day, lantern-lit but not blinding at night. */
@@ -29,7 +34,7 @@ export function bloomCloseUp(cameraHeight: number): number {
 
 export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post {
   if (!enabled) {
-    return { render: (s, c) => renderer.render(s, c), setSize() {}, setNight() {}, target: null };
+    return { render: (s, c) => renderer.render(s, c), setSize() {}, setNight() {}, target: null, compile: async () => {} };
   }
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
@@ -39,10 +44,33 @@ export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post
   composer.addPass(renderPass);
   composer.addPass(bloom);
   composer.addPass(grade);
-  composer.addPass(new OutputPass());
+  const output = new OutputPass();
+  composer.addPass(output);
   let night = 0;
   return {
     target,
+    compile() {
+      const passes = [
+        bloom.materialHighPassFilter,
+        ...bloom.separableBlurMaterials,
+        bloom.compositeMaterial,
+        bloom.blendMaterial,
+        grade.material,
+      ];
+      // The output pass picks its shader's defines on its first frame: let it, drawing nothing, then compile that one.
+      output.render(definesOnly(renderer), target, target, 0, false);
+      const was = renderer.getRenderTarget();
+      try {
+        // The others each draw into a render target of their own, which gives the same shaders as the scene's target;
+        // the output pass draws to the screen.
+        renderer.setRenderTarget(target);
+        const offScreen = renderer.compileAsync(quads(passes), passCamera);
+        renderer.setRenderTarget(null);
+        return Promise.all([offScreen, renderer.compileAsync(quads([output.material]), passCamera)]);
+      } finally {
+        renderer.setRenderTarget(was);
+      }
+    },
     render(scene, camera) {
       bloom.strength = (BLOOM.dayStrength + night * (BLOOM.nightStrength - BLOOM.dayStrength)) * bloomCloseUp(camera.position.y);
       renderPass.scene = scene;
@@ -59,6 +87,36 @@ export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post
       bloom.threshold = BLOOM.dayThreshold - n * (BLOOM.dayThreshold - BLOOM.nightThreshold);
     },
   };
+}
+
+/** The one triangle the passes draw the screen with (three's FullScreenQuad), with the same attributes. */
+const fullScreen = new THREE.BufferGeometry()
+  .setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3))
+  .setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+const passCamera = new THREE.OrthographicCamera();
+
+/** A scene of one full-screen triangle per material, to compile them as the passes will draw them. */
+export function quads(materials: THREE.Material[]): THREE.Scene {
+  const scene = new THREE.Scene();
+  for (const m of materials) scene.add(new THREE.Mesh(fullScreen, m));
+  return scene;
+}
+
+/**
+ * A stand-in renderer with the real one's colour space and tone mapping that draws nothing: a pass run against it
+ * sets up its shader as it would on its first real frame.
+ */
+export function definesOnly(renderer: THREE.WebGLRenderer): THREE.WebGLRenderer {
+  const { outputColorSpace, toneMapping, toneMappingExposure } = renderer;
+  const none = () => {};
+  return {
+    outputColorSpace,
+    toneMapping,
+    toneMappingExposure,
+    setRenderTarget: none,
+    render: none,
+    clear: none,
+  } as unknown as THREE.WebGLRenderer;
 }
 
 /**
