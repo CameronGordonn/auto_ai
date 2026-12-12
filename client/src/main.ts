@@ -24,6 +24,7 @@ import { glassLook } from './gfx/glass';
 import { activeTab, wireTabs } from './panel/tabs';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
 import { KEEPER_DEVICE, report } from './ui/clicks';
+import { retryDelay, waitingNote } from './ui/retry';
 import { type Box, tagUnderNav, viewShift, visibleBox } from './ui/viewbox';
 import { $, esc, fmtTime, safeUrl, toast } from './ui/dom';
 
@@ -668,6 +669,9 @@ function storedName(): string {
   }
 }
 
+/** Tries since the island last let this page in, for how long to wait before the next (ui/retry.ts). */
+let attempts = 0;
+
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${KEEPER_DEVICE ? '?keeper=1' : ''}`);
   ws.onopen = () => {
@@ -681,10 +685,14 @@ function connect() {
     if (held) held.push(m);
     else take(m);
   };
-  ws.onclose = () => {
-    // Only say so if it was working before; the first load has its own "Waking the island…".
+  ws.onclose = (e) => {
+    // Only say so if it was working before; the first load has its own "Waking the island…", or says why it waits.
     if (world) $('reconnect').hidden = false;
-    setTimeout(connect, 2000);
+    else {
+      const note = waitingNote(e.code);
+      if (note) $('loading-text').textContent = note;
+    }
+    setTimeout(connect, retryDelay(attempts++));
   };
 }
 
@@ -692,8 +700,11 @@ function connect() {
 let held: ServerMessage[] | null = null;
 
 function take(m: ServerMessage) {
-  if (m.type === 'snapshot') onSnapshot(m.snapshot);
-  else if (m.type === 'moves') {
+  if (m.type === 'snapshot') {
+    attempts = 0;
+    $('loading-text').textContent = 'Waking the island…';
+    onSnapshot(m.snapshot);
+  } else if (m.type === 'moves') {
     // Between full updates, only how the beings moved: laid over the last full update, then drawn the same way.
     if (lastFull) onAgent({ ...lastFull, beings: applyMoves(lastFull.beings, m.beings), dayPhase: m.dayPhase });
   } else if (m.type === 'agent') {

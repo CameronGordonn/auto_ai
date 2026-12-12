@@ -1,6 +1,7 @@
 // The page for a browser that can't draw the 3D island (#237). No three.js is loaded here: the visitor gets a short
 // note, Murmel's panel (its thoughts as they happen, journal, beliefs, studio, posts), the shop and the chat. The
 // live connection opens as on the island, so the visit is counted like any other.
+import { retryDelay, waitingNote } from './ui/retry';
 import type { AgentState, ClientMessage, ServerMessage, WorldEvent } from '../../shared/types';
 import { castOf } from './beings';
 import { host } from './panel/host';
@@ -35,6 +36,9 @@ function addEvent(e: WorldEvent) {
   feed.scrollTop = feed.scrollHeight;
 }
 
+/** Tries since the island last let this page in (ui/retry.ts). */
+let attempts = 0;
+
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${KEEPER_DEVICE ? '?keeper=1' : ''}`);
   ws.onopen = () => {
@@ -50,6 +54,7 @@ function connect() {
       return;
     }
     if (m.type === 'snapshot') {
+      attempts = 0;
       setName(castOf(m.snapshot).main);
       $('feed').innerHTML = '';
       m.snapshot.recentEvents.forEach(addEvent);
@@ -59,9 +64,11 @@ function connect() {
       else addEvent(m.event);
     }
   };
-  ws.onclose = () => {
+  ws.onclose = (e) => {
+    // Turned away (the island is full, say): say why, and wait longer each time.
+    $('reconnect').textContent = waitingNote(e.code) ?? 'Lost the connection. Reconnecting…';
     $('reconnect').hidden = false;
-    setTimeout(connect, 2000);
+    setTimeout(connect, retryDelay(attempts++));
   };
 }
 
