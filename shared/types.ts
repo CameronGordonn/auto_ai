@@ -287,7 +287,9 @@ export type ServerMessage =
   | { type: 'moves'; beings: BeingMove[]; dayPhase: number }
   | { type: 'items'; items: Item[] }
   | { type: 'world'; locations: Location[]; structures: Structure[]; plants: Plant[] }
-  | { type: 'event'; event: WorldEvent };
+  | { type: 'event'; event: WorldEvent }
+  /** The keeper took a visitor's chat line off the stream: remove it from the page. */
+  | { type: 'hidden'; id: number };
 
 export type ClientMessage =
   | { type: 'hello'; visitorName?: string }

@@ -79,7 +79,9 @@ export const MOOD_REST_COMFORT = 0.2;
 /** Most mood that being met (visitors, gifts, sales) can add in one day, so it can't be pumped. */
 export const MET_LIFT_PER_DAY = 0.4;
 
-type Listener = (msg: { kind: 'event'; event: WorldEvent } | { kind: 'items' } | { kind: 'agent' } | { kind: 'world' }) => void;
+type Listener = (
+  msg: { kind: 'event'; event: WorldEvent } | { kind: 'items' } | { kind: 'agent' } | { kind: 'world' } | { kind: 'hidden'; id: number },
+) => void;
 
 export const MAX_STRUCTURES_PER_LOCATION = 4;
 export const MAX_PLANTS_PER_LOCATION = 4;
@@ -565,7 +567,7 @@ export class World {
       agent: this.agent,
       dayPhase: World.dayPhase(now),
       weather: this.weather(now),
-      recentEvents: recentEvents(this.db, 60).filter((e) => all || this.publicEvent(e)),
+      recentEvents: this.withoutHidden(recentEvents(this.db, 60), all).filter((e) => all || this.publicEvent(e)),
     };
   }
 
@@ -592,6 +594,57 @@ export class World {
     } finally {
       this.toolStack.pop();
     }
+  }
+
+  /**
+   * The keeper takes a visitor's chat line off the public stream, or puts it back: once hidden it leaves every open
+   * page and the backlog a new visitor gets. Only visitors' chat lines. The being's memory of it is its own, and the
+   * privacy check on its posts still knows the words. Returns whether there was such a line.
+   */
+  hideChat(id: number, hidden: boolean, now = Date.now()): boolean {
+    if (!this.db.prepare("SELECT 1 FROM events WHERE id = ? AND type = 'chat' AND actor = 'visitor'").get(id)) return false;
+    if (!hidden) {
+      this.db.prepare('DELETE FROM hidden_events WHERE id = ?').run(id);
+      return true;
+    }
+    this.db.prepare('INSERT OR IGNORE INTO hidden_events (id, at) VALUES (?, ?)').run(id, now);
+    for (const l of this.listeners) l({ kind: 'hidden', id });
+    return true;
+  }
+
+  /** Visitors' recent chat lines, newest first, for the keeper's desk: who, what, and whether it is hidden. */
+  visitorChats(limit = 60): { id: number; at: number; visitor: string; text: string; being?: string; hidden: boolean }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT e.id, e.at, e.text, e.data, e.being, h.id IS NOT NULL AS hidden FROM events e LEFT JOIN hidden_events h ON h.id = e.id
+         WHERE e.type = 'chat' AND e.actor = 'visitor' ORDER BY e.id DESC LIMIT ?`,
+      )
+      .all(limit) as { id: number; at: number; text: string; data: string | null; being: string | null; hidden: number }[];
+    return rows.map((r) => {
+      let visitor = 'a visitor';
+      try {
+        visitor = String((JSON.parse(r.data ?? '{}') as { visitor?: unknown }).visitor ?? visitor);
+      } catch {
+        // an unreadable row keeps the anonymous name
+      }
+      return {
+        id: r.id,
+        at: r.at,
+        visitor,
+        text: r.text,
+        ...(r.being && r.being !== MURMEL ? { being: r.being } : {}),
+        hidden: !!r.hidden,
+      };
+    });
+  }
+
+  /** Events less the chat lines the keeper hid, unless it's the keeper looking (`all`). */
+  private withoutHidden(events: WorldEvent[], all: boolean): WorldEvent[] {
+    if (all || !events.length) return events;
+    const hidden = new Set(
+      (this.db.prepare('SELECT id FROM hidden_events WHERE id >= ?').all(events[0].id) as { id: number }[]).map((r) => r.id),
+    );
+    return hidden.size ? events.filter((e) => !hidden.has(e.id)) : events;
   }
 
   emit(e: Omit<WorldEvent, 'id' | 'at'> & { at?: number }): WorldEvent {

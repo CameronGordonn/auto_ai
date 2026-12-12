@@ -9,7 +9,7 @@ import { loadWallet } from './panel/pages';
 import { loadListings, loadStudio } from './panel/studio';
 import { activeTab, wireTabs } from './panel/tabs';
 import { KEEPER_DEVICE, report } from './ui/clicks';
-import { $, esc, fmtTime, toast } from './ui/dom';
+import { $, esc, fmtTime, toast, unhide } from './ui/dom';
 
 let agent: AgentState | null = null;
 let ws: WebSocket | null = null;
@@ -31,7 +31,10 @@ function addEvent(e: WorldEvent) {
   // already shows as the other's own words or action, as in the island's feed.
   if (e.being || BETWEEN_BEINGS.has(e.type)) return;
   const feed = $('feed');
-  feed.insertAdjacentHTML('beforeend', `<div class="ev ${esc(e.type)}"><span class="t">${fmtTime(e.at)}</span> ${esc(e.text)}</div>`);
+  feed.insertAdjacentHTML(
+    'beforeend',
+    `<div class="ev ${esc(e.type)}" data-ev="${e.id}"><span class="t">${fmtTime(e.at)}</span> ${esc(e.text)}</div>`,
+  );
   while (feed.children.length > 80) feed.firstElementChild?.remove();
   feed.scrollTop = feed.scrollHeight;
 }
@@ -62,7 +65,7 @@ function connect() {
     else if (m.type === 'event') {
       if (m.event.id === -1) toast(m.event.text);
       else addEvent(m.event);
-    }
+    } else if (m.type === 'hidden') unhide($('feed'), m.id);
   };
   ws.onclose = (e) => {
     // Turned away (the island is full, say): say why, and wait longer each time.

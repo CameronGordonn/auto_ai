@@ -26,7 +26,7 @@ import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/stu
 import { KEEPER_DEVICE, report } from './ui/clicks';
 import { retryDelay, waitingNote } from './ui/retry';
 import { type Box, tagUnderNav, viewShift, visibleBox } from './ui/viewbox';
-import { $, esc, fmtTime, safeUrl, toast } from './ui/dom';
+import { $, esc, fmtTime, safeUrl, toast, unhide } from './ui/dom';
 
 /** Per-browser preferences. Storage can be blocked (private windows), so every access is guarded. */
 const pref = {
@@ -602,6 +602,7 @@ function addEvent(e: WorldEvent) {
   }
   const div = document.createElement('div');
   div.className = `ev ${e.type}${e.data?.social ? ' own-post' : ''}`;
+  div.dataset.ev = String(e.id); // so a line the keeper hides can be taken off the page (unhide)
   const me = storedName().toLowerCase();
   if (me && String(e.data?.visitor ?? '').toLowerCase() === me && e.actor !== 'visitor') div.classList.add('for-me');
   const who =
@@ -758,7 +759,7 @@ function take(m: ServerMessage) {
       using = { use: use as LandmarkUse, locationId: m.event.data.locationId, at: timer.getElapsed() };
     if (m.event.id === -1) toast(m.event.text);
     else addEvent(m.event);
-  }
+  } else if (m.type === 'hidden') unhide(feed, m.id);
 }
 
 /** The island is shown (and the loading screen lifts) once its shaders are ready and a frame is drawn; see warmUp. */

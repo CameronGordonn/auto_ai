@@ -52,6 +52,7 @@
       .post { padding: 12px 0; border-bottom: 1px solid var(--line); }
       .post:last-child { border-bottom: 0; }
       .post .text { white-space: pre-wrap; margin: 2px 0 0; }
+      .post.held .text { opacity: 0.55; text-decoration: line-through; }
       .post .row { margin-top: 4px; }
       #history p { margin: 0 0 6px; font-size: 15px; }
       details > summary { cursor: pointer; color: var(--accent); font-size: 15px; margin-top: 10px; }
@@ -90,6 +91,11 @@
             <label class="check"><input id="tell-wake" type="checkbox" /> Wake it if it's asleep</label>
             <button class="go">Send</button>
           </form>
+        </section>
+        <section>
+          <h2>Visitors' chat</h2>
+          <p class="note-line">What visitors said on the island, newest first. Every visitor sees these lines in the stream. Hide one (a troll, a slur, spam) and it leaves every open page and the backlog new visitors get. The being has still heard it.</p>
+          <div id="chats"></div>
         </section>
         <section>
           <h2>Wallet</h2>
