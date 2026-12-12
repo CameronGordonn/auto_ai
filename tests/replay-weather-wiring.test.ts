@@ -29,7 +29,11 @@ describe('ReplayPlayer and the weather', () => {
   let now = 0;
   beforeEach(() => {
     now = 1000;
-    vi.stubGlobal('document', { createElement: fakeEl, body: { append() {}, appendChild() {}, classList: { add() {}, remove() {} } } });
+    vi.stubGlobal('document', {
+      createElement: fakeEl,
+      querySelectorAll: () => [],
+      body: { append() {}, appendChild() {}, classList: { add() {}, remove() {} } },
+    });
     vi.stubGlobal('addEventListener', () => {});
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal('location', { search: '' });

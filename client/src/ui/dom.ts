@@ -12,6 +12,9 @@ export const esc = (s: string) =>
 export const safeUrl = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null);
 
 export function toast(text: string) {
+  // A newer note replaces the one showing: they sit in the same place, and the newer says more (the island's reply
+  // after the page's own guess, when a being can't answer today).
+  for (const shown of document.querySelectorAll('.toast')) shown.remove();
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = text;
