@@ -398,6 +398,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   world.on((m) => {
     // A being kept off the public site (#187) is narrated to the keeper's browser only.
     if (m.kind === 'event') net.broadcast((keeper) => (keeper || world.publicEvent(m.event) ? { type: 'event', event: m.event } : null));
+    else if (m.kind === 'hidden') net.broadcast({ type: 'hidden', id: m.id });
     else if (m.kind === 'agent') agentDirty = true;
     else if (m.kind === 'items') itemsDirty = true;
     else if (m.kind === 'world') worldDirty = true;

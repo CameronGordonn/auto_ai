@@ -196,6 +196,20 @@ export function adminRoutes({
         return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
       },
     },
+    // Visitors' chat lines, and taking one off the public stream (or putting it back): for a troll on a busy day.
+    { method: 'GET', path: '/api/admin/chats', handle: ({ res }) => json(res, 200, { chats: world.visitorChats(60) }) },
+    {
+      method: 'POST',
+      path: '/api/admin/chats/hide',
+      handle: async ({ req, res }) => {
+        const body = await readBody(req);
+        const id = Number(body.id);
+        if (!Number.isInteger(id) || id < 1) return json(res, 400, { error: 'which line?' });
+        const hidden = body.hidden !== false;
+        if (!world.hideChat(id, hidden)) return json(res, 404, { error: "no visitor's chat line with that id" });
+        return json(res, 200, { id, hidden });
+      },
+    },
     { method: 'GET', path: '/api/admin/social', handle: ({ res }) => json(res, 200, { ...social.status(), posts: social.recent(60) }) },
     { method: 'GET', path: '/api/admin/alerts', handle: ({ res }) => json(res, 200, { enabled: alerts.enabled }) },
     {

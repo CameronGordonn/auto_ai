@@ -21,3 +21,8 @@ export function toast(text: string) {
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 4000);
 }
+
+/** Take a line the keeper hid off the stream, on a page that already shows it. */
+export function unhide(feed: HTMLElement, id: number) {
+  if (Number.isInteger(id)) feed.querySelector(`[data-ev="${id}"]`)?.remove();
+}

@@ -190,6 +190,7 @@ async function render() {
   });
   await renderSocial();
   await renderMentions();
+  await renderChats();
   await renderAlerts();
   await renderNeighbour();
   await renderMoments();
@@ -430,6 +431,41 @@ interface Mention {
   url: string | null;
   held: '' | 'muted' | 'blocked';
 }
+
+interface Chat {
+  id: number;
+  at: number;
+  visitor: string;
+  text: string;
+  being?: string;
+  hidden: boolean;
+}
+
+async function renderChats() {
+  const r = await api<{ chats: Chat[] }>('/api/admin/chats');
+  $('chats').innerHTML = r.chats.length
+    ? r.chats
+        .map(
+          (c) =>
+            `<div class="post${c.hidden ? ' held' : ''}"><p class="meta">${esc(c.visitor)}, ${when(c.at)}${c.being ? ` (to ${esc(c.being)})` : ''}${c.hidden ? '. Hidden.' : ''}</p>` +
+            `<p class="text">${esc(c.text)}</p><div class="row">` +
+            `<button data-chat="${c.id}" data-hidden="${c.hidden ? '0' : '1'}">${c.hidden ? 'Show again' : 'Hide'}</button></div></div>`,
+        )
+        .join('')
+    : '<p class="meta">No visitor has said anything yet.</p>';
+}
+
+document.addEventListener('click', async (e) => {
+  const b = (e.target as HTMLElement).closest('button[data-chat]') as HTMLButtonElement | null;
+  if (!b) return;
+  const hidden = b.dataset.hidden === '1';
+  try {
+    await api('/api/admin/chats/hide', { id: Number(b.dataset.chat), hidden });
+    await renderChats();
+  } catch (err) {
+    alert((err as Error).message);
+  }
+});
 
 async function renderMentions() {
   const r = await api<{ muted: string[]; mentions: Mention[] }>('/api/admin/social/mentions');
