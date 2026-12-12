@@ -1,7 +1,7 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
 import type { AgentState, ThinkingMode, WorldEvent } from '../../../shared/types.js';
-import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { MURMEL, type BeingId, type Feature } from '../../../shared/beings.js';
 import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
@@ -12,7 +12,7 @@ import { projectsLine } from '../world/projects.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { AbilityBook } from '../abilities/abilities.js';
-import { executeAction, toolsFor } from '../world/actions.js';
+import { executeAction, hasFeature, toolsFor } from '../world/actions.js';
 import { countDone, countMoment, emptyTally, napReflects, reflectModeFor, tallyText, type Tally } from './tally.js';
 import { whose, type World } from '../world/world.js';
 import type { Memory } from './memory.js';
@@ -165,6 +165,11 @@ export class Brain {
    */
   private get outward(): boolean {
     return this.being === MURMEL;
+  }
+
+  /** Whether this being has this feature now (#266): Murmel always; another once its settings give it and it is built. */
+  private has(f: Feature): boolean {
+    return hasFeature(this.world, this.being, f);
   }
 
   /** Emits an event as this being's (#187), so only this being's brain perceives it. */
@@ -394,9 +399,9 @@ export class Brain {
           memories,
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
+          ...(this.has('abilities') ? { abilities: this.abilities } : {}),
           ...(this.outward
             ? {
-                abilities: this.abilities,
                 shop: this.gateway.shopReport(now),
                 proposals: this.gateway.reviewSummary(now),
                 social: this.social?.summary(now),
@@ -496,7 +501,7 @@ export class Brain {
       `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
       `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
       // Its open projects, so memories of starting or finishing a step can be read against how the projects stand (#210).
-      ...(this.outward ? [projectsLine(this.world.projects.open(), now) || 'Projects: none open.'] : []),
+      ...(this.has('projects') ? [projectsLine(this.world.projectsOf(this.being).open(), now) || 'Projects: none open.'] : []),
     ];
     const d = await this.call(
       {

@@ -187,6 +187,15 @@ export class World {
   readonly dormant = new Set<BeingId>();
   /** What each being after Murmel may do beyond living in the world, as the keeper set it (#266). */
   readonly features = new Map<BeingId, ReadonlySet<Feature>>();
+  /** Each other being's projects (#266), made when first asked for; Murmel's are `projects`, as before. */
+  private readonly othersProjects = new Map<BeingId, Projects>();
+  /** A being's projects: Murmel's are `projects`; another's are its own rows. */
+  projectsOf(being: BeingId): Projects {
+    if (being === MURMEL) return this.projects;
+    let p = this.othersProjects.get(being);
+    if (!p) this.othersProjects.set(being, (p = new Projects(this.db, being)));
+    return p;
+  }
   /** A being's features: all of them for Murmel; for another, what the keeper set (none if it set nothing). */
   featuresOf(being: BeingId): ReadonlySet<Feature> {
     return being === MURMEL ? ALL_FEATURES : (this.features.get(being) ?? NO_FEATURES);

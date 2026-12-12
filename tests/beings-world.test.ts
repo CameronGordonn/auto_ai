@@ -148,6 +148,7 @@ describe('?being=<id> on the per-being routes', () => {
     murmelArt = app.studio.create({ kind: 'art', title: 'Lantern', statement: 'glow', content: '<svg>murmel</svg>', source: 't' }).id;
     const wren: BeingView = {
       studio,
+      abilities: new AbilityBook(app.db, () => {}, true, 'wren'),
       memory,
       ledger: new Ledger(app.db, { startUsd: 7, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, NOON, 'wren'),
       brain: { beliefs: ['the sea is loud'] },
@@ -159,6 +160,7 @@ describe('?being=<id> on the per-being routes', () => {
       brain: app.brain,
       projects: app.world.projects,
       studio: app.studio,
+      abilities: app.abilities,
     };
     routes = publicRoutes({
       db: app.db,

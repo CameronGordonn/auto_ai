@@ -32,13 +32,13 @@ function joinedLink(lines: string[]): boolean {
 }
 
 /** The open project it names ("1" or "#1"), or why not. */
-function openProject({ world, input }: Turn): Project | string {
+function openProject({ world, being, input }: Turn): Project | string {
   const id = Number(
     String(input.project_id ?? '')
       .trim()
       .replace(/^#/, ''),
   );
-  const p = Number.isInteger(id) ? world.projects.get(id) : undefined;
+  const p = Number.isInteger(id) ? world.projectsOf(being).get(id) : undefined;
   if (!p) return `you have no project #${String(input.project_id ?? '')}`;
   if (p.status !== 'open') return `"${p.title}" is already ${p.status === 'finished' ? 'finished' : 'set aside'}`;
   return p;
@@ -64,7 +64,7 @@ export const projectTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ ctx, world, memory, now, input, name }) => {
+    run: ({ ctx, world, being, memory, now, input, name }) => {
       const title = String(input.title ?? '').trim();
       if (!title) return fail('a project needs a title');
       if (title.length > MAX_PROJECT_TITLE_CHARS) return fail(`keep the title to ${MAX_PROJECT_TITLE_CHARS} characters`);
@@ -85,12 +85,12 @@ export const projectTools: Tool[] = [
       if (joinedLink(all)) return fail(JOINED_LINK);
       const whyAll = ctx.privacy?.check(all.join('. '), now);
       if (whyAll) return fail(whyAll);
-      const open = world.projects.open();
+      const open = world.projectsOf(being).open();
       if (open.length >= MAX_OPEN_PROJECTS)
         return fail(
           `you already have ${open.length} open projects (${open.map((p) => `#${p.id} "${p.title}"`).join(', ')}); finish or set one aside first`,
         );
-      const p = world.projects.start(title, steps, now);
+      const p = world.projectsOf(being).start(title, steps, now);
       memory.add('event', `I started a project, "${title}", in ${steps.length} steps: ${steps.join('; ')}`, 5, now);
       world.emit({ type: 'action', actor: 'agent', text: `${name} starts a project: "${title}" (${steps.length} steps).` });
       return okr(`project #${p.id} "${title}" started; step 1 of ${steps.length}: "${steps[0]}"`);
@@ -109,13 +109,13 @@ export const projectTools: Tool[] = [
       },
     },
     run: (turn) => {
-      const { world, memory, now, input, name } = turn;
+      const { world, being, memory, now, input, name } = turn;
       const open = openProject(turn);
       if (typeof open === 'string') return fail(open);
       const k = doneCount(open) + 1;
       const n = open.steps.length;
       const step = open.steps[k - 1].text;
-      const p = world.projects.advance(open.id, now);
+      const p = world.projectsOf(being).advance(open.id, now);
       const note = String(input.note ?? '')
         .trim()
         .slice(0, 500);
@@ -141,13 +141,13 @@ export const projectTools: Tool[] = [
       },
     },
     run: (turn) => {
-      const { world, memory, now, input, name } = turn;
+      const { world, being, memory, now, input, name } = turn;
       const open = openProject(turn);
       if (typeof open === 'string') return fail(open);
       const reason = String(input.reason ?? '')
         .trim()
         .slice(0, 500);
-      const p = world.projects.setAside(open.id, reason, now);
+      const p = world.projectsOf(being).setAside(open.id, reason, now);
       memory.add(
         'event',
         `I set aside my project "${p.title}" after ${doneCount(p)} of ${p.steps.length} steps${reason ? `: ${reason}` : '.'}`,

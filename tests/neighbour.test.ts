@@ -14,7 +14,7 @@ import { kvGet, recentEvents } from '../server/src/db';
 import type { DecideRequest, Decision } from '../server/src/llm/provider';
 import { MockProvider } from '../server/src/llm/mock';
 import { envFlag, settingsProblems } from '../server/src/settings';
-import { executeAction, BASE_TOOLS, toolsFor, WORLD_TOOLS } from '../server/src/world/actions';
+import { executeAction, BASE_TOOLS, FEATURE_TOOLS, mayUse, toolsFor, WORLD_TOOLS } from '../server/src/world/actions';
 import { sealed } from '../server/src/neighbour';
 import type { Gateway } from '../server/src/gateway/queue';
 
@@ -114,7 +114,7 @@ describe('its tools: in the world only (#187)', () => {
     expect(toolsFor(MURMEL, false).map((t) => t.name)).toContain('propose_release');
   });
 
-  it('can never run an outward or withheld tool, whatever the model asks', () => {
+  it("can never run a tool it doesn't have, whatever the model asks: outward ones, and features not yet built for it (#266)", () => {
     const a = app();
     bornAwake(a, NEIGHBOUR, 'Wren');
     const n = a.neighbour!;
@@ -127,8 +127,11 @@ describe('its tools: in the world only (#187)', () => {
       abilities: a.abilities,
       now: Date.now(),
     };
-    const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !BASE_TOOLS.has(x));
-    expect(withheld).toEqual(expect.arrayContaining([...OUTWARD, 'exhibit', 'found_place', 'dismantle', 'give_gift']));
+    const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !mayUse(NEIGHBOUR, x, a.world.featuresOf(NEIGHBOUR)));
+    const outward = [...FEATURE_TOOLS.shop, ...FEATURE_TOOLS.social];
+    expect(withheld).toEqual(expect.arrayContaining([...outward, 'exhibit', 'found_place', 'dismantle', 'give_gift']));
+    // Its projects and abilities are its own now (#266).
+    for (const name of [...FEATURE_TOOLS.projects, ...FEATURE_TOOLS.abilities]) expect(withheld).not.toContain(name);
     for (const name of withheld) expect(executeAction(ctx, { name, input: {} }).result, name).toBe(`unknown action ${name}`);
     expect(a.gateway.list(undefined, 100)).toEqual([]);
   });
@@ -161,9 +164,9 @@ describe('birth (#187)', () => {
     await a.neighbour!.brain.step(Date.now());
     expect(seen[0].tools.map((t) => t.name)).toEqual(['be_born']);
     expect(seen[0].mode).toBe('deep');
-    // Its rules say what it can do: no shop, no proposals, no abilities to ask for.
+    // Its rules say what it can do: no shop and no release proposals; asking for abilities, since #266.
     expect(seen[0].system).not.toContain('Run your shop');
-    expect(seen[0].system).not.toContain('propose_ability');
+    expect(seen[0].system).toContain('propose_ability');
     expect(seen[0].system).not.toContain('propose releasing');
     expect(seen[0].system).toContain('no shop and no accounts outside the island');
     expect(a.world.body(NEIGHBOUR).mode).toBe('awake');

@@ -13,6 +13,7 @@ import { shopTools } from './tools/shop.js';
 import { socialTools } from './tools/social.js';
 import { fail, NO_LINKS, type ActionContext, type ActionResult, type Tool } from './tools/tool.js';
 import { visitorTools } from './tools/visitors.js';
+import type { World } from './world.js';
 import { wordsAndMusicTools } from './tools/words-and-music.js';
 
 export type { ActionContext, ActionResult, Tool } from './tools/tool.js';
@@ -60,9 +61,7 @@ export const MAX_STRICT_TOOLS = 20;
  *   building from the kit or its own designs, and planting; a note left where it stands.
  * - no, outward (rule 8): post_update, reply_to_mention, propose_release, propose_bundle, propose_support, set_price,
  *   check_shop, propose_ability, and perform_ritual (a ritual could reach any of them). Nothing it does reaches the gateway.
- * - no, until #188 decides how beings share the island: exhibit (the gallery's walls are Murmel's), found_place,
- *   lay_path, redesign_landmark, name_place and dismantle (they reshape places and things Murmel lives among),
- *   give_gift and recall_visitor (the visitor records are Murmel's), and the project tools (world.projects is Murmel's).
+ * - the rest come with features (#266, FEATURE_TOOLS), once each is built for every being (READY_FOR_ALL).
  * Checked again when it acts, so a tool left off this list can never run for it, whatever the model asks.
  */
 export const BASE_TOOLS: ReadonlySet<string> = new Set([
@@ -113,9 +112,13 @@ const FEATURE_OF = new Map<string, Feature>(
  * these. Each step of #266 adds its feature here with what it needs (its own projects, ability book, shop listings...);
  * until then that feature's tools stay Murmel's whatever the settings say.
  */
-export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>([]);
+export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities']);
 
 const NO_FEATURES: ReadonlySet<Feature> = new Set();
+
+/** Whether this being has this feature now: Murmel always; another when its settings give it and it is built for all. */
+export const hasFeature = (world: Pick<World, 'featuresOf'>, being: BeingId, f: Feature): boolean =>
+  being === MURMEL || (world.featuresOf(being).has(f) && READY_FOR_ALL.has(f));
 
 /**
  * Whether this being may use this tool: Murmel every tool (social ones when it has accounts); another, BASE_TOOLS and

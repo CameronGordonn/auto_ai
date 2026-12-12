@@ -37,7 +37,7 @@ import { svgToPng } from './studio/export.js';
 import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
-import { emptyProjects, setUpBeing, type Neighbour, type OtherBeing } from './neighbour.js';
+import { setUpBeing, type Neighbour, type OtherBeing } from './neighbour.js';
 import { meetingRulesFromEnv } from './world/meeting.js';
 import { AgentUpdates } from './net/updates.js';
 
@@ -209,6 +209,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     const b = setUpBeing(db, world, env, beingPlan(env, id), { decider });
     if (!b) continue;
     b.brain.privacy = brain.privacy;
+    b.abilities.onPending = (a) =>
+      void alerts.send(
+        `ability-${a.id}`,
+        `${world.body(id).identity.name || 'A being'} asked for an ability`,
+        `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`,
+        { click: deskUrl, tags: ['sparkles'] },
+      );
     others.set(id, b);
   }
   const neighbour = others.get(NEIGHBOUR) ?? null;
@@ -301,10 +308,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         runway: ledger.runway(now),
         shop: gateway.shopReport(now),
         metrics,
-        requests: abilities
-          .list(200)
-          .filter((a) => a.kind === 'request')
-          .map(({ id, name, description, why, status, note, at }) => ({ id, name, description, why, status, note, at })),
+        // Every public being's requests (#266), each saying whose, so the weekly routine opens an issue for any accepted one.
+        requests: [abilities, ...[...others.values()].filter((b) => !world.hidden.has(b.id)).map((b) => b.abilities)].flatMap((book) =>
+          book
+            .list(200)
+            .filter((a) => a.kind === 'request')
+            .map(({ id, name, description, why, status, note, at }) => ({
+              id,
+              name,
+              description,
+              why,
+              status,
+              note,
+              at,
+              being: world.body(book.being).identity.name || book.being,
+            })),
+        ),
         beliefs: brain.beliefs,
         goal: world.agent.goal,
         journal: memory.journal(40),
@@ -340,12 +359,19 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes
     // answer 404.
     beings: new Map<BeingId, BeingView>([
-      [MURMEL, { memory, ledger, brain, projects: world.projects, studio }],
+      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities }],
       ...[...others.values()]
         .filter((b) => !world.hidden.has(b.id))
         .map((b): [BeingId, BeingView] => [
           b.id,
-          { memory: b.memory, ledger: b.ledger, brain: b.brain, projects: emptyProjects, studio: b.studio },
+          {
+            memory: b.memory,
+            ledger: b.ledger,
+            brain: b.brain,
+            projects: world.projectsOf(b.id),
+            studio: b.studio,
+            abilities: b.abilities,
+          },
         ]),
     ]),
   });

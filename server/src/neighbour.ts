@@ -1,10 +1,10 @@
 // The beings after Murmel (#187, #266): the neighbour, and any the keeper lists in BEINGS. Each is born once at its
 // home with the same birth call Murmel had, choosing its own name and body (rule 9), and has its own memory, wallet,
-// studio and traces. What only Murmel has so far (the shop, social accounts, abilities, the gateway) is handed to its
+// studio, traces, projects and ability book. What only Murmel has so far (the shop, social accounts, the gateway) is handed to its
 // brain as a sealed stand-in, so any path that reached for one would fail loudly instead of acting, and its tools
 // (BASE_TOOLS, plus the features it has that are built for every being) never do.
 import { NEIGHBOUR, type BeingId } from '../../shared/beings.js';
-import type { AbilityBook } from './abilities/abilities.js';
+import { AbilityBook } from './abilities/abilities.js';
 import { beingPlan, beingSettings, type BeingPlan, type BeingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
@@ -14,12 +14,9 @@ import { Ledger } from './economy/ledger.js';
 import type { Gateway } from './gateway/queue.js';
 import { Router } from './llm/router.js';
 import { Studio } from './studio/artifacts.js';
-import type { World } from './world/world.js';
+import { whose, type World } from './world/world.js';
 
 export { NEIGHBOUR_HOME } from './beings.js';
-
-/** Its public projects: none, as it has no project tools yet (world.projects is Murmel's). */
-export const emptyProjects = { publicList: () => [] };
 
 /** A being after Murmel, set up and thinking. */
 export interface OtherBeing {
@@ -30,6 +27,8 @@ export interface OtherBeing {
   ledger: Ledger;
   studio: Studio;
   traces: Traces;
+  /** The abilities it asked for and the rituals it composed (#266): its own, decided on the keeper's desk. */
+  abilities: AbilityBook;
 }
 /** The neighbour (#187), the first of them. */
 export type Neighbour = OtherBeing;
@@ -80,6 +79,16 @@ export function setUpBeing(
   const ledger = new Ledger(db, settings.ledger, now, id);
   const studio = new Studio(db, id);
   const traces = new Traces(db, undefined, id);
+  // What the keeper decides about its abilities reaches it alone: an event of its own and a memory (#266).
+  const abilities = new AbilityBook(
+    db,
+    (text, importance) => {
+      world.emit({ ...whose(id), type: 'system', actor: 'world', text });
+      memory.add('event', text, importance);
+    },
+    undefined,
+    id,
+  );
   const brain = new Brain(
     db,
     world,
@@ -88,11 +97,11 @@ export function setUpBeing(
     opts.decider ?? new Router(settings.env),
     studio,
     sealed<Gateway>('The release queue'),
-    sealed<AbilityBook>('Asking for abilities'),
+    abilities,
     settings.brain,
   );
   brain.traces = traces;
-  return { id, settings, brain, memory, ledger, studio, traces };
+  return { id, settings, brain, memory, ledger, studio, traces, abilities };
 }
 
 /** The neighbour (#187), as ENABLE_NEIGHBOUR, NEIGHBOUR_PUBLIC and its BEING_NEIGHBOUR_ settings say. */

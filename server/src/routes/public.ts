@@ -35,6 +35,8 @@ export interface BeingView {
   projects: Pick<Projects, 'publicList'>;
   /** Its works (#266): its own studio, never another's. */
   studio: Pick<Studio, 'list' | 'get'>;
+  /** The abilities it asked for and its rituals (#266). */
+  abilities: Pick<AbilityBook, 'list'>;
 }
 
 export interface PublicDeps {
@@ -127,7 +129,7 @@ export function publicRoutes({
    * Each being shows the same fields Murmel does, and nothing more (rule 6).
    */
   /** Murmel's view when the server passes no beings: read when a route asks, as the routes always have. */
-  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio });
+  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio, abilities });
   /**
    * A work by its id, from whichever public being made it (#266): ids are unique across every being's studio, so a
    * work's links stay the same whoever made it. A hidden being's works answer as if they don't exist.
@@ -388,7 +390,14 @@ export function publicRoutes({
         ),
     },
     { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
-    { method: 'GET', path: '/api/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    {
+      method: 'GET',
+      path: '/api/abilities',
+      handle: ({ res, url }) => {
+        const w = whose(url, res);
+        if (w) json(res, 200, w.view.abilities.list(100));
+      },
+    },
     // Titles and progress only (checked as public text when written); its notes and reasons stay private.
     {
       method: 'GET',
