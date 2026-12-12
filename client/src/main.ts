@@ -574,10 +574,22 @@ const MODE_LABEL: Record<string, string> = { awake: 'Awake', sleeping: 'Asleep',
 $('offer-where').addEventListener('change', () => (offerWhereTouched = true));
 
 const feed = $('feed');
+/**
+ * While the backlog in a snapshot fills the stream (`live` false), what its events ask to reload (the studio, the
+ * listings…) is noted here and done once at the end, rather than once per event.
+ */
+const afterBacklog = new Set<() => void>();
+const soon = (load: () => void) => (live ? load() : afterBacklog.add(load));
+const reloadBeliefs = () => void loadBeliefs();
+const reloadJournal = () => void loadJournal();
+const reloadListings = () => void loadListings();
+const reloadAbilities = () => void loadAbilities();
+const reloadFollowLinks = () => setTimeout(() => void loadFollowLinks(), 8000); // once the platforms answer
+
 function addEvent(e: WorldEvent) {
   // What one being heard another say (#188) is already in the stream as the speaker's own words.
   if (e.type === 'heard' || e.type === 'received') return; // a gift between beings (#235) shows as the giver's action
-  if (e.data?.social) setTimeout(() => void loadFollowLinks(), 8000); // its new post, once the platforms answer
+  if (e.data?.social) soon(reloadFollowLinks); // its new post
   if (
     e.type === 'action' &&
     !e.data?.social &&
@@ -585,7 +597,7 @@ function addEvent(e: WorldEvent) {
     !e.text.includes('wants a new ability') &&
     !e.text.includes('leaves a note')
   ) {
-    if (e.data?.artifactId) refreshStudio();
+    if (e.data?.artifactId) soon(refreshStudio);
     return; // keep the stream about the mind
   }
   const div = document.createElement('div');
@@ -611,19 +623,37 @@ function addEvent(e: WorldEvent) {
     if (audioReady()) playScore(e.data.score as Score);
     else div.insertAdjacentHTML('beforeend', ' <em>(turn sound on to hear it)</em>');
   }
-  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  // Measuring the stream forces the page to lay it out: only for a live event, not each of the backlog's (the snapshot
+  // scrolls to the end once it is in).
+  const atBottom = live && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   feed.appendChild(div);
   while (feed.children.length > 300) feed.firstChild!.remove();
   if (atBottom) feed.scrollTop = feed.scrollHeight;
-  if (e.type === 'journal' && activeTab() === 'journal') loadJournal();
-  if (e.type === 'thought' && e.data?.reflection) loadBeliefs();
-  if (e.data?.artifactId || e.type === 'system') refreshStudio();
-  if (e.type === 'system' && /released|shop|membership|tip/i.test(e.text)) void loadListings();
-  if (activeTab() === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) void loadAbilities();
+  if (e.type === 'journal' && activeTab() === 'journal') soon(reloadJournal);
+  if (e.type === 'thought' && e.data?.reflection) soon(reloadBeliefs);
+  if (e.data?.artifactId || e.type === 'system') soon(refreshStudio);
+  if (e.type === 'system' && /released|shop|membership|tip/i.test(e.text)) soon(reloadListings);
+  if (activeTab() === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) soon(reloadAbilities);
 }
 
 /** Only replay music for events that arrive live, not the backlog in a snapshot. */
 let live = false;
+
+/**
+ * Fill the stream with a snapshot's backlog: no layout or reload per event, but once at the end what they asked for
+ * (afterBacklog), the studio, and the scroll to the newest.
+ */
+function takeBacklog(events: WorldEvent[]) {
+  feed.innerHTML = '';
+  live = false;
+  events.forEach(addEvent);
+  live = true;
+  afterBacklog.delete(refreshStudio); // loaded just below
+  afterBacklog.forEach((load) => load());
+  afterBacklog.clear();
+  void loadStudio();
+  feed.scrollTop = feed.scrollHeight;
+}
 
 const soundBtn = $<HTMLButtonElement>('sound');
 function syncSoundButton() {
@@ -782,12 +812,7 @@ function firstSnapshot(s: WorldSnapshot) {
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   agent = castOf(s).main;
   renderAgent(agent);
-  feed.innerHTML = '';
-  live = false;
-  s.recentEvents.forEach(addEvent);
-  live = true;
-  feed.scrollTop = feed.scrollHeight;
-  void loadStudio();
+  takeBacklog(s.recentEvents);
   document.body.classList.add('waking');
   held = [];
   // A frame to paint the panel and card first; then the island, in steps (scene.ts).
@@ -835,12 +860,7 @@ function onSnapshot(s: WorldSnapshot) {
   }
   ensureCreature(agent);
   renderAgent(agent);
-  feed.innerHTML = '';
-  live = false;
-  s.recentEvents.forEach(addEvent);
-  live = true;
-  void loadStudio();
-  feed.scrollTop = feed.scrollHeight;
+  takeBacklog(s.recentEvents);
 }
 
 $('chat').addEventListener('submit', (e) => {

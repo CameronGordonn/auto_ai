@@ -42,7 +42,7 @@ describe('while the island is first built', () => {
     const first = main.match(/function firstSnapshot\(s: WorldSnapshot\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
     const order = [
       'renderAgent(agent)',
-      's.recentEvents.forEach(addEvent)',
+      'takeBacklog(s.recentEvents)',
       "classList.add('waking')",
       'held = []',
       'requestAnimationFrame',
