@@ -22,6 +22,12 @@ export function landAt(x: number, z: number): number {
   return (dome + rises) * (1 - smoothstep(R - 14, R - 2, r));
 }
 
+/** The sea floor past the beach, where the land above is scaled to nothing: it depends only on the distance out.
+ * Must match the end of heightAt for r >= R + 3. */
+function seaFloor(r: number): number {
+  return -smoothstep(R - 2, R + 8, r) * 0.6 - smoothstep(R + 7, R + 26, r) * 4;
+}
+
 /** Everything the ground shape depends on: where places are and where paths run. */
 export class Ground extends PlaceLayout {
   /** The level a place's ground is laid at: the land at its middle. Its landmark stands on it. */
@@ -35,11 +41,15 @@ export class Ground extends PlaceLayout {
    */
   heightAt(x: number, z: number): number {
     const r = Math.hypot(x, z) - coastOffset(x, z);
+    // Past the beach only the sea floor's slope is left (the land above is scaled to nothing below), so skip working
+    // out places, paths and hills there (#249): that is over half of the seabed square, and of the sea's depth map.
+    if (r >= R + 3) return seaFloor(r);
     // Level ground round each place, blended where two places are near each other so the ground never jumps.
     let weight = 0;
     let level = 0;
     let flatPlace = 1;
     for (const p of this.places) {
+      if ((x - p.x) ** 2 + (z - p.z) ** 2 > 226) continue; // a cheap first test; hypot is slow
       const d = Math.hypot(x - p.x, z - p.z);
       if (d >= 15) continue;
       const k = 1 - smoothstep(7, 15, d);
@@ -57,8 +67,7 @@ export class Ground extends PlaceLayout {
     let h = base + hills + 0.02; // inland ground stays above the sea
     h -= 0.07 * (1 - smoothstep(0.5, 1.1, pd)); // paths are worn slightly into the ground
     // The shore: down a sloping beach, then the sea floor.
-    h = h * (1 - smoothstep(R - 4, R + 3, r)) - smoothstep(R - 2, R + 8, r) * 0.6 - smoothstep(R + 7, R + 26, r) * 4;
-    return h;
+    return h * (1 - smoothstep(R - 4, R + 3, r)) - smoothstep(R - 2, R + 8, r) * 0.6 - smoothstep(R + 7, R + 26, r) * 4;
   }
 
   /** The ground's colour at a point, at height h, on a slope (rise over run). */

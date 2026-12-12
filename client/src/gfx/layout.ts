@@ -57,15 +57,25 @@ export class PlaceLayout {
 
   /** Distance to the nearest path's center line. */
   pathDist(x: number, z: number): number {
+    // Compared squared and measured once at the end (#249): it runs for every point of the ground, and hypot is slow.
     let best = Infinity;
+    let bx = Infinity;
+    let bz = 0;
     for (const s of this.segs) {
       const dx = s.bx - s.ax;
       const dz = s.bz - s.az;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
-      best = Math.min(best, Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)));
+      const ex = x - (s.ax + dx * t);
+      const ez = z - (s.az + dz * t);
+      const d2 = ex * ex + ez * ez;
+      if (d2 < best) {
+        best = d2;
+        bx = ex;
+        bz = ez;
+      }
     }
     // Paths wander a little, like trodden ones do.
-    return best + (noise2(x * 0.3, z * 0.3) - 0.5) * 0.5;
+    return Math.hypot(bx, bz) + (noise2(x * 0.3, z * 0.3) - 0.5) * 0.5;
   }
 
   /** Distance to the nearest place's center, and that place. */
@@ -73,13 +83,13 @@ export class PlaceLayout {
     let best = Infinity;
     let place: (typeof this.places)[number] | null = null;
     for (const p of this.places) {
-      const d = Math.hypot(x - p.x, z - p.z);
-      if (d < best) {
-        best = d;
+      const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
+      if (d2 < best) {
+        best = d2;
         place = p;
       }
     }
-    return { d: best, place };
+    return { d: place ? Math.hypot(x - place.x, z - place.z) : Infinity, place };
   }
 
   /** Is this spot clear for a tree, rock or tuft of grass? */

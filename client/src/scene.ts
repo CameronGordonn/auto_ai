@@ -35,6 +35,11 @@ export interface WorldView {
   structureSolids(): readonly Circle[];
   locationAnchors: Map<string, THREE.Vector3>;
   render(camera: THREE.Camera): void;
+  /**
+   * Compile every shader the scene needs, in parallel where the browser can (#249), without blocking the page. Until
+   * it settles the island isn't drawn: compiling them one by one on the first frame froze phones for seconds.
+   */
+  compile(camera: THREE.Camera): Promise<void>;
   setSize(w: number, h: number): void;
   /** 0 by day, 1 at night. */
   night(): number;
@@ -283,6 +288,18 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     render: (camera) => {
       viewer.copy(camera.position);
       post.render(scene, camera);
+    },
+    compile: async (camera) => {
+      // For the target the scene is really drawn into, as the shaders differ with it (colour space, tone mapping).
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(post.target);
+      let ready: Promise<unknown>;
+      try {
+        ready = renderer.compileAsync(scene, camera);
+      } finally {
+        renderer.setRenderTarget(was);
+      }
+      await ready;
     },
     setSize: (w, h) => post.setSize(w, h),
     night: () => 1 - sky.day,

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildCreature, coreGeometry, Limb } from '../client/src/creature/builder';
+import { glassLook } from '../client/src/gfx/glass';
+import { material } from '../client/src/gfx/materials';
 import { APPENDAGE_KINDS, CORE_SHAPES, GLOW_PATTERNS, LOCOMOTIONS, MATERIALS, PLACEMENTS, type BodySpec } from '../shared/types';
 
 const murmel: BodySpec = {
@@ -159,6 +161,57 @@ describe("the being's body", () => {
     expect(limb.tip.x).toBeLessThan(-0.3); // curled over
     expect(limb.tip.length()).toBeLessThan(2.01);
     expect(limb.tip.length()).toBeGreaterThan(1.5);
+  });
+
+  it('lights a bending limb as smoothly as working its normals out from its faces would, without the cost (#249)', () => {
+    const limb = new Limb(2, 0.1, 0.01, new THREE.MeshBasicMaterial());
+    for (const curve of [
+      () => [0, 0] as [number, number],
+      (s: number) => [1.6 * Math.sin(3 - s * 4) * (0.3 + s), 0.8 * s] as [number, number],
+    ]) {
+      limb.bend(curve);
+      const geo = limb.mesh.geometry;
+      const ours = (geo.getAttribute('normal').array as Float32Array).slice();
+      const faces = geo.clone();
+      faces.computeVertexNormals();
+      const theirs = faces.getAttribute('normal');
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      let worst = 0;
+      // Every ring but the open base and the last (which meets the rounded tip), where face normals are lopsided.
+      for (let i = 10; i < theirs.count - 11; i++) {
+        a.fromArray(ours, i * 3);
+        b.fromBufferAttribute(theirs, i);
+        expect(a.length()).toBeCloseTo(1, 5);
+        worst = Math.max(worst, a.angleTo(b));
+      }
+      expect(worst).toBeLessThan(0.1); // under 6°
+    }
+  });
+
+  it('draws glass without refraction on the low tier, so phones skip a second drawing of the island (#249)', () => {
+    const refracting = (root: THREE.Object3D) => {
+      const out: THREE.MeshPhysicalMaterial[] = [];
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined;
+        if (m && 'transmission' in m && m.transmission > 0) out.push(m);
+      });
+      return out;
+    };
+    expect(refracting(buildCreature(murmel).group).length).toBeGreaterThan(0);
+    expect((material('glass', '#ffffff') as THREE.MeshPhysicalMaterial).transmission).toBeGreaterThan(0);
+    glassLook.refract = false;
+    try {
+      const body = buildCreature(murmel).group;
+      expect(refracting(body)).toHaveLength(0);
+      // Water goes the same way (gfx/glass.ts); it needs a canvas texture, which tests have no page for.
+      const m = material('glass', '#fefefe') as THREE.MeshPhysicalMaterial; // a colour not cached yet
+      expect(m.transmission).toBe(0);
+      expect(m.transparent).toBe(true);
+      expect(m.opacity).toBeLessThan(1); // still see-through
+    } finally {
+      glassLook.refract = true;
+    }
   });
 
   it('knows roughly how big it is, so the camera can stand close to a small one', () => {

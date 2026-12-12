@@ -11,6 +11,8 @@ export interface Post {
   setSize(w: number, h: number): void;
   /** Stronger bloom at night, when the lanterns matter. */
   setNight(night: number): void;
+  /** What the scene itself is drawn into (null: straight to the screen), so its shaders can be compiled for it. */
+  target: THREE.WebGLRenderTarget | null;
 }
 
 /** Bloom strength by time of night: soft by day, lantern-lit but not blinding at night. */
@@ -27,7 +29,7 @@ export function bloomCloseUp(cameraHeight: number): number {
 
 export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post {
   if (!enabled) {
-    return { render: (s, c) => renderer.render(s, c), setSize() {}, setNight() {} };
+    return { render: (s, c) => renderer.render(s, c), setSize() {}, setNight() {}, target: null };
   }
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
@@ -40,6 +42,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, enabled: boolean): Post
   composer.addPass(new OutputPass());
   let night = 0;
   return {
+    target,
     render(scene, camera) {
       bloom.strength = (BLOOM.dayStrength + night * (BLOOM.nightStrength - BLOOM.dayStrength)) * bloomCloseUp(camera.position.y);
       renderPass.scene = scene;

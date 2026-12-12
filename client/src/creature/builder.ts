@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Appendage, BodySpec } from '../../../shared/types';
+import { glassMaterial } from '../gfx/glass';
 
 /** Rendering intensity of Murmel's glow (colour and whether it glows are its own; this only tames the brightness). */
 const GLOW_SCALE = 0.7;
@@ -43,18 +44,22 @@ function surfaceMaterial(spec: BodySpec, color: string): THREE.MeshStandardMater
     case 'glass':
       // Like sea glass: frosted inside, so light glows through it softly, under a polished skin that catches
       // the sky on every face. Tinted through its depth by its own colour.
-      return new THREE.MeshPhysicalMaterial({
-        color: c,
-        roughness: 0.42,
-        transmission: 1,
-        thickness: 0.7,
-        ior: 1.4,
-        attenuationColor: c,
-        attenuationDistance: 1.2,
-        clearcoat: 1,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.4,
-      });
+      // On the low tier, frosted see-through glass without the refraction (gfx/glass.ts, #249).
+      return glassMaterial(
+        {
+          color: c,
+          roughness: 0.42,
+          transmission: 1,
+          thickness: 0.7,
+          ior: 1.4,
+          attenuationColor: c,
+          attenuationDistance: 1.2,
+          clearcoat: 1,
+          clearcoatRoughness: 0.04,
+          envMapIntensity: 1.4,
+        },
+        0.9,
+      );
     case 'fuzzy':
       return new THREE.MeshPhysicalMaterial({
         color: c,
@@ -186,7 +191,12 @@ export class Limb {
   private readonly rings: number;
   private readonly sides = 10;
   private readonly radii: number[];
+  /** How fast the radius changes along the limb at each ring (per unit length): tilts its normals toward the tip. */
+  private readonly taper: number[];
   private readonly pos: THREE.BufferAttribute;
+  private readonly nrm: THREE.BufferAttribute;
+  /** Each side's angle round a ring, as its cosine and sine, worked out once. */
+  private readonly ring: Array<[number, number]>;
 
   constructor(
     readonly length: number,
@@ -200,8 +210,19 @@ export class Limb {
       const s = i / (rings - 1);
       return baseRadius + (tipRadius - baseRadius) * Math.pow(s, 0.85);
     });
+    const step = length / (rings - 1);
+    this.taper = this.radii.map(
+      (_, i) =>
+        (this.radii[Math.min(rings - 1, i + 1)] - this.radii[Math.max(0, i - 1)]) /
+        ((Math.min(rings - 1, i + 1) - Math.max(0, i - 1)) * step),
+    );
+    this.ring = Array.from({ length: this.sides }, (_, k) => [
+      Math.cos((k / this.sides) * Math.PI * 2),
+      Math.sin((k / this.sides) * Math.PI * 2),
+    ]);
     const n = rings * this.sides + 1; // every ring, then the tip
     this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    this.nrm = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
     const index: number[] = [];
     for (let r = 0; r < rings - 1; r++)
       for (let k = 0; k < this.sides; k++) {
@@ -213,6 +234,7 @@ export class Limb {
     for (let k = 0; k < this.sides; k++) index.push(last + k, n - 1, last + ((k + 1) % this.sides));
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', this.pos);
+    geo.setAttribute('normal', this.nrm);
     geo.setIndex(index);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.castShadow = true;
@@ -232,6 +254,7 @@ export class Limb {
     let ax = 0;
     let az = 0;
     const arr = this.pos.array as Float32Array;
+    const nor = this.nrm.array as Float32Array;
     for (let r = 0; r < this.rings; r++) {
       if (r > 0) {
         const [kx, kz] = curve((r - 0.5) * ds);
@@ -243,12 +266,23 @@ export class Limb {
       nrm.crossVectors(d, Math.abs(d.z) < 0.9 ? up : side).normalize();
       bin.crossVectors(d, nrm);
       const rad = this.radii[r];
+      // The surface's normal is straight out from the centerline, tipped forward as far as the limb narrows (#249:
+      // written directly; computeVertexNormals on every limb, every frame, was most of a phone's frame). Stored
+      // pointing in, as the triangles wind: limbs are drawn double-sided, which turns them out where it is seen.
+      const lean = -this.taper[r];
+      const tilt = 1 / Math.sqrt(1 + lean * lean);
       for (let k = 0; k < this.sides; k++) {
-        const a = (k / this.sides) * Math.PI * 2;
+        const [cos, sin] = this.ring[k];
+        const ox = cos * nrm.x + sin * bin.x;
+        const oy = cos * nrm.y + sin * bin.y;
+        const oz = cos * nrm.z + sin * bin.z;
         const i = (r * this.sides + k) * 3;
-        arr[i] = p.x + rad * (Math.cos(a) * nrm.x + Math.sin(a) * bin.x);
-        arr[i + 1] = p.y + rad * (Math.cos(a) * nrm.y + Math.sin(a) * bin.y);
-        arr[i + 2] = p.z + rad * (Math.cos(a) * nrm.z + Math.sin(a) * bin.z);
+        arr[i] = p.x + rad * ox;
+        arr[i + 1] = p.y + rad * oy;
+        arr[i + 2] = p.z + rad * oz;
+        nor[i] = -(ox + lean * d.x) * tilt;
+        nor[i + 1] = -(oy + lean * d.y) * tilt;
+        nor[i + 2] = -(oz + lean * d.z) * tilt;
       }
     }
     // A rounded tip, just past the last ring.
@@ -257,8 +291,11 @@ export class Limb {
     arr[t] = this.tip.x;
     arr[t + 1] = this.tip.y;
     arr[t + 2] = this.tip.z;
+    nor[t] = -d.x;
+    nor[t + 1] = -d.y;
+    nor[t + 2] = -d.z;
     this.pos.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
+    this.nrm.needsUpdate = true;
   }
 }
 

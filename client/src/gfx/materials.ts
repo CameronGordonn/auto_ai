@@ -1,5 +1,6 @@
 // Shared materials, and the builder that turns the being's designs (shapes + materials) into 3D.
 import * as THREE from 'three';
+import { glassMaterial } from './glass';
 import type { Design, DesignMaterial, DesignShape } from '../../../shared/types';
 import { noiseNormal, stoneGrain, woodGrain } from './textures';
 
@@ -35,15 +36,10 @@ export function material(kind: DesignMaterial, color: string): THREE.Material {
       });
       break;
     case 'glass':
-      m = new THREE.MeshPhysicalMaterial({
-        color: c,
-        roughness: 0.06,
-        transmission: 0.92,
-        thickness: 0.6,
-        ior: 1.45,
-        transparent: true,
-        envMapIntensity: 1.2,
-      });
+      m = glassMaterial(
+        { color: c, roughness: 0.06, transmission: 0.92, thickness: 0.6, ior: 1.45, transparent: true, envMapIntensity: 1.2 },
+        0.4,
+      );
       break;
     case 'metal':
       m = new THREE.MeshStandardMaterial({ color: c, metalness: 0.92, roughness: 0.32, envMapIntensity: 1.3 });
@@ -63,16 +59,19 @@ export function material(kind: DesignMaterial, color: string): THREE.Material {
       });
       break;
     case 'water':
-      m = new THREE.MeshPhysicalMaterial({
-        color: c,
-        roughness: 0.04,
-        transmission: 0.6,
-        thickness: 1,
-        ior: 1.33,
-        transparent: true,
-        normalMap: noiseNormal(5, 1.5),
-        normalScale: new THREE.Vector2(0.3, 0.3),
-      });
+      m = glassMaterial(
+        {
+          color: c,
+          roughness: 0.04,
+          transmission: 0.6,
+          thickness: 1,
+          ior: 1.33,
+          transparent: true,
+          normalMap: noiseNormal(5, 1.5),
+          normalScale: new THREE.Vector2(0.3, 0.3),
+        },
+        0.7,
+      );
       break;
     case 'cloth':
       m = new THREE.MeshPhysicalMaterial({
