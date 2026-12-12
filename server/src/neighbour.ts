@@ -1,9 +1,9 @@
 // The beings after Murmel (#187, #266): the neighbour, and any the keeper lists in BEINGS. Each is born once at its
 // home with the same birth call Murmel had, choosing its own name and body (rule 9), and has its own memory, wallet,
-// studio, traces, projects, ability book and, with the shop feature, its own release queue. What only Murmel has so far
-// (social accounts), or a being without a shop, is handed to its brain as a sealed stand-in, so any path that reached
-// for one would fail loudly instead of acting, and its tools (BASE_TOOLS, plus the features it has that are built for
-// every being) never do.
+// studio, traces, projects, ability book, with the shop feature its own release queue, and with the social feature and
+// accounts the keeper made for it, its own social gateway. A being without a shop has a sealed stand-in queue, so any
+// path that reached for one would fail loudly instead of acting, and its tools (BASE_TOOLS, plus the features it has
+// that are built for every being) never do.
 import { GALLERY_WALLS, NEIGHBOUR, type BeingId } from '../../shared/beings.js';
 import { AbilityBook } from './abilities/abilities.js';
 import { beingPlan, beingSettings, type BeingPlan, type BeingSettings } from './beings.js';
@@ -13,6 +13,7 @@ import { Traces } from './brain/traces.js';
 import type { DB } from './db.js';
 import { Ledger } from './economy/ledger.js';
 import type { Gateway } from './gateway/queue.js';
+import type { SocialGateway } from './gateway/social/index.js';
 import { Router } from './llm/router.js';
 import { Studio } from './studio/artifacts.js';
 import { hasFeature } from './world/actions.js';
@@ -33,12 +34,21 @@ export interface OtherBeing {
   abilities: AbilityBook;
   /** Its own release queue (#266), with the shop feature: the same policy, limits and keeper's review as Murmel's. */
   gateway: Gateway | null;
+  /** Its own social accounts (#266), with the social feature and once the keeper has made them: else none. */
+  social: SocialGateway | null;
   /** Tells it something: an event of its own, and a memory. */
   tell: (text: string, importance: number) => void;
 }
 
 /** Makes a being's own release queue: the server's policy and publishers, its own studio and voice. */
 export type GatewayMaker = (id: BeingId, studio: Studio, tell: (text: string, importance: number) => void) => Gateway;
+/** Makes a being's own social gateway from its own account settings (#266): null when it has no accounts. */
+export type SocialMaker = (
+  id: BeingId,
+  studio: Studio,
+  tell: (text: string, importance: number) => void,
+  gateway: Gateway | null,
+) => SocialGateway | null;
 /** The neighbour (#187), the first of them. */
 export type Neighbour = OtherBeing;
 
@@ -63,7 +73,7 @@ export function setUpBeing(
   world: World,
   env: NodeJS.ProcessEnv,
   plan: BeingPlan,
-  opts: { decider?: Decider; now?: number; gateway?: GatewayMaker } = {},
+  opts: { decider?: Decider; now?: number; gateway?: GatewayMaker; social?: SocialMaker } = {},
 ): OtherBeing | null {
   const { id } = plan;
   const now = opts.now ?? Date.now();
@@ -116,8 +126,13 @@ export function setUpBeing(
     abilities,
     settings.brain,
   );
+  // Its own accounts, if the keeper made some (#266); without any, no social feature, so no social tools or rules.
+  const made = hasFeature(world, id, 'social') && opts.social ? opts.social(id, studio, tell, gateway) : null;
+  const social = made?.platforms.length ? made : null;
+  if (!social) world.features.set(id, new Set([...world.featuresOf(id)].filter((f) => f !== 'social')));
+  else brain.social = social;
   brain.traces = traces;
-  return { id, settings, brain, memory, ledger, studio, traces, abilities, gateway, tell };
+  return { id, settings, brain, memory, ledger, studio, traces, abilities, gateway, social, tell };
 }
 
 /** The neighbour (#187), as ENABLE_NEIGHBOUR, NEIGHBOUR_PUBLIC and its BEING_NEIGHBOUR_ settings say. */
@@ -125,7 +140,7 @@ export function setUpNeighbour(
   db: DB,
   world: World,
   env: NodeJS.ProcessEnv,
-  opts: { decider?: Decider; now?: number; gateway?: GatewayMaker } = {},
+  opts: { decider?: Decider; now?: number; gateway?: GatewayMaker; social?: SocialMaker } = {},
 ): Neighbour | null {
   return setUpBeing(db, world, env, beingPlan(env, NEIGHBOUR), opts);
 }
