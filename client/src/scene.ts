@@ -12,6 +12,7 @@ import { buildSky } from './gfx/sky';
 import { buildTerrain, Ground, groundOffThread } from './gfx/terrain';
 import { buildFireflies, buildVegetation, grassOffThread, treesOffThread } from './gfx/vegetation';
 import { buildWeather } from './gfx/weather';
+import { readBack } from './gfx/warm-up';
 
 export type Quality = 'high' | 'low';
 
@@ -321,7 +322,8 @@ export async function buildWorld(locations: Location[], renderer: THREE.WebGLRen
       } finally {
         renderer.setRenderTarget(was);
       }
-      await ready;
+      await Promise.all([ready, post.compile()]);
+      await readBack(renderer);
     },
     setSize: (w, h) => post.setSize(w, h),
     night: () => 1 - sky.day,

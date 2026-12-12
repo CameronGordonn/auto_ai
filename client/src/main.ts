@@ -761,30 +761,37 @@ function take(m: ServerMessage) {
   }
 }
 
-/** The island is shown (and the loading screen lifts) once its shaders are compiled; see warmUp. */
+/** The island is shown (and the loading screen lifts) once its shaders are ready and a frame is drawn; see warmUp. */
 let islandShown = false;
 let warming = false;
+/** Its shaders are compiled and read back: draw it behind the loading screen, then show it. */
+let warmed = false;
 
 /**
  * Compile the island's shaders behind the loading screen, after its first update has set its lights (#249). On a
- * phone, compiling them one at a time on the first frame froze the page for seconds. If compiling never settles
- * (a lost GPU, say), show the island anyway after a while: it then compiles on its first frame, as before.
+ * phone, compiling them one at a time on the first frame froze the page for seconds. Once they are ready, the island
+ * is drawn once behind the screen and only then shown: its first draw is still the slowest, and shown before it, the
+ * island sat still for seconds and didn't answer a tap. If compiling never settles (a lost GPU, say), show the island
+ * anyway after a while: it then compiles on its first frame, as before.
  */
 function warmUp() {
   if (warming || !world) return;
   warming = true;
-  const show = () => {
-    if (islandShown) return;
-    islandShown = true;
-    $('loading').classList.add('done');
-    // Back to covering the whole screen only once it has faded out, so it never fades over the welcome card.
-    setTimeout(() => {
-      $('loading').hidden = true;
-      document.body.classList.remove('waking');
-    }, 700);
-  };
-  world.compile(camera).then(show, show);
-  setTimeout(show, 20_000);
+  const ready = () => (warmed = true);
+  world.compile(camera).then(ready, ready);
+  setTimeout(showIsland, 20_000);
+}
+
+/** Lift the loading screen once a frame of the island has been drawn behind it (its first draw is the slow one). */
+function showIsland() {
+  if (islandShown) return;
+  islandShown = true;
+  $('loading').classList.add('done');
+  // Back to covering the whole screen only once it has faded out, so it never fades over the welcome card.
+  setTimeout(() => {
+    $('loading').hidden = true;
+    document.body.classList.remove('waking');
+  }, 700);
 }
 
 /** A full update of the beings, or the last one with their moves laid over it. */
@@ -1291,10 +1298,11 @@ renderer.setAnimationLoop((ts) => {
     controls.update();
   }
   stepViewShift(dt);
-  if (world && islandShown) {
+  if (world && (islandShown || warmed)) {
     world.render(camera);
     labels.render(world.scene, camera);
     tuckTags();
+    if (!islandShown) setTimeout(showIsland, 0);
   } else {
     if (world) warmUp();
     renderer.render(new THREE.Scene(), camera);
