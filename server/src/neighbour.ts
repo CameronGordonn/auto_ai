@@ -3,7 +3,7 @@
 // studio, traces, projects and ability book. What only Murmel has so far (the shop, social accounts, the gateway) is handed to its
 // brain as a sealed stand-in, so any path that reached for one would fail loudly instead of acting, and its tools
 // (BASE_TOOLS, plus the features it has that are built for every being) never do.
-import { NEIGHBOUR, type BeingId } from '../../shared/beings.js';
+import { GALLERY_WALLS, NEIGHBOUR, type BeingId } from '../../shared/beings.js';
 import { AbilityBook } from './abilities/abilities.js';
 import { beingPlan, beingSettings, type BeingPlan, type BeingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
@@ -59,8 +59,14 @@ export function setUpBeing(
   const { id } = plan;
   const now = opts.now ?? Date.now();
   if (!plan.public) world.hidden.add(id);
+  // A public being gets the next free wall of The Gallery, while there is one (#266).
+  if (plan.public && world.walls.size < GALLERY_WALLS) world.walls.set(id, world.walls.size);
   // A hidden being doesn't reshape the island everyone sees: the places, paths and names it would change are public.
-  world.features.set(id, plan.public ? plan.features : new Set([...plan.features].filter((f) => f !== 'reshape')));
+  // Nor does it hang work without a wall of its own.
+  const features = new Set(plan.features);
+  if (!plan.public) features.delete('reshape');
+  if (!world.walls.has(id)) features.delete('gallery');
+  world.features.set(id, features);
   if (!plan.enabled) {
     const a = world.beings.get(id);
     if (a) {

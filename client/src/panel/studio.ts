@@ -5,7 +5,7 @@ import { $, esc, safeUrl, toast } from '../ui/dom';
 import { host } from './host';
 import { loadFollowLinks } from './pages';
 import { forShown, forThisBeing, shownBeing } from './whose';
-import { MURMEL } from '../../../shared/beings';
+import { GALLERY_WALLS, MURMEL } from '../../../shared/beings';
 
 interface WorkSummary {
   id: number;
@@ -72,6 +72,26 @@ const buyLink = (id: number) => {
     : '';
 };
 
+/** Frames on each wall of The Gallery. */
+const WALL_FRAMES = 3;
+
+/**
+ * Hang The Gallery (#266): every public being's works, each on its own wall (Murmel's the back wall), whichever page
+ * is shown.
+ */
+export async function loadGallery() {
+  let hung: Array<{ wall: number; slot: number; id: number }>;
+  try {
+    hung = await (await fetch('/api/gallery')).json();
+  } catch {
+    return;
+  }
+  const slots: Array<string | null> = Array(GALLERY_WALLS * WALL_FRAMES).fill(null);
+  for (const h of hung)
+    if (h.wall < GALLERY_WALLS && h.slot < WALL_FRAMES) slots[h.wall * WALL_FRAMES + h.slot] = `/api/artifacts/${h.id}/art.svg`;
+  host.setExhibits(slots);
+}
+
 export async function loadStudio() {
   let works: WorkSummary[];
   try {
@@ -81,14 +101,6 @@ export async function loadStudio() {
     works = got.value;
   } catch {
     return;
-  }
-  // The gallery wall hangs Murmel's works; another being's page leaves it as it is.
-  if (shownBeing() === MURMEL) {
-    const slots: Array<string | null> = [null, null, null];
-    for (const w of works)
-      if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length)
-        slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
-    host.setExhibits(slots);
   }
   const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
   const rest = featured ? works.filter((w) => w !== featured) : works;

@@ -588,6 +588,18 @@ export function buildLandmark(l: Location, g: THREE.Group, night: Refs): void {
         night.frames.push(frame);
         add(new THREE.BoxGeometry(0.3, 0.1, 0.25), lamp(night, '#fff3d6', '#ffe0a0'), (i - 1) * 2.9, 4.05, -2.6);
       }
+      // The side walls (#266): three smaller frames each, for the next beings' work, after the back wall's three.
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          const z = (i - 1) * 1.95;
+          add(new THREE.BoxGeometry(0.08, 1.95, 1.95), wood('#3a2f25'), side * 4.26, 2.6, z);
+          const frame = add(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshStandardMaterial({ color: '#f8f6f0' }), side * 4.2, 2.6, z);
+          frame.rotation.y = -side * (Math.PI / 2); // facing into the room
+          frame.userData.keep = true;
+          night.frames.push(frame);
+          add(new THREE.BoxGeometry(0.25, 0.1, 0.3), lamp(night, '#fff3d6', '#ffe0a0'), side * 4.1, 3.75, z);
+        }
+      }
       add(new THREE.BoxGeometry(2.4, 0.12, 0.6), wood('#6a5038'), 0, 0.95, 0.6);
       for (const x of [-1, 1]) add(new THREE.BoxGeometry(0.12, 0.45, 0.5), wood('#6a5038'), x, 0.72, 0.6);
       for (const x of [-3.4, 3.4]) {

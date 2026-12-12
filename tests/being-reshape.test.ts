@@ -228,9 +228,58 @@ describe("the keeper's switches", () => {
       expect(as(a, NEIGHBOUR, t, {}).result).toBe(`unknown action ${t}`);
     expect(systemPrompt(a.world, [], NEIGHBOUR)).not.toContain('take down only what you built yourself');
   });
+});
 
-  it('keep the gallery wall Murmel’s until it is shared out', () => {
+describe('The Gallery: a wall for each being (#266)', () => {
+  const art = (a: App, being: BeingId, title: string) =>
+    (being === MURMEL ? a.studio : a.others.get(being)!.studio).create({
+      kind: 'art',
+      title,
+      statement: '',
+      content: '<svg/>',
+      source: 'test',
+    });
+
+  it("hangs Ilo's work on its own wall, beside Murmel's, never in Murmel's frames", async () => {
     const a = app();
+    for (const b of [MURMEL, NEIGHBOUR]) a.world.body(b).locationId = 'gallery';
+    const tide = art(a, MURMEL, 'Tide');
+    const moss = art(a, NEIGHBOUR, 'Moss');
+    expect(as(a, MURMEL, 'exhibit', { artifact_id: tide.id, slot: 0 }).ok).toBe(true);
+    expect(as(a, NEIGHBOUR, 'exhibit', { artifact_id: moss.id, slot: 0 }).ok).toBe(true);
+    // Its own works only, and Murmel's stays hung.
+    expect(as(a, NEIGHBOUR, 'exhibit', { artifact_id: tide.id, slot: 1 }).result).toMatch(/no artwork with that id/);
+    expect(a.studio.get(tide.id)!.exhibitSlot).toBe(0);
+    await new Promise<void>((r) => a.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(a.server.address() as { port: number }).port}`;
+    expect(await (await fetch(`${base}/api/gallery`)).json()).toEqual([
+      { being: MURMEL, wall: 0, slot: 0, id: tide.id, title: 'Tide' },
+      { being: NEIGHBOUR, wall: 1, slot: 0, id: moss.id, title: 'Moss' },
+    ]);
+    expect((await fetch(`${base}/api/artifacts/${moss.id}/art.svg`)).status).toBe(200);
+    await new Promise<void>((r) => a.server.close(() => r()));
+    expect(systemPrompt(a.world, [], NEIGHBOUR)).toContain('a wall of your own in The Gallery');
+  });
+
+  it('gives walls to public beings in the order the keeper lists them, while there are walls', () => {
+    const a = app({
+      BEINGS: 'neighbour,wren,ash,fern',
+      BEING_WREN_HOME: 'tidepool',
+      BEING_ASH_HOME: 'tower',
+      BEING_FERN_HOME: 'garden',
+      BEING_WREN_PUBLIC: 'false',
+    });
+    expect(Object.fromEntries(a.world.walls)).toEqual({ [MURMEL]: 0, [NEIGHBOUR]: 1, ash: 2 });
+    for (const b of ['wren', 'fern']) {
+      expect(a.world.featuresOf(b).has('gallery')).toBe(false);
+      expect(as(a, b, 'exhibit', { artifact_id: 1, slot: 0 }).result).toBe('unknown action exhibit');
+    }
+    expect(a.world.featuresOf('ash').has('gallery')).toBe(true);
+  });
+
+  it("never shows a hidden being's work, nor gives it a wall", async () => {
+    const a = app({ NEIGHBOUR_PUBLIC: 'false' });
+    expect(a.world.walls.has(NEIGHBOUR)).toBe(false);
     expect(as(a, NEIGHBOUR, 'exhibit', { artifact_id: 1, slot: 0 }).result).toBe('unknown action exhibit');
   });
 });

@@ -189,6 +189,8 @@ export class World {
   readonly dormant = new Set<BeingId>();
   /** What each being after Murmel may do beyond living in the world, as the keeper set it (#266). */
   readonly features = new Map<BeingId, ReadonlySet<Feature>>();
+  /** Which wall of The Gallery hangs each being's work (#266): Murmel's is the back wall, 0; others are given theirs as they arrive. */
+  readonly walls = new Map<BeingId, number>([[MURMEL, 0]]);
   /** Each other being's projects (#266), made when first asked for; Murmel's are `projects`, as before. */
   private readonly othersProjects = new Map<BeingId, Projects>();
   /** A being's projects: Murmel's are `projects`; another's are its own rows. */
