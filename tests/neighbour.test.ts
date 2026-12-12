@@ -306,7 +306,7 @@ describe('isolation until #188 (#187)', () => {
     expect(executeAction(mctx, { name: 'look_around', input: {} }).result).not.toContain('I was here');
   });
 
-  it("its works stay in its own studio: never in Murmel's, the gateway, the shop or the public routes", async () => {
+  it("its works stay in its own studio: never in Murmel's, the gateway or the shop; public on its own page (#266)", async () => {
     const a = app();
     const n = a.neighbour!;
     const work = n.studio.create({ kind: 'art', title: 'Shrine Moss', statement: 'mine', content: '<svg/>', source: 'test' });
@@ -318,6 +318,18 @@ describe('isolation until #188 (#187)', () => {
     const base = await listen(a);
     expect(await (await fetch(`${base}/api/artifacts`)).json()).toEqual([]);
     expect(await (await fetch(`${base}/api/releases`)).json()).toEqual([]);
+    // The keeper's decision (#266): its works show on its own page, by their own ids.
+    const mine = await (await fetch(`${base}/api/artifacts?being=${NEIGHBOUR}`)).json();
+    expect(mine.map((w: { title: string }) => w.title)).toEqual(['Shrine Moss']);
+    expect((await fetch(`${base}/api/artifacts/${work.id}/art.svg`)).status).toBe(200);
+  });
+
+  it("a hidden neighbour's works answer as if they do not exist (#266)", async () => {
+    const a = app({ NEIGHBOUR_PUBLIC: 'false' });
+    const work = a.neighbour!.studio.create({ kind: 'art', title: 'Shrine Moss', statement: 'mine', content: '<svg/>', source: 'test' });
+    const base = await listen(a);
+    expect((await fetch(`${base}/api/artifacts?being=${NEIGHBOUR}`)).status).toBe(404);
+    expect((await fetch(`${base}/api/artifacts/${work.id}/art.svg`)).status).toBe(404);
     expect((await fetch(`${base}/api/artifacts/${work.id}/art.png`)).status).toBe(404);
   });
 

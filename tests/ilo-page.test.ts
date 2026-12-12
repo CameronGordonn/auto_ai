@@ -17,12 +17,13 @@ describe('whose page the panel shows', () => {
     expect(forShown('/api/mind')).toBe('/api/mind?being=neighbour');
   });
 
-  it("gives another being only the tabs it has: no Studio, Posts or Abilities, which are Murmel's", () => {
+  it("gives another being the tabs it has: its Studio (#266), but no Posts or Abilities, which are Murmel's", () => {
     for (const t of ['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities']) expect(hasTab(t, MURMEL)).toBe(true);
     expect(['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities'].filter((t) => hasTab(t, NEIGHBOUR))).toEqual([
       'feed',
       'journal',
       'beliefs',
+      'studio',
     ]);
   });
 
@@ -50,7 +51,10 @@ describe("the panel's pages for another being", () => {
   beforeEach(() => {
     els.clear();
     asked.length = 0;
+    vi.stubGlobal('location', { pathname: '/', origin: 'http://island' });
     vi.stubGlobal('document', {
+      addEventListener: () => {},
+      querySelectorAll: () => [],
       getElementById: (id: string) => {
         if (!els.has(id)) els.set(id, { innerHTML: '', addEventListener: () => {} });
         return els.get(id);
@@ -58,23 +62,25 @@ describe("the panel's pages for another being", () => {
     });
     vi.stubGlobal('fetch', async (url: string) => {
       asked.push(url);
-      const body = url.startsWith('/api/mind')
-        ? { beliefs: ['Small things are worth noticing.'] }
-        : url.startsWith('/api/journal')
-          ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
-          : url.startsWith('/api/wallet')
-            ? {
-                status: {
-                  balance: 4.67,
-                  spentToday: 0,
-                  dailyCap: 0.5,
-                  burnPerDay: 0.04,
-                  incomeLast7d: 0,
-                  hibernating: false,
-                  capReached: false,
-                },
-              }
-            : [];
+      const body = url.startsWith('/api/artifacts')
+        ? [{ id: 7, kind: 'art', title: 'Shell Wall', statement: 'shells, in a row', status: 'draft', exhibitSlot: null }]
+        : url.startsWith('/api/mind')
+          ? { beliefs: ['Small things are worth noticing.'] }
+          : url.startsWith('/api/journal')
+            ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
+            : url.startsWith('/api/wallet')
+              ? {
+                  status: {
+                    balance: 4.67,
+                    spentToday: 0,
+                    dailyCap: 0.5,
+                    burnPerDay: 0.04,
+                    incomeLast7d: 0,
+                    hibernating: false,
+                    capReached: false,
+                  },
+                }
+              : [];
       return { ok: true, json: async () => body };
     });
   });
@@ -99,6 +105,28 @@ describe("the panel's pages for another being", () => {
     expect(els.get('journal')!.innerHTML).not.toContain('/journal"'); // the one-page journal is Murmel's
     expect(els.get('beliefs')!.innerHTML).toContain('Small things are worth noticing.');
     expect(els.get('wallet')!.innerHTML).not.toBe('');
+  });
+
+  it("shows the neighbour's own works in its Studio, without share buttons or touching Murmel's gallery wall (#266)", async () => {
+    const { loadStudio } = await import('../client/src/panel/studio');
+    const { host } = await import('../client/src/panel/host');
+    const hung: unknown[] = [];
+    host.setExhibits = (slots) => void hung.push(slots);
+    showBeing(NEIGHBOUR);
+    await loadStudio();
+    expect(asked).toEqual(['/api/artifacts?being=neighbour']);
+    const html = els.get('studio')!.innerHTML;
+    expect(html).toContain('Shell Wall');
+    expect(html).toContain('/api/artifacts/7/art.svg');
+    expect(html).toContain('made on the island');
+    expect(html).not.toContain('class="share"');
+    expect(hung).toEqual([]);
+    showBeing(MURMEL);
+    asked.length = 0;
+    await loadStudio();
+    expect(asked).toEqual(['/api/artifacts']);
+    expect(els.get('studio')!.innerHTML).toContain('class="share"');
+    expect(hung).toHaveLength(1);
   });
 
   it("asks Murmel's routes exactly as before when hers is shown", async () => {

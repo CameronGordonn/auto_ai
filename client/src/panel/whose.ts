@@ -20,11 +20,8 @@ export function forShown(path: string, id: BeingId = shown): string {
   return `${route}?${q}`;
 }
 
-/**
- * The tabs a being's page has. Only Murmel has a studio on the site (another's works aren't public yet), social
- * accounts (Posts) or an ability book (Abilities).
- */
-export const MURMEL_ONLY_TABS: readonly string[] = ['studio', 'posts', 'abilities'];
+/** The tabs a being's page has. Only Murmel has social accounts (Posts) or an ability book (Abilities), for now (#266). */
+export const MURMEL_ONLY_TABS: readonly string[] = ['posts', 'abilities'];
 export const hasTab = (tab: string, id: BeingId = shown) => id === MURMEL || !MURMEL_ONLY_TABS.includes(tab);
 
 /** Whether a line in the Mind stream belongs on this being's page: Murmel's shows them all, as before; another's, its own. */

@@ -4,6 +4,8 @@ import { report } from '../ui/clicks';
 import { $, esc, safeUrl, toast } from '../ui/dom';
 import { host } from './host';
 import { loadFollowLinks } from './pages';
+import { forShown, forThisBeing, shownBeing } from './whose';
+import { MURMEL } from '../../../shared/beings';
 
 interface WorkSummary {
   id: number;
@@ -73,14 +75,21 @@ const buyLink = (id: number) => {
 export async function loadStudio() {
   let works: WorkSummary[];
   try {
-    works = await (await fetch('/api/artifacts')).json();
+    // The studio of the being whose page is shown (#266); an answer for a being the visitor has left is dropped.
+    const got = await forThisBeing(async (id) => (await (await fetch(forShown('/api/artifacts', id))).json()) as WorkSummary[]);
+    if (!got) return;
+    works = got.value;
   } catch {
     return;
   }
-  const slots: Array<string | null> = [null, null, null];
-  for (const w of works)
-    if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length) slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
-  host.setExhibits(slots);
+  // The gallery wall hangs Murmel's works; another being's page leaves it as it is.
+  if (shownBeing() === MURMEL) {
+    const slots: Array<string | null> = [null, null, null];
+    for (const w of works)
+      if (w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < slots.length)
+        slots[w.exhibitSlot] = `/api/artifacts/${w.id}/art.svg`;
+    host.setExhibits(slots);
+  }
   const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
   const rest = featured ? works.filter((w) => w !== featured) : works;
   if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
@@ -91,8 +100,8 @@ export async function loadStudio() {
       `<div class="works">${rest
         .map((w) =>
           w.kind === 'art'
-            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${SHARE_BUTTON}</figcaption></figure>`
-            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${SHARE_BUTTON}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
+            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${shareButton()}</figcaption></figure>`
+            : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${shareButton()}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
@@ -127,7 +136,7 @@ function plate(w: WorkSummary): string {
     `<h2>${esc(w.title)}</h2><p class="by">${workWord(w)} by <span class="being-name">${name}</span>, ${workStatus(w)}.</p>` +
     (w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '') +
     body +
-    `<p class="plate-actions">${buyLink(w.id)}${SHARE_BUTTON}</p></article>`
+    `<p class="plate-actions">${buyLink(w.id)}${shareButton()}</p></article>`
   );
 }
 
@@ -136,9 +145,13 @@ const sharedMatch = location.pathname.match(/^\/work\/(\d{1,6})$/);
 export const sharedWork: number | null = sharedMatch ? Number(sharedMatch[1]) : null;
 /** The work shown whole, kept across studio refreshes. */
 const highlighted: number | null = sharedWork;
-const SHARE_BUTTON = ' <button class="share" title="Share a link to this work">share</button>';
+const SHARE = ' <button class="share" title="Share a link to this work">share</button>';
+/** A work's share page (/work/<id>) is Murmel's for now (#266): another being's works have no share button yet. */
+const shareButton = () => (shownBeing() === MURMEL ? SHARE : '');
 /** Where a work stands, in plain words. */
 function workStatus(w: WorkSummary): string {
+  if (shownBeing() !== MURMEL && w.status === 'draft')
+    return 'made on the island' + (w.exhibitSlot !== null ? ', on the gallery wall' : '');
   const s = listingFor(w.id)
     ? 'for sale'
     : ((
