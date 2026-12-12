@@ -1,10 +1,13 @@
 // The sea's surface: a small water shader. Colour follows the depth of the water below (turquoise over the sand,
 // blue further out), foam rolls in along the shore, and the surface mirrors the sky and catches the sun and moon.
 import * as THREE from 'three';
+import { SEABED } from './layout';
 import type { Ground } from './terrain';
 
-/** The depth map covers the square seabed: this wide, centred on the island. */
-export const DEPTH_SPAN = 150;
+/** The depth map covers the square seabed: this wide, centred on the island (#247: it grows with the island). */
+export const DEPTH_SPAN = SEABED;
+/** Texels a side: about half a unit each, fine enough for the foam to follow the waterline. */
+export const DEPTH_TEXELS = Math.ceil(SEABED / 0.55);
 /** Depths are stored up to this many units; deeper reads as open sea. */
 export const DEPTH_MAX = 4;
 
@@ -12,7 +15,7 @@ export const DEPTH_MAX = 4;
  * How deep the water is across the seabed, as bytes (0 on land, 255 at DEPTH_MAX or deeper), row by row from -z to +z.
  * Fine enough (about half a unit a texel) for foam to follow the waterline round every headland and cove.
  */
-export function seaDepthData(ground: Ground, seaLevel: number, size = 256): Uint8Array {
+export function seaDepthData(ground: Ground, seaLevel: number, size = DEPTH_TEXELS): Uint8Array {
   const out = new Uint8Array(size * size * 4);
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
@@ -158,7 +161,7 @@ export interface SeaMaterial {
 export const seaChop = { value: 1 };
 
 export function seaMaterial(): SeaMaterial {
-  const size = 256;
+  const size = DEPTH_TEXELS;
   const depthTex = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size, THREE.RGBAFormat);
   depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
   depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;

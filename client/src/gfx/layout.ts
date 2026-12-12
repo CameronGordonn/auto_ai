@@ -8,6 +8,11 @@ import { fbm, noise2, rng, smoothstep } from './noise';
 export { COAST_REACH, ISLAND_RADIUS };
 /** The island's whole reach, headlands included. */
 export const ISLAND_R = WORLD_REACH;
+/**
+ * The ground and the seabed under the sea are a square this wide, centred on the island. The sea's depth map covers the
+ * same square (#247), so the shallows are drawn all the way out, however big the island grows.
+ */
+export const SEABED = 2 * (ISLAND_RADIUS + 29);
 
 /**
  * How far the coast reaches out past the island's old round shore in this direction: 0 in the coves, up to

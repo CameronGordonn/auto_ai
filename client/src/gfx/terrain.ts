@@ -1,7 +1,7 @@
 // The island: rolling ground that flattens around places, paths worn into it, a beach, and the sea.
 import * as THREE from 'three';
 import { fbm, noise2, smoothstep } from './noise';
-import { coastOffset, ISLAND_RADIUS as R, PlaceLayout } from './layout';
+import { coastOffset, ISLAND_RADIUS as R, PlaceLayout, SEABED } from './layout';
 import { groundGrain } from './textures';
 import { seaMaterial, type SeaLight } from './water';
 import { withCloudShadows } from './cloud-shadow';
@@ -10,7 +10,7 @@ import { addSeason } from './season';
 export { COAST_REACH, coastOffset, ISLAND_R, ISLAND_RADIUS } from './layout';
 
 // Every distance below is the island's radius R (shared/map.ts) plus or minus a little, so the shore moves with the map.
-const SIZE = 2 * (R + 29); // the ground (and seabed) is a square this wide
+const SIZE = SEABED; // the ground (and seabed) is a square this wide
 const SEG = Math.round(SIZE * 1.8);
 export const SEA_LEVEL = -0.28;
 
