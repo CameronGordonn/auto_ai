@@ -164,29 +164,39 @@ export function publicRoutes({
 
   // RSS: journal, released works, posts and the last week's digests. Rebuilt at most every 10 minutes.
   // The same entries make the journal page (/journal, and /feed.xml when a browser opens it).
-  let feedCache: { at: number; info: FeedInfo; items: FeedItem[]; xml?: string; page?: string } | null = null;
-  function feedXml(now = Date.now()): string {
-    const f = feedEntries(now);
+  // One for each being (#266), each rebuilt at most every 10 minutes.
+  type Feed = { at: number; info: FeedInfo; items: FeedItem[]; xml?: string; page?: string };
+  const feedCache = new Map<BeingId, Feed>();
+  function feedXml(who: { id: BeingId; view: BeingView }, now = Date.now()): string {
+    const f = feedEntries(who, now);
     return (f.xml ??= buildFeed(f.info, f.items));
   }
-  function feedPage(now = Date.now()): string {
-    const f = feedEntries(now);
+  function feedPage(who: { id: BeingId; view: BeingView }, now = Date.now()): string {
+    const f = feedEntries(who, now);
     return (f.page ??= buildFeedPage(f.info, f.items));
   }
-  function feedEntries(now: number): NonNullable<typeof feedCache> {
-    if (feedCache && now - feedCache.at < 10 * 60_000) return feedCache;
+  /**
+   * A being's feed and journal page: its journal and released works; for Murmel also its posts and the day summaries.
+   * Another being's has its own address (`?being=<id>`) and links to its own page on the island (#266).
+   */
+  function feedEntries({ id, view }: { id: BeingId; view: BeingView }, now: number): Feed {
+    const cached = feedCache.get(id);
+    if (cached && now - cached.at < 10 * 60_000) return cached;
     const base = /^https:\/\//.test(publicUrl) ? publicUrl : 'http://localhost';
-    const name = world.agent.identity.name || 'The being';
+    const name = world.body(id).identity.name || 'The being';
+    const mine = id === MURMEL;
+    const page = mine ? '/' : `/?being=${id}`;
+    const at = (path: string, via: string) => `${base}${path}${path.includes('?') ? '&' : '?'}via=${via}`;
     const items: FeedItem[] = [
-      ...memory.journal(30).map((j) => ({
+      ...view.memory.journal(30).map((j) => ({
         id: `journal-${j.at}`,
         at: j.at,
         title: `Journal: ${titleFrom(j.text)}`,
-        link: `${base}/?via=rss`,
+        link: at(page, 'rss'),
         text: j.text,
         kind: 'journal' as const,
       })),
-      ...studio
+      ...view.studio
         .list(60)
         .filter((a) => a.status === 'released')
         .map((a) => ({
@@ -198,7 +208,7 @@ export function publicRoutes({
           ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
           kind: 'work' as const,
         })),
-      ...social.publicPosts(20).map((p) => ({
+      ...(mine ? social.publicPosts(20) : []).map((p) => ({
         id: `post-${p.at}`,
         at: p.at,
         title: `Posted: ${titleFrom(p.text)}`,
@@ -208,7 +218,7 @@ export function publicRoutes({
       })),
     ];
     // A digest for each of the last 7 finished days, dated at the end of that day.
-    for (let i = 1; i <= 7; i++) {
+    for (let i = 1; i <= (mine ? 7 : 0); i++) {
       const day = dayOf(now - i * 86400_000);
       const d = buildDigest(db, day, name);
       const b = dayBounds(day);
@@ -225,12 +235,15 @@ export function publicRoutes({
     }
     const info: FeedInfo = {
       title: `${name}, a being that lives on its own`,
-      link: `${base}/`,
+      link: `${base}${page}`,
       description: `What ${name}, an AI living on its own small island, writes, makes and posts.`,
-      self: `${base}/feed.xml`,
+      self: `${base}/feed.xml${mine ? '' : `?being=${id}`}`,
       name,
+      home: page,
     };
-    return (feedCache = { at: now, info, items });
+    const feed = { at: now, info, items };
+    feedCache.set(id, feed);
+    return feed;
   }
 
   const thankYouPngs: Array<Buffer | undefined> = [];
@@ -322,7 +335,10 @@ export function publicRoutes({
     {
       method: 'GET',
       path: /^\/(feed\.xml|journal)$/,
-      handle: ({ req, res, path }) => {
+      handle: ({ req, res, path, url }) => {
+        // Whose (#266): ?being=<id>, or Murmel's as ever.
+        const who = whose(url, res);
+        if (!who) return;
         // A browser opening it directly (feed readers don't send Sec-Fetch-Dest) gets the readable journal page.
         const page = path === '/journal' || req.headers['sec-fetch-dest'] === 'document';
         res.writeHead(200, {
@@ -332,7 +348,7 @@ export function publicRoutes({
           ...(path === '/feed.xml' ? { vary: 'Sec-Fetch-Dest' } : {}),
           ...(page ? { 'content-security-policy': FEED_PAGE_CSP } : {}),
         });
-        return res.end(page ? feedPage() : feedXml());
+        return res.end(page ? feedPage(who) : feedXml(who));
       },
     },
     {
@@ -444,6 +460,16 @@ export function publicRoutes({
       method: 'GET',
       path: '/api/visitors',
       handle: ({ res }) => json(res, 200, { present: world.present.size, known: world.visitors.size }),
+    },
+    {
+      // One work and whose it is (#266), so a work's share page can open its maker's page.
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)$/,
+      handle: ({ res, m }) => {
+        const w = workById(Number(m[1]));
+        if (!w) return json(res, 404, { error: 'not found' });
+        return json(res, 200, { ...publicArtifact(w.a), being: w.being });
+      },
     },
     {
       method: 'GET',

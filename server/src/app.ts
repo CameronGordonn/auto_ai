@@ -90,9 +90,14 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     env.STATIC_DIR ?? 'dist',
     () => social.publicAccounts().map((a) => a.url),
     (id) => {
-      const a = studio.get(id);
-      if (!a || a.status === 'rejected') return null;
-      const name = world.agent.identity.name || 'an AI';
+      // Whichever public being made it (#266): work ids are unique across every being's studio.
+      const maker = [MURMEL, ...[...others.keys()].filter((b) => !world.hidden.has(b))].find((b) =>
+        (b === MURMEL ? studio : others.get(b)!.studio).get(id),
+      );
+      if (!maker) return null;
+      const a = (maker === MURMEL ? studio : others.get(maker)!.studio).get(id)!;
+      if (a.status === 'rejected') return null;
+      const name = world.body(maker).identity.name || 'an AI';
       const what = isPhotograph(a)
         ? 'photograph'
         : a.kind === 'art'
@@ -104,7 +109,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
               : (a.source ?? 'writing').replace('_', ' ');
       return {
         title: `${a.title}, by ${name}`,
-        description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${name}'s own small island. Come visit.`,
+        // Murmel's words as ever; another being shares the island, so it isn't its own.
+        description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
         path: `/work/${a.id}`,
         // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
         image:

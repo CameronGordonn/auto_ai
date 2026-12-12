@@ -502,6 +502,7 @@ function syncOthers(list: BeingBody[]) {
     othersShown.delete(id);
   }
   renderBeingSwitch();
+  showWanted();
   // Another being's page follows its updates (Murmel's follows hers in renderAgent); gone from the island, back to hers.
   const shown = shownBeing();
   if (shown !== MURMEL) {
@@ -509,6 +510,29 @@ function syncOthers(list: BeingBody[]) {
     if (o) renderPanel(o.body);
     else selectBeing(MURMEL, false);
   }
+}
+
+/**
+ * A being's page to open once it is on the island (#266): `?being=<id>` in the address (its journal page and feed link
+ * there), or the maker of the work a share link opened.
+ */
+let wanted: string | null = new URLSearchParams(location.search).get('being');
+if (sharedWork !== null)
+  void fetch(`/api/artifacts/${sharedWork}`)
+    .then((r) => (r.ok ? (r.json() as Promise<{ being?: string }>) : null))
+    .then((w) => {
+      if (w?.being && w.being !== MURMEL) {
+        wanted = w.being;
+        showWanted();
+      }
+    })
+    .catch(() => {});
+function showWanted() {
+  if (!wanted || wanted === MURMEL) return void (wanted = null);
+  const o = othersShown.get(wanted);
+  if (!o || o.body.mode === 'unborn' || !o.body.identity.name) return; // not here yet
+  wanted = null;
+  selectBeing(o.body.id);
 }
 
 /** The beings with a page in the panel (#264): Murmel, then any other public being once it is born and named. */
@@ -911,7 +935,8 @@ function firstSnapshot(s: WorldSnapshot) {
       // Arrive from above the island, then glide down to it.
       camera.position.set(56, 88, 94);
       controls.target.set(0, 0, 0);
-      setTimeout(() => nav.findBeing(near(1.15)), 400);
+      // To the being whose page is open: another's, when the address or a shared work asked for it (#266).
+      setTimeout(() => (shownBeing() === MURMEL ? nav.findBeing(near(1.15)) : flyToOther(shownBeing())), 400);
       void replay.load();
       onSnapshot(s);
       const waiting = held ?? [];
