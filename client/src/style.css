@@ -47,6 +47,12 @@ body.plain #loading { right: 396px; padding: 24px; font-size: 18px; text-align: 
 body.plain #loading p { max-width: 34em; margin: 0; }
 body.plain #needs, body.plain #offer, body.plain #sheet-handle { display: none; }
 @media (max-width: 720px) { body.plain #loading { right: 0; bottom: calc(46vh + 16px); font-size: 16px; } }
+/* While the island is first built (#249), the panel and welcome card are already there to read; "Waking the island"
+   keeps to the island's own part of the screen, and its buttons wait until it stands. */
+body.waking #loading { right: 396px; z-index: 1; }
+body.waking.panel-closed #loading { right: 0; }
+@media (max-width: 720px) { body.waking #loading { right: 0; bottom: calc(46vh + 16px); font-size: 18px; } body.waking.panel-closed #loading { bottom: 0; } }
+body.waking #nav, body.waking #joystick, body.waking #walk-mode { visibility: hidden; }
 @keyframes glow { from { opacity: 0.55; transform: translateY(2px); } to { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { #loading .lantern { animation: none; } }
 #reconnect { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 3px 12px; font-size: 15px; color: var(--ink); }

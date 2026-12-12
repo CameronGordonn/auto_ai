@@ -47,7 +47,14 @@ export interface WorldView {
   setWeather(w: Weather | null, fast?: boolean): void;
 }
 
-export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer, quality: Quality): WorldView {
+/** Let the page breathe between the big steps of building the island: paint, scroll, take a tap (#249). */
+const pause = () => new Promise<void>((done) => setTimeout(done, 0));
+
+/**
+ * Build the island. It takes a few seconds on a phone, so it pauses between its big steps (the ground, the plants, the
+ * places) instead of holding the page the whole time.
+ */
+export async function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer, quality: Quality): Promise<WorldView> {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#bcd6e8', 0.0055);
   const night: Refs = { lanterns: [], beacon: null, water: null, frames: [] };
@@ -60,8 +67,10 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
   ground.setLocations(locations);
   const terrain = buildTerrain(ground);
   scene.add(terrain.mesh, terrain.sea);
+  await pause();
   const veg = buildVegetation(ground, quality);
   scene.add(veg.group);
+  await pause();
   const fireflies = buildFireflies(ground);
   scene.add(fireflies.points);
   const post = buildPost(renderer, quality === 'high');
@@ -125,6 +134,7 @@ export function buildWorld(locations: Location[], renderer: THREE.WebGLRenderer,
     }
   };
   syncLocations(locations);
+  await pause();
 
   // ---------- items ----------
   const itemGroup = new THREE.Group();

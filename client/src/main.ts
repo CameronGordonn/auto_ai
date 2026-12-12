@@ -677,43 +677,51 @@ function connect() {
   };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data) as ServerMessage;
-    if (m.type === 'snapshot') onSnapshot(m.snapshot);
-    else if (m.type === 'agent') {
-      const cast = castOf(m);
-      agent = cast.main;
-      syncOthers(cast.others);
-      dayPhase = m.dayPhase;
-      islandClock.observe(m.dayPhase, performance.now());
-      liveWeather = m.weather;
-      if (!replay.playing) world?.setWeather(m.weather);
-      ensureCreature(agent);
-      renderAgent(agent);
-    } else if (m.type === 'items') world?.setItems(m.items as Item[]);
-    else if (m.type === 'world') {
-      world?.syncLocations(m.locations);
-      world?.setDecor(m.structures, m.plants);
-      world?.setPlaceNames(m.locations);
-      const where = $('offer-where') as HTMLSelectElement;
-      for (const l of m.locations) {
-        if (![...where.options].some((o) => o.value === l.id)) where.add(new Option(l.name, l.id));
-      }
-      minimap.setLocations(m.locations);
-      for (const l of m.locations) snapshotLocations.set(l.id, l);
-      for (const o of ($('offer-where') as HTMLSelectElement).options)
-        o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
-    } else if (m.type === 'event') {
-      const use = m.event.data?.use;
-      if (typeof use === 'string' && use in USE_S && typeof m.event.data?.locationId === 'string')
-        using = { use: use as LandmarkUse, locationId: m.event.data.locationId, at: timer.getElapsed() };
-      if (m.event.id === -1) toast(m.event.text);
-      else addEvent(m.event);
-    }
+    // While the island is first being built, hold what arrives and take it in order once it stands.
+    if (held) held.push(m);
+    else take(m);
   };
   ws.onclose = () => {
     // Only say so if it was working before; the first load has its own "Waking the island…".
     if (world) $('reconnect').hidden = false;
     setTimeout(connect, 2000);
   };
+}
+
+/** Messages that arrived while the island was first being built (#249), or null when there is no build under way. */
+let held: ServerMessage[] | null = null;
+
+function take(m: ServerMessage) {
+  if (m.type === 'snapshot') onSnapshot(m.snapshot);
+  else if (m.type === 'agent') {
+    const cast = castOf(m);
+    agent = cast.main;
+    syncOthers(cast.others);
+    dayPhase = m.dayPhase;
+    islandClock.observe(m.dayPhase, performance.now());
+    liveWeather = m.weather;
+    if (!replay.playing) world?.setWeather(m.weather);
+    ensureCreature(agent);
+    renderAgent(agent);
+  } else if (m.type === 'items') world?.setItems(m.items as Item[]);
+  else if (m.type === 'world') {
+    world?.syncLocations(m.locations);
+    world?.setDecor(m.structures, m.plants);
+    world?.setPlaceNames(m.locations);
+    const where = $('offer-where') as HTMLSelectElement;
+    for (const l of m.locations) {
+      if (![...where.options].some((o) => o.value === l.id)) where.add(new Option(l.name, l.id));
+    }
+    minimap.setLocations(m.locations);
+    for (const l of m.locations) snapshotLocations.set(l.id, l);
+    for (const o of ($('offer-where') as HTMLSelectElement).options) o.textContent = snapshotLocations.get(o.value)?.name ?? o.textContent;
+  } else if (m.type === 'event') {
+    const use = m.event.data?.use;
+    if (typeof use === 'string' && use in USE_S && typeof m.event.data?.locationId === 'string')
+      using = { use: use as LandmarkUse, locationId: m.event.data.locationId, at: timer.getElapsed() };
+    if (m.event.id === -1) toast(m.event.text);
+    else addEvent(m.event);
+  }
 }
 
 /** The island is shown (and the loading screen lifts) once its shaders are compiled; see warmUp. */
@@ -732,25 +740,56 @@ function warmUp() {
     if (islandShown) return;
     islandShown = true;
     $('loading').classList.add('done');
-    setTimeout(() => ($('loading').hidden = true), 700);
+    // Back to covering the whole screen only once it has faded out, so it never fades over the welcome card.
+    setTimeout(() => {
+      $('loading').hidden = true;
+      document.body.classList.remove('waking');
+    }, 700);
   };
   world.compile(camera).then(show, show);
   setTimeout(show, 20_000);
 }
 
+/**
+ * The first snapshot (#249): show the panel and the welcome card at once, in the panel's part of the screen, while
+ * the island's part says it is waking. Let the page paint them, then build the island (which holds the page for a few
+ * seconds on a phone) and take whatever arrived meanwhile.
+ */
+function firstSnapshot(s: WorldSnapshot) {
+  for (const l of s.locations) snapshotLocations.set(l.id, l);
+  agent = castOf(s).main;
+  renderAgent(agent);
+  feed.innerHTML = '';
+  live = false;
+  s.recentEvents.forEach(addEvent);
+  live = true;
+  feed.scrollTop = feed.scrollHeight;
+  void loadStudio();
+  document.body.classList.add('waking');
+  held = [];
+  // A frame to paint the panel and card first; then the island, in steps (scene.ts).
+  requestAnimationFrame(() =>
+    setTimeout(async () => {
+      const built = await buildWorld(s.locations, renderer, quality);
+      world = built;
+      built.setSize(innerWidth, innerHeight);
+      const where = $('offer-where') as HTMLSelectElement;
+      where.innerHTML = s.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
+      // Arrive from above the island, then glide down to it.
+      camera.position.set(56, 88, 94);
+      controls.target.set(0, 0, 0);
+      setTimeout(() => nav.findBeing(near(1.15)), 400);
+      void replay.load();
+      onSnapshot(s);
+      const waiting = held ?? [];
+      held = null;
+      waiting.forEach(take);
+    }, 0),
+  );
+}
+
 function onSnapshot(s: WorldSnapshot) {
-  if (!world) {
-    world = buildWorld(s.locations, renderer, quality);
-    world.setSize(innerWidth, innerHeight);
-    for (const l of s.locations) snapshotLocations.set(l.id, l);
-    const where = $('offer-where') as HTMLSelectElement;
-    where.innerHTML = s.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
-    // Arrive from above the island, then glide down to it.
-    camera.position.set(56, 88, 94);
-    controls.target.set(0, 0, 0);
-    setTimeout(() => nav.findBeing(near(1.15)), 400);
-    void replay.load();
-  }
+  if (!world) return firstSnapshot(s);
   minimap.setLocations(s.locations);
   world.syncLocations(s.locations);
   world.setItems(s.items);
