@@ -12,7 +12,7 @@ import type { Alerts } from '../notify/alerts.js';
 import { cleanInput } from '../safety/text.js';
 import type { Studio } from '../studio/artifacts.js';
 import { MURMEL, NEIGHBOUR, type BeingId } from '../../../shared/beings.js';
-import type { Neighbour } from '../neighbour.js';
+import type { Neighbour, OtherBeing } from '../neighbour.js';
 import { whose, type World } from '../world/world.js';
 import type { Route } from './route.js';
 
@@ -36,6 +36,8 @@ export interface AdminDeps {
   tell(text: string, importance: number): void;
   /** The second being (#187), when enabled: its wallet, memory and moments answer to `?being=neighbour`. */
   neighbour?: Pick<Neighbour, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'> | null;
+  /** Every being after Murmel that is switched on (#266): its wallet, memory and moments answer to `?being=<id>`. */
+  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'>>;
 }
 
 export function adminRoutes({
@@ -54,12 +56,14 @@ export function adminRoutes({
   beingName,
   tell,
   neighbour,
+  others,
 }: AdminDeps): Route[] {
-  /** Whose wallet, memory and moments a route is about: `?being=neighbour` (#187), or Murmel's. */
+  /** Whose wallet, memory and moments a route is about: `?being=<id>` (#187, #266), or Murmel's. */
   const whom = (url: URL): { being: BeingId; memory: Memory; ledger: Ledger; traces: Traces } => {
     const id = url.searchParams.get('being') ?? MURMEL;
     if (id === MURMEL) return { being: MURMEL, memory, ledger, traces };
-    if (id === NEIGHBOUR && neighbour) return { being: NEIGHBOUR, ...neighbour };
+    const other = others?.get(id) ?? (id === NEIGHBOUR ? neighbour : null);
+    if (other) return { being: id, ...other };
     throw new ClientError('no such being here', 404);
   };
   return [

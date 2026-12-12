@@ -405,7 +405,7 @@ export class Brain {
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
-        tools: toolsFor(this.being, !!this.social?.platforms.length),
+        tools: toolsFor(this.being, !!this.social?.platforms.length, this.world.featuresOf(this.being)),
         mode,
       },
       now,

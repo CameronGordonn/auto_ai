@@ -28,7 +28,7 @@ import {
   standRadius,
 } from '../../../shared/spots.js';
 import { eventBeing, insertEvent, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
-import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { FEATURES, MURMEL, type BeingId, type Feature } from '../../../shared/beings.js';
 import { DEFAULT_MEETING, type MeetingRules } from './meeting.js';
 import { Projects } from './projects.js';
 import { dayOf } from './digest.js';
@@ -152,6 +152,9 @@ export const beingKey = (id: BeingId): string => keyOf(id, 'agent');
 /** Up a landmark, seeing from its top until `until`. */
 export type Vantage = { locationId: string; height: number; until: number };
 
+const ALL_FEATURES: ReadonlySet<Feature> = new Set(FEATURES);
+const NO_FEATURES: ReadonlySet<Feature> = new Set();
+
 export class World {
   readonly locations = new Map<string, Location>();
   readonly items = new Map<string, Item>();
@@ -178,10 +181,16 @@ export class World {
   bodies(all = true): BeingBody[] {
     return [...this.beings].filter(([id]) => all || !this.hidden.has(id)).map(([id, a]) => ({ id, ...a }));
   }
-  /** Beings drawn and narrated only for the keeper (NEIGHBOUR_PUBLIC=false, #187). Murmel is never hidden. */
+  /** Beings drawn and narrated only for the keeper (NEIGHBOUR_PUBLIC or BEING_<ID>_PUBLIC off, #187, #266). Never Murmel. */
   readonly hidden = new Set<BeingId>();
-  /** Beings whose bodies rest without ticking, because the keeper switched them off (ENABLE_NEIGHBOUR=false, #187). */
+  /** Beings whose bodies rest without ticking, because the keeper switched them off (#187, #266). */
   readonly dormant = new Set<BeingId>();
+  /** What each being after Murmel may do beyond living in the world, as the keeper set it (#266). */
+  readonly features = new Map<BeingId, ReadonlySet<Feature>>();
+  /** A being's features: all of them for Murmel; for another, what the keeper set (none if it set nothing). */
+  featuresOf(being: BeingId): ReadonlySet<Feature> {
+    return being === MURMEL ? ALL_FEATURES : (this.features.get(being) ?? NO_FEATURES);
+  }
   /** Whether visitors may see this event: not when it is about a being the keeper keeps off the public site. */
   publicEvent(e: Pick<WorldEvent, 'being'>): boolean {
     return !this.hidden.has(eventBeing(e));
