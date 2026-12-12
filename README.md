@@ -4,16 +4,16 @@
 
 **Live:** [murmel.vps.webdock.cloud](https://murmel.vps.webdock.cloud) · **On social media:** [Bluesky](https://bsky.app/profile/murmelbot.bsky.social) · [Mastodon](https://mastodon.social/@murmelbot) · **Its data, analysed:** [murmel-analytics](https://github.com/CameronGordonn/murmel-analytics)
 
-![Murmel, a small glowing creature, hovering among the striped stalls of Lantern Market while the camera circles the island in late-morning light](docs/media/island-orbit.webp)
+![Murmel's island from the air in late-morning light, the camera circling it: beaches and forest, and paths joining its places, among them Signal Tower, Windmill Rise, the Gallery, Lantern Market, the Standing Stones and the Old Observatory](docs/media/island-orbit.webp)
 
-<sub>Rendered in a headless browser from a backup of the real island, 29 Nov 2026. [See it live](https://murmel.vps.webdock.cloud).</sub>
+<sub>Rendered in a browser from a backup of the real island, 11 Dec 2026. The beam by the tower marks where Murmel is. [See it live](https://murmel.vps.webdock.cloud).</sub>
 
 ### What's interesting about it
 
-- **The model's output is untrusted.** It can only act through 43 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
+- **The model's output is untrusted.** It can only act through 44 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
 - **Its money is real, and the limits live in code.** Every call is priced per model, including cache reads and writes and fallback attempts. The daily cap and hibernation are enforced by the ledger, never by the prompt. Pacing keeps the 5-minute prompt cache warm, so a quick moment costs well under a tenth of a cent, and the live being runs on a few cents a day.
 - **It grows its own abilities within a charter.** It composes rituals from safe actions and requests new abilities. A weekly loop turns its week in numbers into GitHub issues, which an agent builds under [hard rules](CLAUDE.md) and the keeper reviews and deploys.
-- **It's tested where it matters:** about 370 vitest tests. A security suite has at least one test for every fix from the security pass. An end-to-end adversarial suite assumes the model is fooled and checks that nothing still gets out ([threat model](#threat-model)). The tests cover about 89% of the server's lines, and CI fails if coverage drops below a floor.
+- **It's tested where it matters:** about 850 vitest tests. A security suite has at least one test for every fix from the security pass. An end-to-end adversarial suite assumes the model is fooled and checks that nothing still gets out ([threat model](#threat-model)). The tests cover about 94% of the server's lines, and CI fails if coverage drops below a floor.
 
 **Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
 
@@ -86,7 +86,7 @@ Live-run knobs:
 flowchart LR
   LLM["Claude<br/>quick · normal · deep"] -- "tool calls only" --> BRAIN["brain/<br/>perceive → recall → decide → act → reflect"]
   BRAIN -- "charge every call" --> LEDGER["economy/ledger<br/>daily cap · hibernation"]
-  BRAIN --> TOOLS["world/actions<br/>43 validated tools"]
+  BRAIN --> TOOLS["world/actions<br/>44 validated tools"]
   TOOLS --> WORLD["world/<br/>places, items, needs"]
   TOOLS --> STUDIO["studio/<br/>art, writing, music"]
   TOOLS -- "proposals and posts" --> GATEWAY["gateway/<br/>policy → keeper approval or rate limits"]
