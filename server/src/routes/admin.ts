@@ -37,7 +37,7 @@ export interface AdminDeps {
   /** The second being (#187), when enabled: its wallet, memory and moments answer to `?being=neighbour`. */
   neighbour?: Pick<Neighbour, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'> | null;
   /** Every being after Murmel that is switched on (#266): its wallet, memory and moments answer to `?being=<id>`. */
-  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'>>;
+  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities'>>;
 }
 
 export function adminRoutes({
@@ -66,6 +66,8 @@ export function adminRoutes({
     if (other) return { being: id, ...other };
     throw new ClientError('no such being here', 404);
   };
+  /** Every being's ability book (#266): Murmel's, then each other's. */
+  const books = (): AbilityBook[] => [abilities, ...[...(others?.values() ?? [])].map((o) => o.abilities)];
   return [
     {
       // The neighbour as the keeper sees it (#187), whether or not it is public: body, wallet, journal, beliefs, works.
@@ -87,7 +89,20 @@ export function adminRoutes({
       },
     },
     { method: 'GET', path: '/api/admin/proposals', handle: ({ res }) => json(res, 200, gateway.list(undefined, 100)) },
-    { method: 'GET', path: '/api/admin/abilities', handle: ({ res }) => json(res, 200, abilities.list(100)) },
+    {
+      // Every being's requests and rituals, newest first, each with whose it is (#266).
+      method: 'GET',
+      path: '/api/admin/abilities',
+      handle: ({ res }) =>
+        json(
+          res,
+          200,
+          books()
+            .flatMap((b) => b.list(100).map((a) => ({ ...a, being: b.being, beingName: world.body(b.being).identity.name || b.being })))
+            .sort((x, y) => y.id - x.id)
+            .slice(0, 100),
+        ),
+    },
     {
       // ?limit= (1 to 200, default 50) and ?failedOnly=1 for only the moments where a tool call failed.
       method: 'GET',
@@ -116,7 +131,12 @@ export function adminRoutes({
         return json(
           res,
           200,
-          abilities.decide(Number(m[1]), m[2] as 'approve' | 'decline' | 'built' | 'retire', String(body.note ?? '').slice(0, 500)),
+          // Decided in the book of the being that asked (#266), which is the one that hears about it.
+          (books().find((b) => b.get(Number(m[1]))) ?? abilities).decide(
+            Number(m[1]),
+            m[2] as 'approve' | 'decline' | 'built' | 'retire',
+            String(body.note ?? '').slice(0, 500),
+          ),
         );
       },
     },

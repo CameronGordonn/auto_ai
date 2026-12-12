@@ -170,7 +170,12 @@ export async function loadFollowLinks() {
 
 export async function loadAbilities() {
   try {
-    const [{ charter }, list] = await Promise.all([(await fetch('/api/charter')).json(), (await fetch('/api/abilities')).json()]);
+    // Its own abilities (#266); the charter is every being's.
+    const got = await forThisBeing((id) =>
+      Promise.all([fetch('/api/charter').then((r) => r.json()), fetch(forShown('/api/abilities', id)).then((r) => r.json())]),
+    );
+    if (!got) return;
+    const [{ charter }, list] = got.value;
     const rows = (
       list as Array<{ name: string; kind: string; description: string; why: string; status: string; note: string; uses: number }>
     )

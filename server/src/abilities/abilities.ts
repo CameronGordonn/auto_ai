@@ -5,7 +5,8 @@
 //  - request: a genuinely new capability that needs code. It goes to the keeper, who accepts or
 //             declines it; a developer then builds it, and the keeper marks it built.
 // Nothing the being writes here is ever executed as code.
-import type { DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 import { charterConcerns } from './charter.js';
 
 export type AbilityKind = 'ritual' | 'request';
@@ -69,16 +70,22 @@ export class AbilityBook {
   /** Told when a request waits for the keeper (phone alerts). */
   onPending?: (a: { id: number; name: string; kind: string }) => void;
 
+  /** The SQL condition for this being's abilities (#266): each being has its own book, in one table. */
+  private readonly mine: string;
+
   constructor(
     private db: DB,
     private notify: AbilityNotice,
     private autoApproveRituals = process.env.ABILITY_AUTO_APPROVE_RITUALS !== '0',
+    readonly being: BeingId = MURMEL,
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS abilities (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
       description TEXT NOT NULL, why TEXT NOT NULL, params TEXT NOT NULL, steps TEXT NOT NULL,
       status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', decided_at INTEGER, uses INTEGER NOT NULL DEFAULT 0
     )`);
+    ownedByBeing(db, 'abilities');
+    this.mine = ofBeing(being);
   }
 
   private row(r: Record<string, unknown>): Ability {
@@ -99,19 +106,20 @@ export class AbilityBook {
   }
 
   get(id: number): Ability | undefined {
-    const r = this.db.prepare('SELECT * FROM abilities WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const r = this.db.prepare(`SELECT * FROM abilities WHERE id = ? AND ${this.mine}`).get(id) as Record<string, unknown> | undefined;
     return r ? this.row(r) : undefined;
   }
 
   list(limit = 100): Ability[] {
-    return (this.db.prepare('SELECT * FROM abilities ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
-      this.row(r),
-    );
+    return (
+      this.db.prepare(`SELECT * FROM abilities WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
+    ).map((r) => this.row(r));
   }
 
   activeRitual(name: string): Ability | undefined {
-    const r = this.db.prepare("SELECT * FROM abilities WHERE name = ? AND kind = 'ritual' AND status = 'active'").get(name) as
-      Record<string, unknown> | undefined;
+    const r = this.db
+      .prepare(`SELECT * FROM abilities WHERE name = ? AND kind = 'ritual' AND status = 'active' AND ${this.mine}`)
+      .get(name) as Record<string, unknown> | undefined;
     return r ? this.row(r) : undefined;
   }
 
@@ -140,9 +148,13 @@ export class AbilityBook {
     if (kind !== 'ritual' && kind !== 'request') errs.push('kind must be "ritual" or "request"');
     if (description.length < 10) errs.push('describe the ability in at least a sentence');
     if (why.length < 10) errs.push('say why you want it');
-    const taken = this.db.prepare("SELECT 1 FROM abilities WHERE name = ? AND status IN ('pending','active','accepted','built')").get(name);
+    const taken = this.db
+      .prepare(`SELECT 1 FROM abilities WHERE name = ? AND status IN ('pending','active','accepted','built') AND ${this.mine}`)
+      .get(name);
     if (taken) errs.push(`you already have or asked for an ability called "${name}"`);
-    const recent = (this.db.prepare('SELECT COUNT(*) AS n FROM abilities WHERE at >= ?').get(now - 86400_000) as { n: number }).n;
+    const recent = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM abilities WHERE at >= ? AND ${this.mine}`).get(now - 86400_000) as { n: number }
+    ).n;
     if (recent >= MAX_ABILITY_PROPOSALS_PER_DAY) errs.push(`at most ${MAX_ABILITY_PROPOSALS_PER_DAY} ability proposals a day`);
 
     let params: string[] = [];
@@ -187,9 +199,20 @@ export class AbilityBook {
     const status: AbilityStatus = kind === 'ritual' && this.autoApproveRituals ? 'active' : 'pending';
     const info = this.db
       .prepare(
-        'INSERT INTO abilities (at, name, kind, description, why, params, steps, status, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO abilities (at, name, kind, description, why, params, steps, status, decided_at, being) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(now, name, kind, description, why, JSON.stringify(params), JSON.stringify(steps), status, status === 'active' ? now : null);
+      .run(
+        now,
+        name,
+        kind,
+        description,
+        why,
+        JSON.stringify(params),
+        JSON.stringify(steps),
+        status,
+        status === 'active' ? now : null,
+        this.being,
+      );
     const id = Number(info.lastInsertRowid);
     if (status === 'active') return { ok: true, result: `ritual "${name}" (#${id}) is now part of you. Use it with perform_ritual.` };
     this.onPending?.({ id, name, kind });
@@ -214,7 +237,7 @@ export class AbilityBook {
   }
 
   used(id: number): void {
-    this.db.prepare('UPDATE abilities SET uses = uses + 1 WHERE id = ?').run(id);
+    this.db.prepare(`UPDATE abilities SET uses = uses + 1 WHERE id = ? AND ${this.mine}`).run(id);
   }
 
   /** Keeper decisions. */
@@ -244,7 +267,7 @@ export class AbilityBook {
       status = 'retired';
       this.notify(`Your ability "${a.name}" was retired.${said}`, 5);
     }
-    this.db.prepare('UPDATE abilities SET status = ?, note = ?, decided_at = ? WHERE id = ?').run(status, note, now, id);
+    this.db.prepare(`UPDATE abilities SET status = ?, note = ?, decided_at = ? WHERE id = ? AND ${this.mine}`).run(status, note, now, id);
     return this.get(id)!;
   }
 }

@@ -106,6 +106,9 @@ interface Ability {
   status: string;
   note: string;
   uses: number;
+  /** Which being asked (#266), and its name. */
+  being?: string;
+  beingName?: string;
 }
 
 function abilityCard(a: Ability): string {
@@ -122,7 +125,7 @@ function abilityCard(a: Ability): string {
   const uses = a.kind === 'ritual' ? `, used ${a.uses === 1 ? 'once' : `${a.uses} times`}` : '';
   return `<div class="item plain" data-ability-id="${a.id}">
     <div>
-      <h3>${esc(a.name)}</h3>
+      <h3>${a.being && a.being !== 'murmel' ? `${esc(a.beingName ?? a.being)}: ` : ''}${esc(a.name)}</h3>
       <p class="meta">A ${a.kind}, ${esc(status(a.status))}${uses}. Asked ${when(a.at)}.</p>
       <div class="desc">${esc(a.description)}\n<span class="why">Why: ${esc(a.why)}</span>${a.note ? `\nYour note: ${esc(a.note)}` : ''}</div>
       ${steps}

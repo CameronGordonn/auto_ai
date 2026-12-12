@@ -17,7 +17,8 @@ export interface ReviewDeps {
   runway: Runway;
   shop: ShopLine[];
   metrics: Metrics;
-  requests: Array<{ id: number; name: string; description: string; why: string; status: string; note: string; at: number }>;
+  /** Every public being's ability requests; `being` is the name of the one that asked (#266). */
+  requests: Array<{ id: number; name: string; description: string; why: string; status: string; note: string; at: number; being?: string }>;
   beliefs: readonly string[];
   goal: string;
   journal: Array<{ at: number; text: string }>;

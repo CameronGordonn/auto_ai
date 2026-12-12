@@ -17,13 +17,14 @@ describe('whose page the panel shows', () => {
     expect(forShown('/api/mind')).toBe('/api/mind?being=neighbour');
   });
 
-  it("gives another being the tabs it has: its Studio (#266), but no Posts or Abilities, which are Murmel's", () => {
+  it("gives another being the tabs it has: Studio and Abilities (#266), but no Posts, which are Murmel's", () => {
     for (const t of ['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities']) expect(hasTab(t, MURMEL)).toBe(true);
     expect(['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities'].filter((t) => hasTab(t, NEIGHBOUR))).toEqual([
       'feed',
       'journal',
       'beliefs',
       'studio',
+      'abilities',
     ]);
   });
 
