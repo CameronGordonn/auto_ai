@@ -37,7 +37,7 @@ export interface AdminDeps {
   /** The second being (#187), when enabled: its wallet, memory and moments answer to `?being=neighbour`. */
   neighbour?: Pick<Neighbour, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'> | null;
   /** Every being after Murmel that is switched on (#266): its wallet, memory and moments answer to `?being=<id>`. */
-  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities' | 'gateway'>>;
+  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities' | 'gateway' | 'social'>>;
 }
 
 export function adminRoutes({
@@ -73,6 +73,10 @@ export function adminRoutes({
   /** The queue a proposal is in: proposal ids are unique across every being's. */
   const queueOf = (id: number): Gateway => queues().find((q) => q.get(id)) ?? gateway;
   const nameOf = (being: BeingId) => world.body(being).identity.name || being;
+  /** Every being's accounts (#266): Murmel's, then each other being's that has some. */
+  const socials = (): SocialGateway[] => [social, ...[...(others?.values() ?? [])].flatMap((o) => (o.social ? [o.social] : []))];
+  /** Whose rows these are, for the desk: Murmel's read as before; another's carry its id and name. */
+  const marked = <T>(g: SocialGateway, rows: T[]) => rows.map((r) => ({ ...r, being: g.being, beingName: nameOf(g.being) }));
   return [
     {
       // The neighbour as the keeper sees it (#187), whether or not it is public: body, wallet, journal, beliefs, works.
@@ -256,7 +260,22 @@ export function adminRoutes({
         return json(res, 200, { id, hidden });
       },
     },
-    { method: 'GET', path: '/api/admin/social', handle: ({ res }) => json(res, 200, { ...social.status(), posts: social.recent(60) }) },
+    {
+      // Murmel's accounts and pause, every other being's accounts, and every being's posts, newest first (#266).
+      method: 'GET',
+      path: '/api/admin/social',
+      handle: ({ res }) =>
+        json(res, 200, {
+          ...social.status(),
+          others: socials()
+            .slice(1)
+            .map((g) => ({ being: g.being, name: nameOf(g.being), ...g.status() })),
+          posts: socials()
+            .flatMap((g) => marked(g, g.recent(60)))
+            .sort((a, b) => b.at - a.at || b.id - a.id)
+            .slice(0, 60),
+        }),
+    },
     { method: 'GET', path: '/api/admin/alerts', handle: ({ res }) => json(res, 200, { enabled: alerts.enabled }) },
     {
       method: 'POST',
@@ -271,7 +290,15 @@ export function adminRoutes({
     {
       method: 'GET',
       path: '/api/admin/social/mentions',
-      handle: ({ res }) => json(res, 200, { muted: social.muted, mentions: social.recentMentions(60) }),
+      // The mute list is the keeper's, for every being's accounts; the mentions are every being's, newest first (#266).
+      handle: ({ res }) =>
+        json(res, 200, {
+          muted: social.muted,
+          mentions: socials()
+            .flatMap((g) => marked(g, g.recentMentions(60)))
+            .sort((a, b) => b.at - a.at || b.id - a.id)
+            .slice(0, 60),
+        }),
     },
     {
       method: 'POST',
@@ -286,8 +313,11 @@ export function adminRoutes({
       path: '/api/admin/social/pause',
       handle: async ({ req, res }) => {
         const body = await readBody(req);
-        social.setPaused(body.paused === true);
-        return json(res, 200, social.status());
+        // Murmel's switch pauses every being's posting, as it always paused all of it; another's pauses only its own.
+        const g = body.being === undefined ? social : socials().find((x) => x.being === body.being);
+        if (!g) throw new ClientError('that being has no social accounts', 404);
+        g.setPaused(body.paused === true);
+        return json(res, 200, g.status());
       },
     },
     {
@@ -295,7 +325,9 @@ export function adminRoutes({
       path: /^\/api\/admin\/social\/posts\/(\d+)\/delete$/,
       handle: async ({ req, res, m }) => {
         const body = await readBody(req);
-        return json(res, 200, await social.remove(Number(m[1]), String(body.note ?? '').slice(0, 300)));
+        // In the gateway of the being that posted it (#266).
+        const g = socials().find((x) => x.getPost(Number(m[1]))) ?? social;
+        return json(res, 200, await g.remove(Number(m[1]), String(body.note ?? '').slice(0, 300)));
       },
     },
     {

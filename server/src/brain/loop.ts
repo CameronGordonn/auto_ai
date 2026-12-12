@@ -1,7 +1,7 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
 import type { AgentState, ThinkingMode, WorldEvent } from '../../../shared/types.js';
-import { MURMEL, type BeingId, type Feature } from '../../../shared/beings.js';
+import { type BeingId, type Feature } from '../../../shared/beings.js';
 import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
@@ -157,14 +157,6 @@ export class Brain {
       throw new Error(`a brain's wallet and memory must be one being's (${ledger.being}, ${memory.being})`);
     this.being = memory.being;
     this.state = kvGet<BrainState>(db, keyOf(this.being, 'brain')) ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
-  }
-
-  /**
-   * Whether this is Murmel's mind (#187). Only Murmel has social accounts; any other being's perception, reflection and
-   * tidy leave them out, and its tools never reach them (world/actions.ts). Its other features are each being's (has()).
-   */
-  private get outward(): boolean {
-    return this.being === MURMEL;
   }
 
   /** Whether this being has this feature now (#266): Murmel always; another once its settings give it and it is built. */
@@ -400,9 +392,9 @@ export class Brain {
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
           ...(this.has('abilities') ? { abilities: this.abilities } : {}),
-          // Its own shop and queue (#266: any being with the shop feature); social accounts are Murmel's.
+          // Its own shop, queue and accounts (#266: any being with those features).
           ...(this.has('shop') ? { shop: this.gateway.shopReport(now), proposals: this.gateway.reviewSummary(now) } : {}),
-          ...(this.outward ? { social: this.social?.summary(now) } : {}),
+          ...(this.has('social') ? { social: this.social?.summary(now) } : {}),
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),

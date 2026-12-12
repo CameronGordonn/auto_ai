@@ -154,9 +154,11 @@ describe('?being=<id> on the per-being routes', () => {
       brain: { beliefs: ['the sea is loud'] },
       projects,
       gateway: null,
+      social: null,
     };
     const murmel: BeingView = {
       gateway: app.gateway,
+      social: app.social,
       memory: app.memory,
       ledger: app.ledger,
       brain: app.brain,

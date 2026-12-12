@@ -67,12 +67,8 @@ export async function loadListings() {
   const first = safeUrl(listings[0]?.url ?? null);
   $('shop-link').hidden = !first;
   if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
-  // Social accounts are Murmel's; another being is followed by its own feed.
-  if (mine) await loadFollowLinks();
-  else {
-    $('follow-links').hidden = false;
-    $('follow-links').innerHTML = `Follow it by <a href="${esc(forShown('/feed.xml'))}" target="_blank" rel="noopener">RSS</a>.`;
-  }
+  // Its own accounts, if it has any, and its own feed (#266).
+  await loadFollowLinks();
   if (host.activeTab() === 'studio') refreshStudio();
 }
 const listingFor = (artifactId: number) => listings.find((l) => l.artifactId === artifactId || l.artifactIds?.includes(artifactId));

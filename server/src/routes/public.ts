@@ -39,6 +39,8 @@ export interface BeingView {
   abilities: Pick<AbilityBook, 'list'>;
   /** Its shop (#266): its own release queue, or none. */
   gateway: Pick<Gateway, 'list' | 'supportLink' | 'shopLink' | 'goUrl'> | null;
+  /** Its own social accounts (#266), once the keeper made some: where to follow it, and its posts. */
+  social: Pick<SocialGateway, 'publicAccounts' | 'publicPosts'> | null;
 }
 
 export interface PublicDeps {
@@ -131,7 +133,7 @@ export function publicRoutes({
    * Each being shows the same fields Murmel does, and nothing more (rule 6).
    */
   /** Murmel's view when the server passes no beings: read when a route asks, as the routes always have. */
-  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio, abilities, gateway });
+  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio, abilities, gateway, social });
   /** Every public being's view: Murmel's alone when the server passes none. */
   const views = () => beings ?? new Map([[MURMEL, murmelView()]]);
   /**
@@ -212,7 +214,7 @@ export function publicRoutes({
           ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
           kind: 'work' as const,
         })),
-      ...(mine ? social.publicPosts(20) : []).map((p) => ({
+      ...(view.social?.publicPosts(20) ?? []).map((p) => ({
         id: `post-${p.at}`,
         at: p.at,
         title: `Posted: ${titleFrom(p.text)}`,
@@ -468,8 +470,13 @@ export function publicRoutes({
     },
     {
       method: 'GET',
+      // A being's accounts and posts (#266: ?being=<id>, each its own; none until the keeper made it some).
       path: '/api/social',
-      handle: ({ res }) => json(res, 200, { accounts: social.publicAccounts(), posts: social.publicPosts() }),
+      handle: ({ res, url }) => {
+        const who = whose(url, res);
+        if (!who) return;
+        return json(res, 200, { accounts: who.view.social?.publicAccounts() ?? [], posts: who.view.social?.publicPosts() ?? [] });
+      },
     },
     {
       method: 'GET',

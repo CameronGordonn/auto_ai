@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server } 
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
 import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
-import { beingPlan, beingSettings } from './beings.js';
+import { accountSettings, beingPlan, beingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
@@ -34,7 +34,7 @@ import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
-import { World } from './world/world.js';
+import { whose, World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
 import { setUpBeing, type Neighbour, type OtherBeing } from './neighbour.js';
@@ -79,6 +79,8 @@ export interface AppOverrides {
   /** Any other being's model, by id (#266); the same fallback. */
   deciders?: Partial<Record<BeingId, Decider>>;
   socialClients?: SocialClient[];
+  /** Another being's accounts, by id (#266), in place of its BEING_<ID>_ settings. */
+  socialClientsOf?: Partial<Record<BeingId, SocialClient[]>>;
   publishers?: Partial<Record<Channel, Publisher>>;
 }
 
@@ -167,38 +169,67 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // Its own social accounts (created by the keeper; credentials stay in the clients). Posts pass the rules
   // in gateway/social/policy.ts and go out automatically; the keeper can pause or take posts down.
   const publicBase = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
-  const socialClients = overrides.socialClients ?? [BlueskyClient.fromEnv(env), MastodonClient.fromEnv(env)].filter((c) => c !== null);
-  const social = new SocialGateway(db, socialClients, {
-    studio,
-    notify: tell,
-    blocklist: gateway.cfg.blocklist,
-    alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
-    onHeld: (m) =>
-      void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, {
-        priority: 'low',
-        click: deskUrl,
-      }),
-    siteOrigin: /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : undefined,
-    linkFor: (target, artifactId) =>
-      target === 'world'
-        ? /^https:\/\/[^\s"'<>]+$/.test(publicBase)
-          ? artifactId
-            ? `${publicBase}/work/${artifactId}`
-            : publicBase
-          : null
-        : (() => {
-            // Shop and tip-jar links go through the island's /go/<listing> (#239), so a click from a post is counted
-            // (per day and platform, never who) before the browser goes on to the store.
-            const l = target === 'shop' ? gateway.shopListing(artifactId) : gateway.supportListing();
-            if (!l) return null;
-            return /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? `${publicBase}/go/${l.key}` : l.url;
-          })(),
-    image: (a) => {
-      let png = svgToPng(a.content, 1200);
-      if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
-      return { png, ...pngSize(png), alt: `${a.title}. ${a.statement}`.slice(0, 900) + ' (An AI-made artwork.)' };
-    },
-  });
+  const site = /^https:\/\/[^\s"'<>]+$/.test(publicBase);
+  /**
+   * One being's social gateway (#266): its own accounts, from its own settings only (accountSettings), with links to its
+   * own page and shop. The rules, the blocklist, the shared mute list and the keeper's alerts are the same for every being.
+   */
+  const makeSocial = (
+    being: BeingId,
+    clients: SocialClient[],
+    own: { studio: Studio; tell: (text: string, importance: number) => void; gateway: Gateway | null; name: () => string },
+  ) =>
+    new SocialGateway(
+      db,
+      clients,
+      {
+        studio: own.studio,
+        notify: own.tell,
+        blocklist: gateway.cfg.blocklist,
+        alert: (key, title, body, opts) =>
+          void alerts.send(being === MURMEL ? key : `${being}-${key}`, `${own.name()} · ${title}`, body, opts),
+        onHeld: (m) =>
+          void alerts.send(
+            `held-${m.id}`,
+            `Held back a mention${being === MURMEL ? '' : ` for ${own.name()}`} (${m.held})`,
+            `@${m.author}: ${m.text.slice(0, 300)}`,
+            { priority: 'low', click: deskUrl },
+          ),
+        siteOrigin: site ? publicBase : undefined,
+        linkFor: (target, artifactId) =>
+          target === 'world'
+            ? site
+              ? artifactId
+                ? `${publicBase}/work/${artifactId}`
+                : being === MURMEL
+                  ? publicBase
+                  : `${publicBase}/?being=${being}`
+              : null
+            : (() => {
+                // Shop and tip-jar links go through the island's /go/<listing> (#239), so a click from a post is counted
+                // (per day and platform, never who) before the browser goes on to the store. Only its own listings.
+                const l = target === 'shop' ? own.gateway?.shopListing(artifactId) : own.gateway?.supportListing();
+                if (!l) return null;
+                return site ? `${publicBase}/go/${l.key}` : l.url;
+              })(),
+        image: (a) => {
+          let png = svgToPng(a.content, 1200);
+          if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
+          return { png, ...pngSize(png), alt: `${a.title}. ${a.statement}`.slice(0, 900) + ' (An AI-made artwork.)' };
+        },
+      },
+      being,
+    );
+  const accountsOf = (being: BeingId): SocialClient[] => {
+    const own = accountSettings(env, being);
+    return (
+      overrides.socialClientsOf?.[being] ??
+      (being === MURMEL ? overrides.socialClients : undefined) ??
+      [BlueskyClient.fromEnv(own), MastodonClient.fromEnv(own)].filter((c) => c !== null)
+    );
+  };
+  const socialClients = accountsOf(MURMEL);
+  const social = makeSocial(MURMEL, socialClients, { studio, tell, gateway, name: beingName });
   brain.social = social;
   brain.metrics = metrics;
   // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
@@ -213,6 +244,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       decider,
       gateway: (being, own, told) =>
         new Gateway(db, own, gatewayCfg, publishers, told, () => world.body(being).identity.name || 'an unnamed being', being),
+      // Its own accounts (#266), off until the keeper adds BEING_<ID>_ settings for them. One account is never two beings'.
+      social: (being, own, told, queue) => {
+        const clients = accountsOf(being).filter((c) => {
+          const shared = socialClients.some((m) => m.platform === c.platform && !!c.handle && m.handle === c.handle);
+          if (shared) console.warn(`[social] ${being}'s ${c.platform} account is Murmel's (@${c.handle}): left off`);
+          return !shared;
+        });
+        return clients.length
+          ? makeSocial(being, clients, {
+              studio: own,
+              tell: told,
+              gateway: queue,
+              name: () => world.body(being).identity.name || 'A being',
+            })
+          : null;
+      },
     });
     if (!b) continue;
     b.brain.privacy = brain.privacy;
@@ -227,12 +274,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     others.set(id, b);
   }
   const neighbour = others.get(NEIGHBOUR) ?? null;
+  /** Every being's accounts (#266), Murmel's first, each with whose mentions they are and how to tell it. */
+  const socials = () => [
+    { being: MURMEL, social, tell, name: () => world.agent.identity.name || 'it' },
+    ...[...others.values()].flatMap((b) =>
+      b.social ? [{ being: b.id, social: b.social, tell: b.tell, name: () => world.body(b.id).identity.name || 'it' }] : [],
+    ),
+  ];
   const pollSocial = async () => {
-    const { delivered, skipped } = await social.poll();
-    // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
-    for (const m of [...delivered].reverse())
-      world.emit({ type: 'social', actor: 'visitor', ...mentionEvent(m, world.agent.identity.name || 'it') });
-    if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
+    for (const s of socials()) {
+      const { delivered, skipped } = await s.social.poll();
+      // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from
+      // storage. Each is its own being's, so only that being's brain perceives it (#266).
+      for (const m of [...delivered].reverse())
+        world.emit({ ...(s.being === MURMEL ? {} : whose(s.being)), type: 'social', actor: 'visitor', ...mentionEvent(m, s.name()) });
+      if (skipped) s.tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
+    }
   };
 
   /**
@@ -385,7 +442,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes
     // answer 404.
     beings: new Map<BeingId, BeingView>([
-      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities, gateway }],
+      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities, gateway, social }],
       ...[...others.values()]
         .filter((b) => !world.hidden.has(b.id))
         .map((b): [BeingId, BeingView] => [
@@ -398,6 +455,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             studio: b.studio,
             abilities: b.abilities,
             gateway: b.gateway,
+            social: b.social,
           },
         ]),
     ]),
@@ -496,14 +554,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         console.log(`[server] ${id}: ${nLine}${world.hidden.has(id) ? ' (keeper only)' : ''}`);
       }
       console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
-      console.log(
-        `[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`,
-      );
+      for (const s of socials())
+        console.log(
+          `[server] social${s.being === MURMEL ? '' : ` (${s.being})`}: ${
+            s.social.platforms.length
+              ? s.social
+                  .status()
+                  .accounts.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`)
+                  .join(', ')
+              : 'no accounts configured'
+          }${s.social.paused ? ' (paused)' : ''}`,
+        );
       console.log(
         `[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`,
       );
 
-      if (socialClients.length) {
+      if (socials().some((s) => s.social.platforms.length)) {
         once(20_000, () => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))));
         every(
           envNumber(env, 'SOCIAL_POLL_MINUTES', 10) * 60_000,

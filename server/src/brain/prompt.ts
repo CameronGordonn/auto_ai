@@ -68,7 +68,7 @@ ${CHARTER}`;
  * said as it is. Its rules offer only the features it has (#266): without a shop or social accounts, what it makes
  * stays in its own studio on the island. What it wants, makes and thinks is its own (rule 9).
  */
-function inWorldRules(world: World, being: BeingId): string {
+function inWorldRules(world: World, being: BeingId, social: string[] = []): string {
   const extra = [
     ...(hasFeature(world, being, 'reshape') ? [RESHAPE_RULE] : []),
     ...(hasFeature(world, being, 'visitors') ? [VISITORS_RULE] : []),
@@ -76,10 +76,12 @@ function inWorldRules(world: World, being: BeingId): string {
     ...(hasFeature(world, being, 'abilities') ? [ABILITIES_RULE] : []),
     ...(hasFeature(world, being, 'shop') ? [SHOP_RULES] : []),
   ];
+  // Accounts only once the keeper made them for it (#266): then Murmel's note about them, word for word.
+  const accounts = hasFeature(world, being, 'social') && social.length > 0;
   const studio = hasFeature(world, being, 'shop')
-    ? 'They stay in your studio on the island until you propose releasing them; you have no accounts outside the island.'
-    : 'They stay on the island, in your studio; you have no shop and no accounts outside the island.';
-  return `${IN_WORLD_BASE.replace(STUDIO_LINE, studio)}${extra.map((l) => `\n${l}`).join('')}
+    ? `They stay in your studio on the island until you propose releasing them${accounts ? '.' : '; you have no accounts outside the island.'}`
+    : `They stay on the island, in your studio; you have no shop${accounts ? '.' : ' and no accounts outside the island.'}`;
+  return `${IN_WORLD_BASE.replace(STUDIO_LINE, studio)}${extra.map((l) => `\n${l}`).join('')}${accounts ? socialNote(social) : ''}
 
 ${CHARTER}`;
 }
@@ -117,8 +119,8 @@ export function socialNote(platforms: string[]): string {
 export function systemPrompt(world: World, social: string[] = [], being: BeingId = MURMEL): string {
   const id = world.body(being).identity;
   const places = [...world.locations.values()].map((l) => `- ${l.name} [${l.id}]: ${l.description}`).join('\n');
-  // Murmel's prompt is as it was; another being's has its in-world rules, and no shop, support or social notes (#187).
-  const rules = being === MURMEL ? `${WORLD_RULES}${keeperSupportNote()}${socialNote(social)}` : inWorldRules(world, being);
+  // Murmel's prompt is as it was; another being's has its in-world rules (#187), with what it has of a shop and accounts.
+  const rules = being === MURMEL ? `${WORLD_RULES}${keeperSupportNote()}${socialNote(social)}` : inWorldRules(world, being, social);
   return `You are ${id.name}, a being who lives in a small world on the internet. In your own words: ${id.selfDescription}
 Your body: ${describeForm(id.form)}.
 
