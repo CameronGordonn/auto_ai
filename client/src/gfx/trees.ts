@@ -219,3 +219,35 @@ export function growTree(style: TreeStyle, variant: number): TreeGeometry {
 }
 
 export const TREE_VARIANTS = 3;
+
+/** Every tree the island grows, by style then variant: what vegetation.ts plants (grown here or in a worker). */
+export function growAllTrees(): TreeGeometry[][] {
+  return ([0, 1, 2] as TreeStyle[]).map((style) => Array.from({ length: TREE_VARIANTS }, (_, v) => growTree(style, v)));
+}
+
+/** A geometry as plain arrays, to send from a worker without copying (island-worker.ts). */
+export interface PackedGeometry {
+  attributes: Record<string, { array: Float32Array; itemSize: number; normalized: boolean }>;
+  index: Uint16Array | Uint32Array | null;
+}
+
+export function packGeometry(g: THREE.BufferGeometry): PackedGeometry {
+  const attributes: PackedGeometry['attributes'] = {};
+  for (const [name, a] of Object.entries(g.attributes) as [string, THREE.BufferAttribute][])
+    attributes[name] = { array: a.array as Float32Array, itemSize: a.itemSize, normalized: a.normalized };
+  return { attributes, index: (g.index?.array as Uint16Array | Uint32Array | undefined) ?? null };
+}
+
+export function unpackGeometry(p: PackedGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(p.attributes)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.itemSize, a.normalized));
+  if (p.index) g.setIndex(new THREE.BufferAttribute(p.index, 1));
+  return g;
+}
+
+/** The buffers in packed geometries, to hand over rather than copy. */
+export const buffersOf = (ps: PackedGeometry[]): ArrayBuffer[] =>
+  ps.flatMap((p) => [
+    ...Object.values(p.attributes).map((a) => a.array.buffer as ArrayBuffer),
+    ...(p.index ? [p.index.buffer as ArrayBuffer] : []),
+  ]);

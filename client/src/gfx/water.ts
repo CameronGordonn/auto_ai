@@ -1,34 +1,9 @@
 // The sea's surface: a small water shader. Colour follows the depth of the water below (turquoise over the sand,
 // blue further out), foam rolls in along the shore, and the surface mirrors the sky and catches the sun and moon.
 import * as THREE from 'three';
-import { SEABED } from './layout';
-import type { Ground } from './terrain';
+import { DEPTH_MAX, DEPTH_SPAN, DEPTH_TEXELS, seaDepthData, type Ground } from './ground';
 
-/** The depth map covers the square seabed: this wide, centred on the island (#247: it grows with the island). */
-export const DEPTH_SPAN = SEABED;
-/** Texels a side: about half a unit each, fine enough for the foam to follow the waterline. */
-export const DEPTH_TEXELS = Math.ceil(SEABED / 0.55);
-/** Depths are stored up to this many units; deeper reads as open sea. */
-export const DEPTH_MAX = 4;
-
-/**
- * How deep the water is across the seabed, as bytes (0 on land, 255 at DEPTH_MAX or deeper), row by row from -z to +z.
- * Fine enough (about half a unit a texel) for foam to follow the waterline round every headland and cove.
- */
-export function seaDepthData(ground: Ground, seaLevel: number, size = DEPTH_TEXELS): Uint8Array {
-  const out = new Uint8Array(size * size * 4);
-  for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const x = ((i + 0.5) / size - 0.5) * DEPTH_SPAN;
-      const z = ((j + 0.5) / size - 0.5) * DEPTH_SPAN;
-      const d = Math.min(1, Math.max(0, (seaLevel - ground.heightAt(x, z)) / DEPTH_MAX));
-      const k = (j * size + i) * 4;
-      out[k] = out[k + 1] = out[k + 2] = Math.round(d * 255);
-      out[k + 3] = 255;
-    }
-  }
-  return out;
-}
+export { DEPTH_MAX, DEPTH_SPAN, DEPTH_TEXELS, seaDepthData } from './ground';
 
 /** What the sky is doing, for the water to mirror and be lit by. Set every frame. */
 export interface SeaLight {
@@ -154,6 +129,8 @@ export interface SeaMaterial {
   material: THREE.ShaderMaterial;
   /** Redraw the depth map (after the coast changes). */
   setDepth(ground: Ground, seaLevel: number): void;
+  /** The depth map worked out elsewhere (seaDepthData, in the ground worker). */
+  setDepthData(data: Uint8Array): void;
   update(t: number, light: SeaLight): void;
 }
 
@@ -195,7 +172,10 @@ export function seaMaterial(): SeaMaterial {
   return {
     material,
     setDepth(ground, seaLevel) {
-      depthTex.image.data = seaDepthData(ground, seaLevel, size);
+      this.setDepthData(seaDepthData(ground, seaLevel, size));
+    },
+    setDepthData(data) {
+      depthTex.image.data = data;
       depthTex.needsUpdate = true;
     },
     update(t, light) {
