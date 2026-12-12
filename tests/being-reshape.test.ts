@@ -5,6 +5,7 @@ import { createApp, type App } from '../server/src/app';
 import { footprint, standRadius } from '../shared/spots';
 import { systemPrompt } from '../server/src/brain/prompt';
 import { executeAction } from '../server/src/world/actions';
+import { buildReplay } from '../server/src/world/replay';
 
 const DAY = 86400_000;
 const BASE = { ADMIN_TOKEN: 'a-long-enough-keeper-token', BRAIN_ALL: 'mock', STATIC_DIR: 'no-such-dir', DB_PATH: ':memory:' };
@@ -151,6 +152,19 @@ describe('names (#266)', () => {
     a.world.renamePlace('tower', 'The Lookout', Date.now() - DAY); // as an older island would have it
     a.db.prepare("DELETE FROM kv WHERE key = 'placeRenamedBy'").run();
     expect(a.world.namerOf('tower')).toBe(MURMEL);
+  });
+});
+
+describe("Murmel's replay (#266)", () => {
+  it("shows only the paths and names Murmel made, never another being's", () => {
+    const a = app();
+    const now = Date.now();
+    expect(as(a, NEIGHBOUR, 'lay_path', { to_location_id: 'market' }, now - 3600_000).ok).toBe(true);
+    expect(as(a, NEIGHBOUR, 'name_place', { name: 'Root Hall' }, now - 3600_000).ok).toBe(true);
+    for (const b of [MURMEL, NEIGHBOUR]) a.world.body(b).locationId = 'market';
+    expect(as(a, MURMEL, 'name_place', { name: 'The Stalls' }, now - 1800_000).ok).toBe(true);
+    const kinds = buildReplay(a.db, a.world, now, 24).events.filter((e) => e.type === 'path' || e.type === 'named');
+    expect(kinds).toEqual([expect.objectContaining({ type: 'named', place: 'market' })]);
   });
 });
 
