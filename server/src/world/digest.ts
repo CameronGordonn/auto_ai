@@ -1,6 +1,6 @@
 // "What happened on the island" for one local calendar day, assembled from the day's records (no AI cost).
 // Only public facts: places, things made, how many visitors (never who), posts, sales and spending.
-import { MURMEL } from '../../../shared/beings.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { ofBeing, ownedByBeing, type DB } from '../db.js';
 
 export interface Digest {
@@ -50,17 +50,16 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Several beings (#187): the digest is Murmel's, read with its being filter and written in its name, so the neighbour's
-// doings never reach it, the RSS feed or /api/review. To give the neighbour a digest (a keeper's decision), build one per
-// being here with ofBeing(id), or name each being in one shared digest.
-export function buildDigest(db: DB, day: string, beingName: string): Digest | null {
+// Several beings (#187, #266): each being's digest is its own, read with its being filter and written in its name, so
+// one's doings never reach another's digest, feed or page. /api/review reads Murmel's. Posts and sales are Murmel's
+// until other beings have accounts and a shop.
+export function buildDigest(db: DB, day: string, beingName: string, being: BeingId = MURMEL): Digest | null {
+  const mine = ofBeing(being);
   const b = dayBounds(day);
   if (!b) return null;
   const { from, to } = b;
   const name = beingName || 'It';
-  const events = db
-    .prepare(`SELECT type, text, data FROM events WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id`)
-    .all(from, to) as Array<{
+  const events = db.prepare(`SELECT type, text, data FROM events WHERE at >= ? AND at < ? AND ${mine} ORDER BY id`).all(from, to) as Array<{
     type: string;
     text: string;
     data: string | null;
@@ -80,22 +79,23 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
   // An older table gets its being column (Murmel's for every row) before it is read by being.
   if (has(db, 'artifacts')) ownedByBeing(db, 'artifacts');
   const works = has(db, 'artifacts')
-    ? (db.prepare(`SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id`).all(from, to) as Array<{
+    ? (db.prepare(`SELECT kind, title FROM artifacts WHERE at >= ? AND at < ? AND ${mine} ORDER BY id`).all(from, to) as Array<{
         kind: string;
         title: string;
       }>)
     : [];
-  const posts = has(db, 'social_posts')
-    ? (
-        db
-          .prepare("SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ?")
-          .get(from, to) as { n: number }
-      ).n
-    : 0;
+  const posts =
+    being === MURMEL && has(db, 'social_posts')
+      ? (
+          db
+            .prepare("SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ?")
+            .get(from, to) as { n: number }
+        ).n
+      : 0;
   let sales = 0;
   let tips = 0;
   let earned = 0;
-  if (has(db, 'store_sales')) {
+  if (being === MURMEL && has(db, 'store_sales')) {
     const rows = db
       .prepare(
         `SELECT s.net_usd AS net, ${has(db, 'proposals') ? '(SELECT kind FROM proposals p WHERE p.external_id = s.product_id)' : 'NULL'} AS kind
@@ -113,7 +113,7 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
   const spent = has(db, 'ledger')
     ? -(
         db
-          .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ? AND ${ofBeing(MURMEL)}`)
+          .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE kind = 'compute' AND at >= ? AND at < ? AND ${mine}`)
           .get(from, to) as {
           s: number;
         }
@@ -121,7 +121,7 @@ export function buildDigest(db: DB, day: string, beingName: string): Digest | nu
     : 0;
   const quote = has(db, 'journal')
     ? ((
-        db.prepare(`SELECT text FROM journal WHERE at >= ? AND at < ? AND ${ofBeing(MURMEL)} ORDER BY id LIMIT 1`).get(from, to) as
+        db.prepare(`SELECT text FROM journal WHERE at >= ? AND at < ? AND ${mine} ORDER BY id LIMIT 1`).get(from, to) as
           { text: string } | undefined
       )?.text ?? null)
     : null;

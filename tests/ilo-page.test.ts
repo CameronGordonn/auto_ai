@@ -96,13 +96,14 @@ describe("the panel's pages for another being", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads the neighbour's journal, projects, beliefs and wallet, with its own journal page and feed, and leaves out Murmel's day summary", async () => {
+  it("loads the neighbour's journal, projects, beliefs and wallet, with its own day summary, journal page and feed (#266)", async () => {
     const pages = await import('../client/src/panel/pages');
     showBeing(NEIGHBOUR);
     await pages.loadJournal();
     await pages.loadBeliefs();
     await pages.loadWallet();
     expect(asked.sort()).toEqual([
+      '/api/digest?being=neighbour',
       '/api/journal?being=neighbour',
       '/api/mind?being=neighbour',
       '/api/projects?being=neighbour',

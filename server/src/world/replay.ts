@@ -24,8 +24,7 @@ export function replayHours(param: string | null): number {
 }
 
 /** The only event types read, and only their `data` (never their text). */
-/** The replay is Murmel's alone (#187): the page follows Murmel, so another being's doings never enter it. */
-const MURMELS = ofBeing(MURMEL);
+// Each being's replay is its own doings alone (#187, #266): another being's never enter it.
 const READ_TYPES = ['arrived', 'action', 'built', 'planted', 'slept', 'woke'] as const;
 
 interface Row {
@@ -61,18 +60,19 @@ export interface ReplayBase {
 }
 
 /** The replay of the last `hours` before `now`. */
-export function buildReplay(db: DB, world: World, now: number, hours: number): Replay {
-  return cutReplay(replayBase(db, world, now, hours), hours);
+export function buildReplay(db: DB, world: World, now: number, hours: number, being: BeingId = MURMEL): Replay {
+  return cutReplay(replayBase(db, world, now, hours, being), hours);
 }
 
 /** Reads the moments of the last `hours` once; cutReplay() then makes the replay for any shorter stretch from it. */
-export function replayBase(db: DB, world: World, now: number, hours: number): ReplayBase {
+export function replayBase(db: DB, world: World, now: number, hours: number, being: BeingId = MURMEL): ReplayBase {
+  const mine = ofBeing(being);
   const to = now;
   const from = now - hours * 3600_000;
   const known = (id: unknown): id is string => typeof id === 'string' && world.locations.has(id);
   const rows = db
     .prepare(
-      `SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND ${MURMELS} AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY at, id`,
+      `SELECT at, type, data FROM events WHERE at >= ? AND at < ? AND ${mine} AND type IN (${READ_TYPES.map(() => '?').join(', ')}) ORDER BY at, id`,
     )
     .all(from, to, ...READ_TYPES) as Row[];
 
@@ -80,8 +80,9 @@ export function replayBase(db: DB, world: World, now: number, hours: number): Re
     db,
     rows.map((r) => parse(r).artifactId),
   );
-  const before = lastBefore(db, from);
-  const here = known(world.agent.locationId) ? world.agent.locationId : 'burrow';
+  const before = lastBefore(db, from, mine);
+  const body = world.body(being);
+  const here = known(body.locationId) ? body.locationId : 'burrow';
   const isTrip = (d: Record<string, unknown>): d is { path: string[] } =>
     Array.isArray(d.path) && d.path.length >= 2 && d.path.every(known);
   const firstTrip = rows.map(parse).find(isTrip)?.path[0];
@@ -118,18 +119,18 @@ export function replayBase(db: DB, world: World, now: number, hours: number): Re
     }
   }
   // Paths and names are kept with their own times in the world, rather than read from the sentence that told of them.
-  // Only Murmel's own (#266): another being lays paths and names places too, and those aren't Murmel's doings.
+  // Only this being's own (#266): every being lays paths and names places.
   for (const [x, y, at, by] of kvGet<Array<[string, string, number, BeingId?]>>(db, 'paths') ?? [])
-    if (at >= from && at < to && (by ?? MURMEL) === MURMEL && known(x) && known(y)) events.push({ at, type: 'path', place: x, to: y });
+    if (at >= from && at < to && (by ?? MURMEL) === being && known(x) && known(y)) events.push({ at, type: 'path', place: x, to: y });
   const namedBy = kvGet<Record<string, BeingId>>(db, 'placeRenamedBy') ?? {};
   for (const [id, at] of Object.entries(kvGet<Record<string, number>>(db, 'placeRenamedAt') ?? {}))
-    if (at >= from && at < to && (namedBy[id] ?? MURMEL) === MURMEL && known(id)) events.push({ at, type: 'named', place: id });
+    if (at >= from && at < to && (namedBy[id] ?? MURMEL) === being && known(id)) events.push({ at, type: 'named', place: id });
 
   events.sort((a, b) => a.at - b.at);
   return {
     from,
     to,
-    name: world.agent.identity.name || '',
+    name: body.identity.name || '',
     places: [...world.locations.values()].map((l) => ({ id: l.id, name: l.name, x: l.position[0], z: l.position[2] })),
     events,
     arrivedBefore: known(before.arrivedBefore) ? before.arrivedBefore : undefined,
@@ -202,14 +203,12 @@ function worksById(db: DB, ids: unknown[]): Map<number, { id: number; kind: Work
 }
 
 /** Its last arrival, and its last sleep or waking, before a moment. */
-function lastBefore(db: DB, from: number): Pick<ReplayBase, 'arrivedBefore' | 'restBefore'> {
+function lastBefore(db: DB, from: number, mine: string): Pick<ReplayBase, 'arrivedBefore' | 'restBefore'> {
   const arrived = db
-    .prepare(`SELECT data FROM events WHERE type = 'arrived' AND at < ? AND ${MURMELS} ORDER BY at DESC, id DESC LIMIT 1`)
+    .prepare(`SELECT data FROM events WHERE type = 'arrived' AND at < ? AND ${mine} ORDER BY at DESC, id DESC LIMIT 1`)
     .get(from) as Pick<Row, 'data'> | undefined;
   const rest = db
-    .prepare(
-      `SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? AND ${MURMELS} ORDER BY at DESC, id DESC LIMIT 1`,
-    )
+    .prepare(`SELECT at, type, data FROM events WHERE type IN ('slept', 'woke') AND at < ? AND ${mine} ORDER BY at DESC, id DESC LIMIT 1`)
     .get(from) as Row | undefined;
   const id = arrived ? parse(arrived).locationId : undefined;
   const minutes = rest ? Number(parse(rest).minutes ?? 0) : 0;
@@ -222,7 +221,8 @@ function lastBefore(db: DB, from: number): Pick<ReplayBase, 'arrivedBefore' | 'r
 /** Builds the longest replay at most once a minute, and cuts each request's hours from it. Visitors asking for different
  * hours in turn share one read of the events. */
 export class ReplayCache {
-  private base: ReplayBase | null = null;
+  /** Each being's longest stretch (#266). */
+  private readonly bases = new Map<BeingId, ReplayBase>();
   /** How many times the events have been read: for the tests. */
   builds = 0;
   constructor(
@@ -231,11 +231,13 @@ export class ReplayCache {
     private readonly maxAgeMs = 60_000,
   ) {}
 
-  get(hours: number, now = Date.now()): Replay {
-    if (!this.base || now - this.base.to > this.maxAgeMs || now < this.base.to) {
-      this.base = replayBase(this.db, this.world, now, REPLAY_MAX_HOURS);
+  get(hours: number, now = Date.now(), being: BeingId = MURMEL): Replay {
+    let base = this.bases.get(being);
+    if (!base || now - base.to > this.maxAgeMs || now < base.to) {
+      base = replayBase(this.db, this.world, now, REPLAY_MAX_HOURS, being);
+      this.bases.set(being, base);
       this.builds++;
     }
-    return cutReplay(this.base, Math.min(hours, REPLAY_MAX_HOURS));
+    return cutReplay(base, Math.min(hours, REPLAY_MAX_HOURS));
   }
 }
