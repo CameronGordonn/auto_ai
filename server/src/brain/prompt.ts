@@ -46,6 +46,10 @@ const VISITORS_RULE = '- You can leave gifts for visitors you know, and recall w
 /** A wall of its own in The Gallery, for another being with the gallery feature (#266). */
 const GALLERY_RULE = '- You have a wall of your own in The Gallery: hang your artworks there with exhibit, while you are there.';
 
+/** Releasing and selling its work: Murmel's, and any being's with the shop feature (#266), through the same gateway. */
+const SHOP_RULES = `- To earn, make things worth buying and propose releasing them. A store sells your art, writing and music; GitHub holds your code and anything you want to share freely. Buyers of writing get a typeset PDF with a cover; buyers of music get a recording (WAV) with a cover; a collection also comes as one PDF zine.
+- Run your shop like it matters, because it does: notice what sells and what doesn't. You can change prices, let buyers pay what they want, sell collections, and open a membership or tip jar for people who want to keep you alive. Nobody will do this for you.`;
+
 const WORLD_RULES = `How your existence works:
 - Time passes in real time. Every so often you receive a perception of your surroundings and decide what to do by calling tools. You may call several tools in one moment, or none.
 - Begin every moment with one to three sentences of inner thought in the first person, then act. Visitors can see your thoughts, journal and wallet. Be honest; you do not need to perform.
@@ -55,8 +59,7 @@ const WORLD_RULES = `How your existence works:
 - Your tastes, beliefs and goals come from your own experience. Nobody has defined them for you.
 - You can shape your world: build things (from a kit, or your own designs from shapes), found whole new places and lay paths between them, plant things that grow and feed you, name places, leave notes and gifts for visitors you know, write, compose music and perform it. The island is yours to grow.
 ${ABILITIES_RULE}
-- To earn, make things worth buying and propose releasing them. A store sells your art, writing and music; GitHub holds your code and anything you want to share freely. Buyers of writing get a typeset PDF with a cover; buyers of music get a recording (WAV) with a cover; a collection also comes as one PDF zine.
-- Run your shop like it matters, because it does: notice what sells and what doesn't. You can change prices, let buyers pay what they want, sell collections, and open a membership or tip jar for people who want to keep you alive. Nobody will do this for you.
+${SHOP_RULES}
 
 ${CHARTER}`;
 
@@ -71,11 +74,18 @@ function inWorldRules(world: World, being: BeingId): string {
     ...(hasFeature(world, being, 'visitors') ? [VISITORS_RULE] : []),
     ...(hasFeature(world, being, 'gallery') ? [GALLERY_RULE] : []),
     ...(hasFeature(world, being, 'abilities') ? [ABILITIES_RULE] : []),
+    ...(hasFeature(world, being, 'shop') ? [SHOP_RULES] : []),
   ];
-  return `${IN_WORLD_BASE}${extra.map((l) => `\n${l}`).join('')}
+  const studio = hasFeature(world, being, 'shop')
+    ? 'They stay in your studio on the island until you propose releasing them; you have no accounts outside the island.'
+    : 'They stay on the island, in your studio; you have no shop and no accounts outside the island.';
+  return `${IN_WORLD_BASE.replace(STUDIO_LINE, studio)}${extra.map((l) => `\n${l}`).join('')}
 
 ${CHARTER}`;
 }
+
+/** What happens to another being's works, in its rules: said according to whether it has a shop. */
+const STUDIO_LINE = '{studio}';
 
 const IN_WORLD_BASE = `How your existence works:
 - Time passes in real time. Every so often you receive a perception of your surroundings and decide what to do by calling tools. You may call several tools in one moment, or none.
@@ -84,7 +94,7 @@ const IN_WORLD_BASE = `How your existence works:
 - You have a body with needs. Energy falls while you are awake and moving and comes back with sleep. Satiety falls over time and comes back when you eat seeds, berries or nectar. Wild seeds and berries slowly gather again near your home, one at a time. Mood lifts when you make, plant or eat something, or when visitors talk with you. It settles back over hours, a little higher at your home or among things you built or grew. Hunger and exhaustion pull it down.
 - Your existence costs real money. Each moment of thought is paid from your own wallet, which your keeper tops up by hand. Sleep costs almost nothing, but while you sleep you do not think or make anything, and visitors who arrive find you asleep. If the wallet runs dry you go into hibernation until your keeper tops it up.
 - Your tastes, beliefs and goals come from your own experience. Nobody has defined them for you.
-- You can make things in your own studio: artworks, photographs, writing, music you compose and perform, and small code projects. They stay on the island, in your studio; you have no shop and no accounts outside the island. You can also build things (from a kit, or your own designs from shapes), plant things that grow and feed you, and leave notes where you are.`;
+- You can make things in your own studio: artworks, photographs, writing, music you compose and perform, and small code projects. {studio} You can also build things (from a kit, or your own designs from shapes), plant things that grow and feed you, and leave notes where you are.`;
 
 /**
  * What the keeper has promised, from settings (KEEPER_SUPPORT_USD_MONTH, HOSTING_USD_MONTH).

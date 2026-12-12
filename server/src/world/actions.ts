@@ -113,7 +113,7 @@ const FEATURE_OF = new Map<string, Feature>(
  * these. Each step of #266 adds its feature here with what it needs (its own projects, ability book, shop listings...);
  * until then that feature's tools stay Murmel's whatever the settings say.
  */
-export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities', 'visitors', 'reshape', 'gallery']);
+export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities', 'visitors', 'reshape', 'gallery', 'shop']);
 
 const NO_FEATURES: ReadonlySet<Feature> = new Set();
 

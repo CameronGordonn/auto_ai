@@ -14,7 +14,7 @@ import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
-import { Gateway } from './gateway/queue.js';
+import { Gateway, type Proposal } from './gateway/queue.js';
 import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
@@ -138,26 +138,23 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     world.emit({ type: 'system', actor: 'world', text });
     memory.add('event', text, importance);
   };
-  const gateway = new Gateway(
-    db,
-    studio,
-    gatewayConfigFromEnv(env),
-    { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}), ...overrides.publishers },
-    tell,
-    () => world.agent.identity.name || 'an unnamed being',
-  );
+  // One policy and one store for every being (#266); each being's queue is its own (gateway/queue.ts).
+  const gatewayCfg = gatewayConfigFromEnv(env);
+  const publishers = { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}), ...overrides.publishers };
+  const gateway = new Gateway(db, studio, gatewayCfg, publishers, tell, () => world.agent.identity.name || 'an unnamed being');
   // Phone alerts for the keeper (ntfy). A no-op unless NTFY_TOPIC is set.
   const alerts = Alerts.fromEnv(env);
   const publicUrl = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
   const deskUrl = /^https:\/\//.test(publicUrl) ? `${publicUrl}/admin` : undefined;
   const beingName = () => world.agent.identity.name || 'The being';
-  gateway.onPending = (p) =>
+  const pendingAlert = (name: () => string) => (p: Proposal) =>
     void alerts.send(
       `pending-${p.id}`,
-      `${beingName()} wants your approval`,
+      `${name()} wants your approval`,
       `${p.kind === 'work' ? 'A release' : `A ${p.kind.replace('_', ' ')}`}: "${p.title}"${p.channel === 'shop' ? ` at $${p.priceUsd.toFixed(2)}` : ` on ${p.channel}`}.`,
       { priority: 'high', click: deskUrl, tags: ['inbox_tray'] },
     );
+  gateway.onPending = pendingAlert(beingName);
   const abilities = new AbilityBook(db, tell);
   abilities.onPending = (a) =>
     void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, {
@@ -212,7 +209,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   const others = new Map<BeingId, OtherBeing>();
   for (const id of otherBeingIds(env)) {
     const decider = overrides.deciders?.[id] ?? (id === NEIGHBOUR ? overrides.neighbourDecider : undefined);
-    const b = setUpBeing(db, world, env, beingPlan(env, id), { decider });
+    const b = setUpBeing(db, world, env, beingPlan(env, id), {
+      decider,
+      gateway: (being, own, told) =>
+        new Gateway(db, own, gatewayCfg, publishers, told, () => world.body(being).identity.name || 'an unnamed being', being),
+    });
     if (!b) continue;
     b.brain.privacy = brain.privacy;
     b.abilities.onPending = (a) =>
@@ -222,6 +223,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`,
         { click: deskUrl, tags: ['sparkles'] },
       );
+    if (b.gateway) b.gateway.onPending = pendingAlert(() => world.body(id).identity.name || 'A being');
     others.set(id, b);
   }
   const neighbour = others.get(NEIGHBOUR) ?? null;
@@ -233,24 +235,41 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
   };
 
-  // Store income: poll Gumroad's sales API (no public webhook needed). Only the being's own listings count.
+  /**
+   * Whose a store product is (#266): the being whose own queue listed it, with its wallet and voice. Every being sells
+   * through the one store, so each sale is credited to the being that made the listing, and only it hears of it.
+   */
+  const sellerOf = (productId: string | undefined) => {
+    if (productId)
+      for (const [id, b] of others)
+        if (b.gateway?.listingFor(productId))
+          return { id, gateway: b.gateway, ledger: b.ledger, tell: b.tell, name: () => world.body(id).identity.name || 'A being' };
+    return { id: MURMEL, gateway, ledger, tell, name: beingName };
+  };
+  // Store income: poll Gumroad's sales API (no public webhook needed). Only the beings' own listings count.
   const sales = env.GUMROAD_TOKEN
     ? new GumroadSales(db, new GumroadClient(env.GUMROAD_TOKEN), {
-        productTitle: (id) => gateway.titleForListing(id),
+        productTitle: (id) => sellerOf(id).gateway.titleForListing(id),
         income: (amount, detail, now, productId) => {
-          ledger.credit(amount, detail, now);
-          world.feelMet(0.12, now); // a sale, tip or patron payment: someone valued its work
-          const kindOf = productId ? gateway.listingFor(productId)?.kind : undefined;
+          const seller = sellerOf(productId);
+          seller.ledger.credit(amount, detail, now);
+          world.feelMet(0.12, now, seller.id); // a sale, tip or patron payment: someone valued its work
+          const kindOf = productId ? seller.gateway.listingFor(productId)?.kind : undefined;
+          const forWhom = seller.id === MURMEL ? '' : ` for ${seller.name()}`;
           void alerts.send(
             `sale-${now}-${detail}`,
-            kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!',
+            kindOf === 'tip_jar'
+              ? `A tip for ${seller.name()}!`
+              : kindOf === 'membership'
+                ? `A patron payment${forWhom}`
+                : `A sale${forWhom}!`,
             `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`,
             { priority: 'high', tags: ['moneybag'] },
           );
           const what = detail.replace(/^sale: /, '');
-          const kind = productId ? gateway.listingFor(productId)?.kind : undefined;
+          const kind = kindOf;
           const after = `$${amount.toFixed(2)} after the store's fee`;
-          tell(
+          seller.tell(
             kind === 'membership'
               ? `A patron's monthly gift arrived through ${what}: ${after}.`
               : kind === 'tip_jar'
@@ -259,12 +278,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             8,
           );
         },
-        reversal: (amount, detail, now) => {
-          ledger.reverse(amount, detail, now);
+        reversal: (amount, detail, now, productId) => {
+          const seller = sellerOf(productId);
+          seller.ledger.reverse(amount, detail, now);
           void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, {
             tags: ['leftwards_arrow_with_hook'],
           });
-          tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
+          seller.tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
         },
       })
     : null;
@@ -365,7 +385,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes
     // answer 404.
     beings: new Map<BeingId, BeingView>([
-      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities }],
+      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities, gateway }],
       ...[...others.values()]
         .filter((b) => !world.hidden.has(b.id))
         .map((b): [BeingId, BeingView] => [
@@ -377,6 +397,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             projects: world.projectsOf(b.id),
             studio: b.studio,
             abilities: b.abilities,
+            gateway: b.gateway,
           },
         ]),
     ]),
