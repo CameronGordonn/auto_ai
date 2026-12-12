@@ -176,7 +176,7 @@ export function publicRoutes({
     return (f.page ??= buildFeedPage(f.info, f.items));
   }
   /**
-   * A being's feed and journal page: its journal and released works; for Murmel also its posts and the day summaries.
+   * A being's feed and journal page: its journal, released works and day summaries; for Murmel also its posts.
    * Another being's has its own address (`?being=<id>`) and links to its own page on the island (#266).
    */
   function feedEntries({ id, view }: { id: BeingId; view: BeingView }, now: number): Feed {
@@ -218,16 +218,16 @@ export function publicRoutes({
       })),
     ];
     // A digest for each of the last 7 finished days, dated at the end of that day.
-    for (let i = 1; i <= (mine ? 7 : 0); i++) {
+    for (let i = 1; i <= 7; i++) {
       const day = dayOf(now - i * 86400_000);
-      const d = buildDigest(db, day, name);
+      const d = buildDigest(db, day, name, id);
       const b = dayBounds(day);
       if (d && b && d.counts.events > 0)
         items.push({
           id: `digest-${day}`,
           at: b.to - 1,
           title: `On the island, ${day}`,
-          link: `${base}/?via=rss`,
+          link: at(page, 'rss'),
           text: [...d.sentences, ...(d.quote ? [`From its journal: "${d.quote}"`] : [])].join(' '),
           pageText: d.sentences.join(' '),
           kind: 'digest',
@@ -327,9 +327,12 @@ export function publicRoutes({
       path: '/api/replay',
       handle: ({ res, url }) => {
         // "While you were away": what it did over the last hours, from an allowlist of facts (world/replay.ts). No model call.
+        // Each being's own (#266): ?being=<id>.
+        const who = whose(url, res);
+        if (!who) return;
         const hours = replayHours(url.searchParams.get('hours'));
         res.setHeader('cache-control', 'public, max-age=60');
-        return json(res, 200, replays.get(hours));
+        return json(res, 200, replays.get(hours, Date.now(), who.id));
       },
     },
     {
@@ -355,12 +358,15 @@ export function publicRoutes({
       method: 'GET',
       path: '/api/digest',
       handle: ({ res, url }) => {
+        const who = whose(url, res); // each being's own day (#266)
+        if (!who) return;
         const today = dayOf(Date.now());
         const day = url.searchParams.get('day') ?? today;
         if (!dayBounds(day) || day > today) return json(res, 400, { error: 'day must be a date (YYYY-MM-DD), today or earlier' });
         const prev = dayOf(dayBounds(day)!.from - 12 * 3600_000);
         const next = day < today ? dayOf(dayBounds(day)!.to + 12 * 3600_000) : null;
-        return json(res, 200, { ...buildDigest(db, day, world.agent.identity.name || 'It'), today: day === today, prev, next });
+        const name = world.body(who.id).identity.name || 'It';
+        return json(res, 200, { ...buildDigest(db, day, name, who.id), today: day === today, prev, next });
       },
     },
     {

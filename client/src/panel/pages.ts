@@ -5,7 +5,7 @@ import { walletHtml, type WalletView } from '../runway-words';
 import { $, esc, fmtTime, safeUrl } from '../ui/dom';
 import { host } from './host';
 import { forShown, forThisBeing, shownBeing } from './whose';
-import { MURMEL } from '../../../shared/beings';
+import type { BeingId } from '../../../shared/beings';
 
 export async function loadWallet() {
   try {
@@ -32,10 +32,10 @@ interface DigestView {
 }
 let digestDay: string | null = null; // null = today
 
-/** "Today on the island": a short summary of a day, built from its records. */
-async function digestCard(): Promise<string> {
+/** "Today on the island": a short summary of a being's day (#266: each its own), built from its records. */
+async function digestCard(id: BeingId): Promise<string> {
   try {
-    const r = await fetch(`/api/digest${digestDay ? `?day=${encodeURIComponent(digestDay)}` : ''}`);
+    const r = await fetch(forShown(`/api/digest${digestDay ? `?day=${encodeURIComponent(digestDay)}` : ''}`, id));
     if (!r.ok) return '';
     const d: DigestView = await r.json();
     const label = d.today
@@ -84,7 +84,7 @@ export async function loadJournal() {
     Promise.all([
       fetch(forShown('/api/journal', id)).then((r) => r.json() as Promise<Array<{ at: number; text: string }>>),
       // The day's summary and the journal's own page are Murmel's (#264).
-      id === MURMEL ? digestCard() : '',
+      digestCard(id),
       projectsCard(id),
     ]),
   );
