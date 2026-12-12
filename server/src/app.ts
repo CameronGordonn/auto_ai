@@ -39,6 +39,7 @@ import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
 import { emptyProjects, setUpNeighbour, type Neighbour } from './neighbour.js';
 import { meetingRulesFromEnv } from './world/meeting.js';
+import { AgentUpdates } from './net/updates.js';
 
 export interface App {
   server: Server;
@@ -454,16 +455,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         void brain.step(now);
         void neighbour?.brain.step(now);
       });
+      const agentUpdates = new AgentUpdates();
       every(200, () => {
         if (agentDirty) {
           const now = Date.now();
-          net.broadcast((keeper) => ({
-            type: 'agent',
-            beings: world.bodies(keeper),
-            agent: world.agent,
-            dayPhase: World.dayPhase(now),
-            weather: world.weather(now),
-          }));
+          // The whole of the beings only when more than their movement changed (net/updates.ts); else just the moves.
+          // Worked out from what visitors may see (every socket gets the public view), so a hidden being is never in it.
+          const update = agentUpdates.next(world.bodies(false), now);
+          if (update === 'full')
+            net.broadcast((keeper) => ({
+              type: 'agent',
+              beings: world.bodies(keeper),
+              agent: world.agent,
+              dayPhase: World.dayPhase(now),
+              weather: world.weather(now),
+            }));
+          else net.broadcast({ type: 'moves', beings: update, dayPhase: World.dayPhase(now) });
         }
         if (itemsDirty) net.broadcast((keeper) => ({ type: 'items', items: world.shownTo(world.items.values(), keeper) }));
         if (worldDirty)

@@ -254,6 +254,16 @@ export interface Weather {
 /** One being's body and state, with its id (#218). */
 export type BeingBody = AgentState & { id: string };
 
+/** Just how a being moved, sent between full updates (server/src/net/updates.ts). */
+export interface BeingMove {
+  id: string;
+  position: Vec3;
+  heading: number;
+  needs: Needs;
+  /** How far along its current leg, while it travels (the rest of its journey only changes in a full update). */
+  legProgress?: number;
+}
+
 export interface WorldSnapshot {
   locations: Location[];
   items: Item[];
@@ -273,6 +283,8 @@ export interface WorldSnapshot {
 export type ServerMessage =
   | { type: 'snapshot'; snapshot: WorldSnapshot }
   | { type: 'agent'; beings: BeingBody[]; agent: AgentState; dayPhase: number; weather: Weather }
+  /** Between full 'agent' updates: only how the beings moved. Pages from before it ignore it. */
+  | { type: 'moves'; beings: BeingMove[]; dayPhase: number }
   | { type: 'items'; items: Item[] }
   | { type: 'world'; locations: Location[]; structures: Structure[]; plants: Plant[] }
   | { type: 'event'; event: WorldEvent };
