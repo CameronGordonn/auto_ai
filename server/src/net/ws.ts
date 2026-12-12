@@ -1,7 +1,8 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
-import type { ClientMessage, ServerMessage } from '../../../shared/types.js';
+import type { AgentState, ClientMessage, ServerMessage } from '../../../shared/types.js';
+import { Ledger } from '../economy/ledger.js';
 import type { World } from '../world/world.js';
 import { cleanInput, cleanVisitorName } from '../safety/text.js';
 import { clientIp, RateLimiter } from './limits.js';
@@ -159,8 +160,11 @@ export function attachWebSocket(
         const to = hearer(msg.to);
         // Visitor records are Murmel's (its memory of who came by); a chat the neighbour hears doesn't touch them.
         if (v.name !== 'a visitor' && to === MURMEL) world.touchVisitor(v.name, now, 'message');
-        world.wakeForVisitor(now, visitorWakeGapMs, mayThink(to), to);
+        const canThink = mayThink(to);
+        world.wakeForVisitor(now, visitorWakeGapMs, canThink, to);
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name }, ...(to === MURMEL ? {} : { being: to }) });
+        // It can't think today (its allowance is used up, or its wallet is empty): tell this visitor why, and when.
+        if (!canThink) send(ws, systemNote(restingNote(world.body(to), now)));
         world.feelMet(0.02, now, to);
         tally('chat');
       } else if (msg.type === 'offering') {
@@ -218,6 +222,19 @@ export function attachWebSocket(
 
 /** A message for every client, or a function giving each audience its own (`keeper`: the keeper's browser). */
 export type Broadcast = ServerMessage | ((keeper: boolean) => ServerMessage | null);
+
+/**
+ * Why a being can't answer today, for the visitor who just spoke to it (sent to them only; nothing is kept). Without
+ * it, a visitor in a busy hour is told speaking may wake it, and then hears nothing until the island's midnight.
+ */
+export function restingNote(a: AgentState, now: number): string {
+  const name = a.identity.name || 'It';
+  if (a.mode === 'hibernating')
+    return `${name} is hibernating: its wallet is empty, so it can't think until someone supports it. Your words will be waiting.`;
+  const hours = Math.round(Ledger.msUntilTomorrow(now) / 3_600_000);
+  const when = hours < 1 ? 'in under an hour' : `in about ${hours} hour${hours === 1 ? '' : 's'}`;
+  return `${name} has used up today's thinking allowance, so it can't answer until midnight on the island, ${when}. Your words will be waiting.`;
+}
 
 function systemNote(text: string): ServerMessage {
   return { type: 'event', event: { id: -1, at: Date.now(), type: 'system', actor: 'world', text } };
