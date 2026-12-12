@@ -186,6 +186,7 @@ body.panel-closed #replay-offer, body.panel-closed #replay { left: 50vw; }
 .replay-track span { display: block; height: 100%; width: 0; background: var(--accent); }
 #replay .caption { margin: 6px 0 0; min-height: 1.4em; line-height: 1.35; }
 body.replaying .being-tag { visibility: hidden; }
+.being-tag.tucked { visibility: hidden; } /* on a phone, under the buttons at the top (#250) */
 /* Another being's name (#187): smaller and quieter than Murmel's tag, and it flies the view to it. */
 .other-tag {
   pointer-events: auto; cursor: pointer; font-family: 'Crimson Text', Georgia, serif; font-size: 16px; white-space: nowrap;

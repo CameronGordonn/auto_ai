@@ -24,6 +24,7 @@ import { glassLook } from './gfx/glass';
 import { activeTab, wireTabs } from './panel/tabs';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
 import { KEEPER_DEVICE, report } from './ui/clicks';
+import { type Box, tagUnderNav, viewShift, visibleBox } from './ui/viewbox';
 import { $, esc, fmtTime, safeUrl, toast } from './ui/dom';
 
 /** Per-browser preferences. Storage can be blocked (private windows), so every access is guarded. */
@@ -84,6 +85,59 @@ controls.maxDistance = 135;
 
 let world: WorldView | null = null;
 
+// The part of the screen the island shows through, between the buttons and the panel (#250): measured when the layout
+// changes, never per frame. The camera centres on its middle, so the being isn't hidden under the panel.
+let viewBox: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+let narrowView = innerWidth <= 720;
+const shownShift: [number, number] = [0, 0];
+let shiftDirty = true;
+function measureView() {
+  const panel = $('panel');
+  let navBottom = $('nav-buttons').getBoundingClientRect().bottom;
+  // The map's corner counts while it is small; opened large, it is a passing overlay, so the view doesn't jump.
+  if (!document.body.classList.contains('map-open')) navBottom = Math.max(navBottom, $('map-slot').getBoundingClientRect().bottom);
+  // On a phone the offer to replay the day sits just under the buttons, while it shows.
+  const offer = document.getElementById('replay-offer');
+  if (innerWidth <= 720 && offer && !offer.hidden) navBottom = Math.max(navBottom, offer.getBoundingClientRect().bottom);
+  narrowView = innerWidth <= 720;
+  viewBox = visibleBox({
+    width: innerWidth,
+    height: innerHeight,
+    narrow: narrowView,
+    panelOpen: !document.body.classList.contains('panel-closed'),
+    panelLeft: panel.offsetLeft,
+    panelTop: panel.offsetTop,
+    navBottom,
+  });
+}
+
+/**
+ * While the camera follows the being, the room its tag needs over the point looked at, in pixels: from the being up to
+ * the tag's anchor, plus the tag itself. The shift moves both alike, so this doesn't depend on it.
+ */
+const lookAt = new THREE.Vector3();
+const tagTop = new THREE.Vector3();
+function roomAbove(): number {
+  if (!creature || !nav.following || tagEl.hidden) return 0;
+  lookAt.copy(controls.target).project(camera);
+  tag.getWorldPosition(tagTop).project(camera);
+  const gap = ((tagTop.y - lookAt.y) / 2) * innerHeight; // screen y runs up here
+  return Math.max(0, gap) + (tagHeights.get(tagEl) ?? 80) + 8;
+}
+
+/** Slide the camera's picture toward centring the visible box, easing as the panel opens or closes. */
+function stepViewShift(dt: number) {
+  const [tx, ty] = walker.active ? [0, 0] : viewShift(innerWidth, innerHeight, viewBox, narrowView ? roomAbove() : 0);
+  const k = 1 - Math.exp(-dt * 8);
+  const next: [number, number] = [shownShift[0] + (tx - shownShift[0]) * k, shownShift[1] + (ty - shownShift[1]) * k];
+  for (const i of [0, 1]) if (Math.abs(next[i] - (i ? ty : tx)) < 0.5) next[i] = i ? ty : tx;
+  if (!shiftDirty && next[0] === shownShift[0] && next[1] === shownShift[1]) return;
+  shiftDirty = false;
+  [shownShift[0], shownShift[1]] = next;
+  if (next[0] === 0 && next[1] === 0) camera.clearViewOffset();
+  else camera.setViewOffset(innerWidth, innerHeight, next[0], next[1], innerWidth, innerHeight);
+}
+
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
@@ -92,9 +146,19 @@ function resize() {
   labels.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  measureView();
+  shiftDirty = true;
 }
 addEventListener('resize', resize);
 resize();
+// The buttons and panel settle after fonts load and the map is drawn, and change as the sheet is pulled taller.
+new ResizeObserver(() => measureView()).observe($('nav'));
+new ResizeObserver(() => measureView()).observe($('panel'));
+// The replay offer is made later (replay.ts); watch it once it is on the page, as it comes and goes.
+queueMicrotask(() => {
+  const offer = document.getElementById('replay-offer');
+  if (offer) new ResizeObserver(() => measureView()).observe(offer);
+});
 
 // ---------- state ----------
 let agent: AgentState | null = null;
@@ -145,7 +209,26 @@ let using: { use: LandmarkUse; locationId: string; at: number } | null = null;
 // ---------- finding the being: camera moves, a name tag, a glow on the ground, a beam, a map ----------
 const nav = new CameraNav(camera, controls, () => (creature && agent && agent.mode !== 'unborn' ? creature.group.position : null));
 /** How far to stand from the being to see it well: closer for a small one. */
-const near = (k = 1) => k * (creature ? THREE.MathUtils.clamp(creature.radius * 4.5, 8, 14) : 14);
+/** The top of a being's solid body (its meshes), leaving out glow sprites and halos. */
+function bodyTop(group: THREE.Object3D): number {
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const part = new THREE.Box3();
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible) return;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    box.union(part.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld));
+  });
+  return box.isEmpty() ? 1.2 : box.max.y - group.position.y;
+}
+
+/** How far to stand from the being to see it whole. On a phone the island shows only between the buttons and the
+ * panel, so stand back as far again as that strip is short of the screen (by its square root), and never come in
+ * closer than the usual distance: then the being and its tag both fit in the strip (#250). */
+const near = (k = 1) =>
+  (narrowView ? Math.max(k, 1) * Math.sqrt(innerHeight / Math.max(1, viewBox.bottom - viewBox.top)) : k) *
+  (creature ? THREE.MathUtils.clamp(creature.radius * 4.5, 8, 14) : 14);
 // Find finds it and follows it; it shows as pressed while the camera is following.
 nav.onFollowChange((on) => $('find').setAttribute('aria-pressed', String(on)));
 $('find').addEventListener('click', () => nav.findBeing(near()));
@@ -179,6 +262,7 @@ function setPanelOpen(open: boolean) {
   $('panel').setAttribute('aria-hidden', String(!open));
   $('panel-open').hidden = open;
   pref.set('panel', open ? 'open' : 'closed');
+  measureView();
 }
 $('panel-close').addEventListener('click', () => setPanelOpen(false));
 $('panel-open').addEventListener('click', () => setPanelOpen(true));
@@ -241,6 +325,7 @@ $('welcome').addEventListener('keydown', (e) => {
 // Phones: the panel is a bottom sheet that can be pulled taller.
 function setSheetTall(tall: boolean) {
   document.body.classList.toggle('sheet-tall', tall);
+  measureView();
   $('sheet-handle').setAttribute('aria-expanded', String(tall));
   $('sheet-handle').setAttribute('aria-label', tall ? 'Make the panel shorter' : 'Make the panel taller');
 }
@@ -424,8 +509,8 @@ function ensureCreature(a: AgentState) {
     creature.dispose();
   }
   creature = buildCreature(a.identity.form, { light: quality === 'high' });
-  const box = new THREE.Box3().setFromObject(creature.group);
-  tagHeight = Math.max(1.2, box.max.y + 0.35);
+  // Just above its body: its solid parts, not the soft halo of its glow, which reaches far higher (#250).
+  tagHeight = Math.max(1.2, bodyTop(creature.group) + 0.35);
   // Its shadow spans its body, not its antennae and tails: the core's own width.
   creatureShadow.setHalfWidth(
     new THREE.Box3().setFromObject(creature.body.children.find((o) => (o as THREE.Mesh).isMesh)!).getSize(new THREE.Vector3()).x / 2,
@@ -770,22 +855,23 @@ function updateOffscreen() {
     .setY(creature.group.position.y + 0.5)
     .project(camera);
   const behind = projected.z > 1;
-  // The visible part of the world is the screen minus the side panel (or the bottom panel on phones).
-  const panelOpen = !document.body.classList.contains('panel-closed');
-  const panel = $('panel').getBoundingClientRect();
-  const right = innerWidth > 720 && panelOpen ? panel.left - 16 : innerWidth - 16;
-  const bottom = innerWidth <= 720 && panelOpen ? panel.top - 16 : innerHeight - 16;
+  // Inside the visible part of the screen (#250): clear of the panel, and on a phone of the buttons at the top and the
+  // offer to replay the day just under them.
+  const l = viewBox.left + 16;
+  const t = viewBox.top + (narrowView ? 8 : 16);
+  const r = viewBox.right - 16;
+  const b = viewBox.bottom - 16;
   let px = ((projected.x + 1) / 2) * innerWidth;
   let py = ((1 - projected.y) / 2) * innerHeight;
-  if (!behind && px > 16 && px < right && py > 16 && py < bottom) return void (offscreen.hidden = true);
-  const cx = right / 2;
-  const cy = bottom / 2;
+  if (!behind && px > l && px < r && py > t && py < b) return void (offscreen.hidden = true);
+  const cx = (l + r) / 2;
+  const cy = (t + b) / 2;
   if (behind) {
     px = 2 * cx - px;
     py = 2 * cy - py;
   }
   const angle = Math.atan2(py - cy, px - cx);
-  const k = Math.min((right / 2 - 70) / Math.abs(Math.cos(angle) || 1e-6), (bottom / 2 - 24) / Math.abs(Math.sin(angle) || 1e-6));
+  const k = Math.min(((r - l) / 2 - 70) / Math.abs(Math.cos(angle) || 1e-6), ((b - t) / 2 - 24) / Math.abs(Math.sin(angle) || 1e-6));
   // Only touch the page when the pointer has really moved (#249): rewriting it every frame made the browser lay the
   // page out again every frame, a phone's whole frame budget some frames.
   const left = `${Math.round(cx + Math.cos(angle) * k)}px`;
@@ -797,6 +883,22 @@ function updateOffscreen() {
   offscreen.hidden = false;
 }
 let shownOffscreen = '';
+
+/** Tag heights, measured now and then (reading them every frame would lay the page out every frame). */
+const tagHeights = new WeakMap<HTMLElement, number>();
+let tagClock = 0;
+const tagAt = new THREE.Vector3();
+/** On a phone, a being's tag hides rather than slide under the buttons at the top (#250). */
+function tuckTags() {
+  const measure = tagClock++ % 30 === 0;
+  for (const obj of [tag, ...[...othersShown.values()].map((o) => o.tag)]) {
+    const el = obj.element;
+    if (measure || !tagHeights.has(el)) tagHeights.set(el, el.offsetHeight);
+    obj.getWorldPosition(tagAt).project(camera);
+    const under = tagAt.z < 1 && tagUnderNav(((1 - tagAt.y) / 2) * innerHeight, tagHeights.get(el)!, viewBox, narrowView);
+    if (el.classList.contains('tucked') !== under) el.classList.toggle('tucked', under);
+  }
+}
 let mapClock = 0;
 
 connect();
@@ -1105,9 +1207,11 @@ renderer.setAnimationLoop((ts) => {
     nav.update(dt, world ? (x, z) => world!.heightAt(x, z) : undefined);
     controls.update();
   }
+  stepViewShift(dt);
   if (world && islandShown) {
     world.render(camera);
     labels.render(world.scene, camera);
+    tuckTags();
   } else {
     if (world) warmUp();
     renderer.render(new THREE.Scene(), camera);
