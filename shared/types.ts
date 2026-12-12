@@ -60,6 +60,8 @@ export interface Location {
   kind: 'burrow' | 'water' | 'tower' | 'garden' | 'market' | 'library' | 'gallery' | 'steps' | 'observatory' | 'clearing';
   /** Places the being founded: when, what the ground is like, and the centerpiece it designed. */
   foundedAt?: number;
+  /** The being that founded it (#266), when not Murmel: only its founder may rebuild its centerpiece. */
+  foundedBy?: string;
   redesignedAt?: number;
   ground?: GroundKind;
   landmark?: Design;

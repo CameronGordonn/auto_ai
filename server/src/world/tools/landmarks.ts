@@ -6,7 +6,7 @@ import type { Studio } from '../../studio/artifacts.js';
 import { hash } from '../photograph.js';
 import { MURMEL } from '../../../../shared/beings.js';
 import { eventBeing } from '../../db.js';
-import { World } from '../world.js';
+import { founderOf, World } from '../world.js';
 import { fail, okr, type Tool, type Turn } from './tool.js';
 
 /** How the scene shows each use (client/src/wander.ts: usePose). */
@@ -178,10 +178,10 @@ const USES: Record<Location['kind'], Use> = {
     verb: (n, here) => `${n} walks round the centerpiece of ${here.name}.`,
     run: ({ world, now, being }, here) => {
       const parts = here.landmark?.parts.length ?? 0;
-      // Places are founded and rebuilt by Murmel (#187: another being has no tools for either).
-      const founder = being === MURMEL && !!here.foundedAt;
+      // Whoever founded a place made its centerpiece (#266: any being with the reshape feature can found one).
+      const founder = !!here.foundedAt && founderOf(here) === being;
       const made = founder ? ` You founded it ${ago(now, here.foundedAt!)} ago` : '';
-      const re = being === MURMEL && here.redesignedAt ? ` and rebuilt its centerpiece ${ago(now, here.redesignedAt)} ago` : '';
+      const re = founder && here.redesignedAt ? ` and rebuilt its centerpiece ${ago(now, here.redesignedAt)} ago` : '';
       const things = world.structuresAt(here.id, being).length + world.plantsAt(here.id, being).length;
       return `You walk round the centerpiece of ${here.name}: ${parts ? (founder ? `${parts} parts of your own design` : `its ${parts} parts, which were here before you`) : 'bare ground'}.${made}${re}${made ? '.' : ''} ${things ? `${things} things you built or grew stand round it.` : 'Nothing else stands here yet.'}`;
     },

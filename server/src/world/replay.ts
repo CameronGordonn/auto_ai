@@ -4,7 +4,7 @@
 // works and the things it built are looked up in the world by id, and only their kind, title or place name is kept.
 import { REPLAY_WORK_KINDS as WORK_KINDS, type Replay, type ReplayEvent, type ReplayWorkKind as WorkKind } from '../../../shared/replay.js';
 import { PLANT_KINDS, STRUCTURE_KINDS } from '../../../shared/types.js';
-import { MURMEL } from '../../../shared/beings.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { kvGet, ofBeing, type DB } from '../db.js';
 import { weatherAt } from './weather.js';
 import { World } from './world.js';
@@ -118,10 +118,12 @@ export function replayBase(db: DB, world: World, now: number, hours: number): Re
     }
   }
   // Paths and names are kept with their own times in the world, rather than read from the sentence that told of them.
-  for (const [x, y, at] of kvGet<Array<[string, string, number]>>(db, 'paths') ?? [])
-    if (at >= from && at < to && known(x) && known(y)) events.push({ at, type: 'path', place: x, to: y });
+  // Only Murmel's own (#266): another being lays paths and names places too, and those aren't Murmel's doings.
+  for (const [x, y, at, by] of kvGet<Array<[string, string, number, BeingId?]>>(db, 'paths') ?? [])
+    if (at >= from && at < to && (by ?? MURMEL) === MURMEL && known(x) && known(y)) events.push({ at, type: 'path', place: x, to: y });
+  const namedBy = kvGet<Record<string, BeingId>>(db, 'placeRenamedBy') ?? {};
   for (const [id, at] of Object.entries(kvGet<Record<string, number>>(db, 'placeRenamedAt') ?? {}))
-    if (at >= from && at < to && known(id)) events.push({ at, type: 'named', place: id });
+    if (at >= from && at < to && (namedBy[id] ?? MURMEL) === MURMEL && known(id)) events.push({ at, type: 'named', place: id });
 
   events.sort((a, b) => a.at - b.at);
   return {

@@ -179,6 +179,10 @@ describe("the neighbour living on the island leaves Murmel's requests byte-ident
         TZ_NAME: 'UTC',
         THINK_INTERVAL_S: '1',
         IDLE_MAX_INTERVAL_S: '4',
+        // Reshaping the island is shared (#266): a place the neighbour founds or renames is rightly in Murmel's list of
+        // places. This test guards everything else, so the neighbour lives here without it; tests/being-reshape.test.ts
+        // covers what Murmel sees of the neighbour's places.
+        BEING_NEIGHBOUR_FEATURES: 'projects,abilities,visitors',
       },
       {
         decider: recorder,

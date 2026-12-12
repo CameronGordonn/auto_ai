@@ -35,9 +35,10 @@ export function otherBeingIds(env: Record<string, string | undefined>): string[]
 
 /**
  * What a being may do beyond living in the world (#266), each a group of Murmel's tools: keeping projects, asking for
- * abilities, gifts to and memories of visitors, reshaping the island, a shop, and social accounts. Murmel has them all.
+ * abilities, gifts to and memories of visitors, reshaping the island, hanging work in the gallery, a shop, and social
+ * accounts. Murmel has them all.
  */
-export const FEATURES = ['projects', 'abilities', 'visitors', 'reshape', 'shop', 'social'] as const;
+export const FEATURES = ['projects', 'abilities', 'visitors', 'reshape', 'gallery', 'shop', 'social'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** `all` (the default), `none`, or a comma list of FEATURES. Throws on a name that isn't one, naming it. */
