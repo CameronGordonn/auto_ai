@@ -20,6 +20,7 @@ import { eyeHeight, WALK, Walker, type Circle, type WalkInput, type WalkWorld } 
 import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
 import { host } from './panel/host';
 import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } from './panel/pages';
+import { glassLook } from './gfx/glass';
 import { activeTab, wireTabs } from './panel/tabs';
 import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
 import { KEEPER_DEVICE, report } from './ui/clicks';
@@ -50,7 +51,9 @@ const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// three r187 dropped PCFSoftShadowMap and swaps in PCFShadowMap on the first frame; asking for it outright means
+// shaders compiled ahead of that frame (#249) are the ones it uses.
+renderer.shadowMap.type = THREE.PCFShadowMap;
 // Neutral tone mapping keeps the island's greens and blues true; ACES washed them toward pastel grey.
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1;
@@ -62,6 +65,8 @@ const quality: Quality = (() => {
   return innerWidth < 720 || touchScreen ? 'low' : 'high';
 })();
 if (quality === 'low') renderer.setPixelRatio(1);
+// Glass doesn't refract on the low tier: that costs a second drawing of the whole island every frame (#249).
+glassLook.refract = quality === 'high';
 stage.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.domElement.style.position = 'absolute';
@@ -626,9 +631,29 @@ function connect() {
   };
 }
 
+/** The island is shown (and the loading screen lifts) once its shaders are compiled; see warmUp. */
+let islandShown = false;
+let warming = false;
+
+/**
+ * Compile the island's shaders behind the loading screen, after its first update has set its lights (#249). On a
+ * phone, compiling them one at a time on the first frame froze the page for seconds. If compiling never settles
+ * (a lost GPU, say), show the island anyway after a while: it then compiles on its first frame, as before.
+ */
+function warmUp() {
+  if (warming || !world) return;
+  warming = true;
+  const show = () => {
+    if (islandShown) return;
+    islandShown = true;
+    $('loading').classList.add('done');
+    setTimeout(() => ($('loading').hidden = true), 700);
+  };
+  world.compile(camera).then(show, show);
+  setTimeout(show, 20_000);
+}
+
 function onSnapshot(s: WorldSnapshot) {
-  $('loading').classList.add('done');
-  setTimeout(() => ($('loading').hidden = true), 700);
   if (!world) {
     world = buildWorld(s.locations, renderer, quality);
     world.setSize(innerWidth, innerHeight);
@@ -761,11 +786,17 @@ function updateOffscreen() {
   }
   const angle = Math.atan2(py - cy, px - cx);
   const k = Math.min((right / 2 - 70) / Math.abs(Math.cos(angle) || 1e-6), (bottom / 2 - 24) / Math.abs(Math.sin(angle) || 1e-6));
-  offscreen.style.left = `${cx + Math.cos(angle) * k}px`;
-  offscreen.style.top = `${cy + Math.sin(angle) * k}px`;
-  offscreen.innerHTML = `<span class="arrow" style="transform: rotate(${angle}rad)">➜</span> ${esc(agent.identity.name || 'it')}`;
+  // Only touch the page when the pointer has really moved (#249): rewriting it every frame made the browser lay the
+  // page out again every frame, a phone's whole frame budget some frames.
+  const left = `${Math.round(cx + Math.cos(angle) * k)}px`;
+  const top = `${Math.round(cy + Math.sin(angle) * k)}px`;
+  const html = `<span class="arrow" style="transform: rotate(${angle.toFixed(2)}rad)">➜</span> ${esc(agent.identity.name || 'it')}`;
+  if (offscreen.style.left !== left) offscreen.style.left = left;
+  if (offscreen.style.top !== top) offscreen.style.top = top;
+  if (html !== shownOffscreen) offscreen.innerHTML = shownOffscreen = html;
   offscreen.hidden = false;
 }
+let shownOffscreen = '';
 let mapClock = 0;
 
 connect();
@@ -1074,7 +1105,11 @@ renderer.setAnimationLoop((ts) => {
     nav.update(dt, world ? (x, z) => world!.heightAt(x, z) : undefined);
     controls.update();
   }
-  if (world) world.render(camera);
-  else renderer.render(new THREE.Scene(), camera);
-  if (world) labels.render(world.scene, camera);
+  if (world && islandShown) {
+    world.render(camera);
+    labels.render(world.scene, camera);
+  } else {
+    if (world) warmUp();
+    renderer.render(new THREE.Scene(), camera);
+  }
 });
