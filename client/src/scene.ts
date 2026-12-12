@@ -9,8 +9,8 @@ import { hash } from './gfx/noise';
 import { updateCloudShadows } from './gfx/cloud-shadow';
 import { buildPost } from './gfx/post';
 import { buildSky } from './gfx/sky';
-import { buildTerrain, Ground } from './gfx/terrain';
-import { buildFireflies, buildVegetation } from './gfx/vegetation';
+import { buildTerrain, Ground, groundOffThread } from './gfx/terrain';
+import { buildFireflies, buildVegetation, grassOffThread, treesOffThread } from './gfx/vegetation';
 import { buildWeather } from './gfx/weather';
 
 export type Quality = 'high' | 'low';
@@ -65,11 +65,17 @@ export async function buildWorld(locations: Location[], renderer: THREE.WebGLRen
 
   const ground = new Ground();
   ground.setLocations(locations);
-  const terrain = buildTerrain(ground);
+  // The ground's shape and colour are worked out in a worker while the page builds everything else (#249); the mesh
+  // waits flat, out of sight behind the loading screen, until they come.
+  const terrain = buildTerrain(ground, true);
+  const shaped = groundOffThread(locations, terrain.positions);
+  // The trees are grown, and the grass placed, in other workers; the vegetation is planted once they come, after the
+  // places are built.
+  const grown = treesOffThread();
+  const placed = grassOffThread(locations, quality);
   scene.add(terrain.mesh, terrain.sea);
-  await pause();
-  const veg = buildVegetation(ground, quality);
-  scene.add(veg.group);
+  const vegSlot = new THREE.Group(); // where the vegetation goes in the scene, as before
+  scene.add(vegSlot);
   await pause();
   const fireflies = buildFireflies(ground);
   scene.add(fireflies.points);
@@ -134,6 +140,9 @@ export async function buildWorld(locations: Location[], renderer: THREE.WebGLRen
     }
   };
   syncLocations(locations);
+  await pause();
+  const veg = buildVegetation(ground, quality, await grown, await placed);
+  vegSlot.add(veg.group);
   await pause();
 
   // ---------- items ----------
@@ -283,6 +292,9 @@ export async function buildWorld(locations: Location[], renderer: THREE.WebGLRen
       if (el && el.textContent !== l.name) el.textContent = l.name;
     }
   };
+
+  // The ground, once the worker has it; without one, worked out here.
+  terrain.finish(await shaped);
 
   return {
     scene,

@@ -1,9 +1,12 @@
 // Grass that sways, trees, rocks and wildflowers, scattered on open ground (never on paths or places).
 import * as THREE from 'three';
+import type { Location } from '../../../shared/types';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
 import { photo, photoMaterial } from './photo';
-import { growTree, TREE_VARIANTS, type TreeStyle } from './trees';
+import { growAllTrees, TREE_VARIANTS, unpackGeometry, type PackedGeometry, type TreeGeometry } from './trees';
+import { offThread } from './off-thread';
+import { grassCountFor, placeGrass, type GrassPlacing } from './grass';
 import { glowDot, leafCluster, needleSpray } from './textures';
 import { COAST_REACH, ISLAND_RADIUS, treeSpots } from './layout';
 import { coastOffset, type Ground } from './terrain';
@@ -74,9 +77,29 @@ function bladeGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegetation {
+/** The island's trees grown in a worker (island-worker.ts), or null where there is none: buildVegetation grows them. */
+export async function treesOffThread(): Promise<TreeGeometry[][] | null> {
+  const packed = await offThread<Array<Array<{ wood: PackedGeometry; leaves: PackedGeometry }>>>({ job: 'trees' });
+  return packed && packed.map((variants) => variants.map((t) => ({ wood: unpackGeometry(t.wood), leaves: unpackGeometry(t.leaves) })));
+}
+
+/** Where the grass grows, worked out in a worker (island-worker.ts), or null where there is none. */
+export function grassOffThread(locations: Location[], quality: 'high' | 'low'): Promise<GrassPlacing | null> {
+  return offThread<GrassPlacing>({ job: 'grass', locations, count: grassCountFor(quality) });
+}
+
+/**
+ * The grass, trees, rocks and flowers. `grown`: the trees, if a worker has grown them (treesOffThread); `placed`: the
+ * grass, if a worker has placed it (grassOffThread). Without them they are worked out here.
+ */
+export function buildVegetation(
+  ground: Ground,
+  quality: 'high' | 'low',
+  grown: TreeGeometry[][] | null = null,
+  placed: GrassPlacing | null = null,
+): Vegetation {
   const group = new THREE.Group();
-  const grassCount = quality === 'high' ? 150_000 : 24_000;
+  const grassCount = grassCountFor(quality);
 
   const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   addWind(grassMat, 0.35);
@@ -99,9 +122,8 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   const leafMats = [leafMat(leafCluster()), leafMat(needleSpray())];
   // Shadows the shape of the leaves, not of the cards they are drawn on.
   const leafDepth = leafMats.map((m) => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: 0.45 }));
-  const trees = ([0, 1, 2] as TreeStyle[]).map((style) =>
-    Array.from({ length: TREE_VARIANTS }, (_, v) => {
-      const geo = growTree(style, v);
+  const trees = (grown ?? growAllTrees()).map((variants, style) =>
+    variants.map((geo) => {
       const wood = new THREE.InstancedMesh(geo.wood, barkMat, 48);
       const k = style === 1 ? 1 : 0;
       const leaves = new THREE.InstancedMesh(geo.leaves, leafMats[k], 48);
@@ -141,31 +163,19 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
   const up = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color();
 
-  const rebuild = () => {
-    // Grass grows in clumps, thinner on dry ground.
-    let r = rng(42);
-    let n = 0;
-    for (let tries = 0; n < grassCount && tries < grassCount * 4; tries++) {
-      const x = (r() * 2 - 1) * ISLAND_RADIUS;
-      const z = (r() * 2 - 1) * ISLAND_RADIUS;
-      if (!ground.clearAt(x, z, 0.9, 6.8)) continue;
-      const dens = fbm(x * 0.06, z * 0.06, 3);
-      if (r() > dens * 1.5) continue;
-      const h = ground.heightAt(x, z);
-      if (h < 0) continue;
-      const tall = 0.22 + r() * 0.26 + dens * 0.22;
-      q.setFromAxisAngle(up, r() * Math.PI * 2);
-      s.set(1 + r() * 0.5, tall, 1);
-      p.set(x, h, z);
-      grass.setMatrixAt(n, m4.compose(p, q, s));
-      // The colour of the ground it grows from, a little brighter, so the turf and the blades read as one.
-      ground.colorAt(x, z, h, c).multiplyScalar(1.02 + r() * 0.22);
-      grass.setColorAt(n, c);
-      n++;
-    }
-    grass.count = n;
+  /** Lay a placing of the grass onto its blades (the rest keep what they had, hidden past `count`). */
+  const layGrass = (g: GrassPlacing) => {
+    (grass.instanceMatrix.array as Float32Array).set(g.matrices.subarray(0, g.count * 16));
+    // As setColorAt would make it: white for every blade, then the colours of those placed.
+    grass.instanceColor ??= new THREE.InstancedBufferAttribute(new Float32Array(grass.instanceMatrix.count * 3).fill(1), 3);
+    (grass.instanceColor.array as Float32Array).set(g.colors.subarray(0, g.count * 3));
+    grass.count = g.count;
     grass.instanceMatrix.needsUpdate = true;
-    if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+    grass.instanceColor.needsUpdate = true;
+  };
+
+  const rebuild = (grassPlaced: GrassPlacing | null = null) => {
+    layGrass(grassPlaced ?? placeGrass(ground, grassCount));
 
     const counts = trees.map((v) => v.map(() => 0));
     for (const t of treeSpots(ground, quality)) {
@@ -187,7 +197,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
       }),
     );
 
-    r = rng(13);
+    let r = rng(13);
     let k = 0;
     for (let tries = 0; tries < 1400 && k < 70; tries++) {
       const x = (r() * 2 - 1) * (ISLAND_RADIUS + COAST_REACH); // as far as the furthest headland
@@ -225,7 +235,7 @@ export function buildVegetation(ground: Ground, quality: 'high' | 'low'): Vegeta
     flowers.instanceMatrix.needsUpdate = true;
     if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
   };
-  rebuild();
+  rebuild(placed);
 
   return {
     group,
