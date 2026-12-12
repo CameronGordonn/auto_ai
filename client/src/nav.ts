@@ -63,8 +63,11 @@ export class CameraNav {
       t0: performance.now(),
       dur: 1100,
     };
+    // Following keeps the camera on what it flew to: Murmel, or another being (#266).
+    this.followTo = follow ? to : null;
     this.setFollowing(follow);
   }
+  private followTo: (() => THREE.Vector3) | null = null;
 
   private keys = new Set<string>();
   private lastWalk = 0;
@@ -143,7 +146,7 @@ export class CameraNav {
       if (k >= 1) this.flight = null;
       return;
     }
-    const p = this.beingPos();
+    const p = this.followTo ? this.followTo() : this.beingPos();
     if (this.following && p) {
       const delta = p
         .clone()

@@ -1,8 +1,10 @@
 // "While you were away": a fast replay of the being's last 24 hours, then back to the live island (#189).
 // The timeline comes from /api/replay, which holds only public facts: places, works, things built, sleep. No speech.
 // main.ts gives it the live being and the clock each frame while it plays, and takes back the ones to show.
+// It is the day of the being whose page is open (#266): Murmel's, or another's from /api/replay?being=<id>.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { MURMEL, type BeingId } from '../../shared/beings';
 import type { AgentState, Weather } from '../../shared/types';
 import type { Replay, ReplayEvent } from '../../shared/replay';
 import { planReplay, replayStateAt, replayWeather, type Cue, type ReplayPlan } from './replay-plan';
@@ -53,6 +55,8 @@ export const clockOf = (phase: number) => {
 
 export class ReplayPlayer {
   playing = false;
+  /** Whose day it is: the being whose page was open when it loaded. */
+  being: BeingId = MURMEL;
   private data: Replay | null = null;
   private plan: ReplayPlan | null = null;
   private t = 0;
@@ -79,25 +83,41 @@ export class ReplayPlayer {
     document.body.append(this.offer, this.bar);
   }
 
-  /** Fetch the last day, then offer it (or play it at once with ?replay=1). Call once the island is built. */
-  async load(): Promise<void> {
+  /** Seen today, for each being's day on its own: Murmel's under the old key. */
+  private get seenKey() {
+    return this.being === MURMEL ? SEEN_KEY : `${SEEN_KEY}:${this.being}`;
+  }
+
+  /**
+   * Fetch a being's last day, then offer it (or play it at once with ?replay=1). Call once the island is built, and
+   * again when the page switches to another being (#266): a replay already playing ends, and its offer goes.
+   */
+  async load(being: BeingId = MURMEL): Promise<void> {
+    if (this.playing) this.finish(false);
+    this.being = being;
+    this.data = null;
+    this.offer.hidden = true;
+    let data: Replay;
     try {
-      const res = await fetch('/api/replay?hours=24');
+      const res = await fetch(being === MURMEL ? '/api/replay?hours=24' : `/api/replay?hours=24&being=${encodeURIComponent(being)}`);
       if (!res.ok) return;
-      this.data = (await res.json()) as Replay;
+      data = (await res.json()) as Replay;
     } catch {
       return;
     }
+    // The page moved on to another being while this one's day was on its way.
+    if (this.being !== being) return;
+    this.data = data;
     if (!this.data.events.length) return;
     const name = this.data.name || 'it';
     this.offer.querySelector('.go')!.textContent = `▶ See what ${name} did today`;
     if (new URLSearchParams(location.search).get('replay') === '1') this.start();
-    else this.offer.hidden = store.get(SEEN_KEY) === today();
+    else this.offer.hidden = store.get(this.seenKey) === today();
   }
 
   private dismiss() {
     this.offer.hidden = true;
-    store.set(SEEN_KEY, today());
+    store.set(this.seenKey, today());
   }
 
   start() {
@@ -152,8 +172,8 @@ export class ReplayPlayer {
     if (this.playing) this.skipping = true;
   }
 
-  /** The end: straight back to the live island. */
-  private finish() {
+  /** The end: straight back to the live island (with a word, unless the page left this being's day). */
+  private finish(say = true) {
     if (!this.playing) return;
     this.playing = false;
     this.bar.hidden = true;
@@ -161,6 +181,7 @@ export class ReplayPlayer {
     for (const p of this.pops) p.obj.removeFromParent();
     this.pops = [];
     this.host.weather(null, false);
+    if (!say) return;
     this.host.follow(false);
     toast(`That was ${this.data?.name || 'its'} day. This is the island now.`);
   }
