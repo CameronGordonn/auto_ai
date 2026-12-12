@@ -86,3 +86,69 @@ describe('ReplayPlayer and the weather', () => {
     expect(calls.at(-1)).toEqual([null, false]);
   });
 });
+
+describe("another being's day (#266)", () => {
+  let asked: string[] = [];
+  let answers: Map<string, (r: Replay) => void>;
+  const stored = new Map<string, string>();
+  beforeEach(() => {
+    asked = [];
+    answers = new Map();
+    stored.clear();
+    vi.stubGlobal('document', {
+      createElement: fakeEl,
+      querySelectorAll: () => [],
+      body: { append() {}, appendChild() {}, classList: { add() {}, remove() {} } },
+    });
+    vi.stubGlobal('addEventListener', () => {});
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v) });
+    vi.stubGlobal('performance', { now: () => 0 });
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return new Promise((r) => answers.set(url, (body) => r({ ok: true, json: async () => body })));
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const player = async () => {
+    const { ReplayPlayer } = await import('../client/src/replay');
+    return new ReplayPlayer({ world: () => null, follow() {}, weather() {} });
+  };
+  const MURMELS = '/api/replay?hours=24';
+  const ILOS = '/api/replay?hours=24&being=neighbour';
+
+  it("loads the shown being's own day, and plays it as that being's", async () => {
+    const p = await player();
+    const loading = p.load('neighbour');
+    answers.get(ILOS)!({ ...replay, name: 'Ilo' });
+    await loading;
+    expect(asked).toEqual([ILOS]);
+    expect(p.being).toBe('neighbour');
+    p.start();
+    expect(p.playing).toBe(true);
+    // Seen today for Ilo's day only: Murmel's is still offered.
+    expect([...stored.keys()]).toEqual(['replaySeen:neighbour']);
+  });
+
+  it('drops a day that arrives after the page moved to another being, and ends one playing without a word', async () => {
+    const p = await player();
+    const murmels = p.load();
+    answers.get(MURMELS)!(replay);
+    await murmels;
+    p.start();
+    expect(p.playing).toBe(true);
+    const ilos = p.load('neighbour'); // the visitor opens Ilo's page mid-replay
+    expect(p.playing).toBe(false);
+    const back = p.load(); // and back to Murmel's before Ilo's day arrives
+    answers.get(ILOS)!({ ...replay, name: 'Ilo' });
+    await ilos;
+    expect(p.being).toBe('murmel');
+    p.start();
+    expect(p.playing).toBe(false); // Ilo's late answer was not kept; Murmel's isn't here yet
+    answers.get(MURMELS)!(replay);
+    await back;
+    p.start();
+    expect(p.playing).toBe(true);
+  });
+});

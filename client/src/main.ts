@@ -194,9 +194,9 @@ function hearer(): string {
   return hearerOf(nav.following, { x: t.x, z: t.z }, m, others);
 }
 /** Fly to another being (#187) and look at it, without following: Find and the tag still go to Murmel. */
-function flyToOther(id: string) {
+function flyToOther(id: string, distance?: number, follow = false) {
   const o = othersShown.get(id);
-  if (o) nav.flyTo(() => o.creature.group.position.clone(), THREE.MathUtils.clamp(o.creature.radius * 4.5, 8, 14), false);
+  if (o) nav.flyTo(() => o.creature.group.position.clone(), distance ?? THREE.MathUtils.clamp(o.creature.radius * 4.5, 8, 14), follow);
 }
 const shownPos = new THREE.Vector3();
 let shownHeading = 0;
@@ -445,7 +445,8 @@ sizeMap();
 let liveWeather: Weather | null = null;
 const replay = new ReplayPlayer({
   world: () => world,
-  follow: (on) => nav.findBeing(on ? 30 : near()),
+  // The camera stays with the being whose day it is (#266).
+  follow: (on) => (replay.being === MURMEL ? nav.findBeing(on ? 30 : near()) : flyToOther(replay.being, on ? 30 : undefined, on)),
   weather: (w, fast) => world?.setWeather(w ?? liveWeather, fast),
 });
 
@@ -584,6 +585,8 @@ function selectBeing(id: string, fly = true) {
   feed.scrollTop = feed.scrollHeight;
   renderPanel(body);
   void loadWallet();
+  // Its own day to replay (#266).
+  if (world && replay.being !== id) void replay.load(id);
   if (activeTab() === 'journal') void loadJournal();
   if (activeTab() === 'beliefs') void loadBeliefs();
   if (activeTab() === 'studio') void loadStudio();
@@ -940,7 +943,7 @@ function firstSnapshot(s: WorldSnapshot) {
       controls.target.set(0, 0, 0);
       // To the being whose page is open: another's, when the address or a shared work asked for it (#266).
       setTimeout(() => (shownBeing() === MURMEL ? nav.findBeing(near(1.15)) : flyToOther(shownBeing())), 400);
-      void replay.load();
+      void replay.load(shownBeing());
       onSnapshot(s);
       const waiting = held ?? [];
       held = null;
@@ -1301,7 +1304,11 @@ renderer.setAnimationLoop((ts) => {
   const dt = Math.min(timer.getDelta(), 0.1);
   const t = timer.getElapsed();
   // While the replay plays, the being and clock shown are the replayed ones; `agent` stays the live being (the chat uses it).
-  const [shownAgent, shownPhase] = agent && replay.playing ? replay.frame(agent, dayPhase) : [agent, dayPhase];
+  // It is Murmel's day, or another being's (#266): then that being is the one replayed, and Murmel is out of the picture.
+  const replaying = replay.playing ? replay.being : null;
+  const replayBase = replaying && replaying !== MURMEL ? (othersShown.get(replaying)?.body ?? agent) : replaying ? agent : null;
+  const [replayed, shownPhase] = replayBase ? replay.frame(replayBase, dayPhase) : [null, dayPhase];
+  const shownAgent = replaying === MURMEL ? replayed : agent;
   if (world && shownAgent && creature) {
     // Awake between journeys, it potters about its place (wander.ts); it glides between that and its route. Not in a
     // replay: those positions are on the replay's clock, so it is shown just where the replay has it.
@@ -1361,9 +1368,12 @@ renderer.setAnimationLoop((ts) => {
       creature.body.scale.y *= use.squash;
     }
     creature.setNight(world.night());
-    // Other beings stand where the server has them; live only, as a replay is Murmel's alone.
-    for (const { body: b, creature: c } of othersShown.values()) {
-      c.group.visible = live && b.mode !== 'unborn';
+    // Only the being whose day is replayed is in it.
+    creature.group.visible = !replaying || replaying === MURMEL;
+    // Other beings stand where the server has them, live; in a replay of one's own day, it is where the replay has it.
+    for (const [id, { body: real, creature: c }] of othersShown) {
+      const b = replaying === id && replayed ? replayed : real;
+      c.group.visible = (!replaying || replaying === id) && b.mode !== 'unborn';
       if (!c.group.visible) continue;
       const sleeping = b.mode !== 'awake';
       c.group.position.set(b.position[0], Math.max(world.heightAt(b.position[0], b.position[2]), -0.2) + c.rideHeight, b.position[2]);
@@ -1376,9 +1386,10 @@ renderer.setAnimationLoop((ts) => {
       themeClock = t;
       syncTheme(world.night());
     }
-    marker.visible = shownAgent.mode !== 'unborn';
+    // Murmel's ring and shadow go with it: out of another being's replay.
+    marker.visible = shownAgent.mode !== 'unborn' && creature.group.visible;
     marker.position.set(shownPos.x, groundY + 0.06, shownPos.z);
-    creatureShadow.mesh.visible = shownAgent.mode !== 'unborn';
+    creatureShadow.mesh.visible = shownAgent.mode !== 'unborn' && creature.group.visible;
     creatureShadow.place(shownPos.x, shownPos.z, groundAt, creature.group.position.y, world.night());
     wisp.visible = !walker.active && !nav.following && nav.walkedRecently();
     if (wisp.visible) {
