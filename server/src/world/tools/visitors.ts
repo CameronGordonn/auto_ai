@@ -101,14 +101,20 @@ export const visitorTools: Tool[] = [
       strict: false,
       input_schema: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: str('visitor name') } },
     },
-    run: ({ world, memory, now, input }) => {
+    run: ({ world, being, memory, now, input }) => {
       const who = String(input.name ?? '').trim();
       const v = world.visitor(who);
       const mems = memory.recall(who, 6, now).map((m) => `- ${m.text}`);
       if (!v && !mems.length) return okr(`you do not remember anyone called "${who}"`);
       const days = (t: number) => `${Math.max(0, Math.round((now - t) / 86400_000))} days ago`;
+      // The island keeps one record of each visitor. Murmel's words are as they were; another being hears it as the
+      // island's, since the offerings and gifts it counts were mostly not its own (#266).
+      const gifts =
+        being === MURMEL
+          ? `gave you ${v?.giftsGiven} things, you gave them ${v?.giftsReceived}`
+          : `left ${v?.giftsGiven} offerings on the island, and the beings here gave them ${v?.giftsReceived} gifts`;
       const facts = v
-        ? `${v.name}: first seen ${days(v.firstSeen)}, last seen ${days(v.lastSeen)}, ${v.visits} visits, ${v.messages} messages, gave you ${v.giftsGiven} things, you gave them ${v.giftsReceived}.${world.present.has(v.name.toLowerCase()) ? ' They are here now.' : ''}`
+        ? `${v.name}: first seen ${days(v.firstSeen)}, last seen ${days(v.lastSeen)}, ${v.visits} visits, ${v.messages} messages, ${gifts}.${world.present.has(v.name.toLowerCase()) ? ' They are here now.' : ''}`
         : `No record of ${who} visiting.`;
       return okr(`${facts}\nMemories:\n${mems.join('\n') || '- none'}`);
     },

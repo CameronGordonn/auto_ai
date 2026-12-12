@@ -99,7 +99,8 @@ export const FEATURE_TOOLS: Readonly<Record<Feature, readonly string[]>> = {
   projects: ['start_project', 'advance_project', 'set_aside_project'],
   abilities: ['propose_ability', 'perform_ritual'],
   visitors: ['give_gift', 'recall_visitor'],
-  reshape: ['found_place', 'redesign_landmark', 'lay_path', 'dismantle', 'name_place', 'exhibit'],
+  reshape: ['found_place', 'redesign_landmark', 'lay_path', 'dismantle', 'name_place'],
+  gallery: ['exhibit'],
   shop: ['propose_release', 'check_shop', 'set_price', 'propose_bundle', 'propose_support'],
   social: ['post_update', 'reply_to_mention'],
 };
@@ -112,7 +113,7 @@ const FEATURE_OF = new Map<string, Feature>(
  * these. Each step of #266 adds its feature here with what it needs (its own projects, ability book, shop listings...);
  * until then that feature's tools stay Murmel's whatever the settings say.
  */
-export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities']);
+export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities', 'visitors', 'reshape']);
 
 const NO_FEATURES: ReadonlySet<Feature> = new Set();
 

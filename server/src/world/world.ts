@@ -125,6 +125,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 /** Who made or planted a thing (#187): Murmel unless it says another being. */
 export const ownerOf = (x: { by?: BeingId }): BeingId => x.by ?? MURMEL;
+/** The being that founded a place (#266): Murmel for every place founded before there were others. */
+export const founderOf = (l: { foundedBy?: BeingId }): BeingId => l.foundedBy ?? MURMEL;
 
 /**
  * Whether a being perceives an item (#187). Every item from before there was a second being, and every one that
@@ -446,8 +448,9 @@ export class World {
     return null;
   }
 
-  foundedPlaces(): Location[] {
-    return [...this.locations.values()].filter((l) => l.foundedAt);
+  /** The places founded on the island; with `being`, only those it founded (#266). */
+  foundedPlaces(being?: BeingId): Location[] {
+    return [...this.locations.values()].filter((l) => l.foundedAt && (being === undefined || founderOf(l) === being));
   }
 
   /** Adds a new place, joined by a path to `fromId`. */
@@ -461,16 +464,19 @@ export class World {
     return this.loc(loc.id);
   }
 
-  layPath(x: string, y: string, now = Date.now()): void {
+  layPath(x: string, y: string, now = Date.now(), being: BeingId = MURMEL): void {
     this.connect(x, y);
-    const paths = kvGet<Array<[string, string, number]>>(this.db, 'paths') ?? [];
-    paths.push([x, y, now]);
+    const paths = kvGet<Array<[string, string, number, BeingId?]>>(this.db, 'paths') ?? [];
+    paths.push(being === MURMEL ? [x, y, now] : [x, y, now, being]);
     kvSet(this.db, 'paths', paths);
     this.worldChanged();
   }
 
-  pathsLaidSince(t: number): number {
-    return (kvGet<Array<[string, string, number]>>(this.db, 'paths') ?? []).filter((p) => (p[2] ?? 0) >= t).length;
+  /** Paths laid since `t`; with `being`, only those it laid (#266: each being has its own day's share). */
+  pathsLaidSince(t: number, being?: BeingId): number {
+    return (kvGet<Array<[string, string, number, BeingId?]>>(this.db, 'paths') ?? []).filter(
+      (p) => (p[2] ?? 0) >= t && (being === undefined || (p[3] ?? MURMEL) === being),
+    ).length;
   }
 
   /** Replace a founded place's centerpiece. */
@@ -556,7 +562,19 @@ export class World {
     return kvGet<Record<string, number>>(this.db, 'placeRenamedAt')?.[id];
   }
 
-  renamePlace(id: string, name: string, now = Date.now()): void {
+  /**
+   * Whose a place's name is (#266): the being that last renamed it, or else its founder. An original place that was
+   * never renamed has the island's own name, `undefined`, which any being may change.
+   */
+  namerOf(id: string): BeingId | undefined {
+    const by = kvGet<Record<string, BeingId>>(this.db, 'placeRenamedBy')?.[id];
+    if (by) return by;
+    if (this.renamedAt(id)) return MURMEL; // renamed before names had owners: only Murmel could
+    const l = this.loc(id);
+    return l.foundedAt ? founderOf(l) : undefined;
+  }
+
+  renamePlace(id: string, name: string, now = Date.now(), being: BeingId = MURMEL): void {
     const l = this.loc(id);
     this.locations.set(id, { ...l, name });
     if (l.foundedAt) this.persistPlaces();
@@ -566,6 +584,9 @@ export class World {
     const at = kvGet<Record<string, number>>(this.db, 'placeRenamedAt') ?? {};
     at[id] = now;
     kvSet(this.db, 'placeRenamedAt', at);
+    const by = kvGet<Record<string, BeingId>>(this.db, 'placeRenamedBy') ?? {};
+    by[id] = being;
+    kvSet(this.db, 'placeRenamedBy', by);
     this.worldChanged();
   }
 

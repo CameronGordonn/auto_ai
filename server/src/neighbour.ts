@@ -59,7 +59,8 @@ export function setUpBeing(
   const { id } = plan;
   const now = opts.now ?? Date.now();
   if (!plan.public) world.hidden.add(id);
-  world.features.set(id, plan.features);
+  // A hidden being doesn't reshape the island everyone sees: the places, paths and names it would change are public.
+  world.features.set(id, plan.public ? plan.features : new Set([...plan.features].filter((f) => f !== 'reshape')));
   if (!plan.enabled) {
     const a = world.beings.get(id);
     if (a) {

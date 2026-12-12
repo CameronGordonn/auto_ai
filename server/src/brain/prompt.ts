@@ -36,6 +36,13 @@ export function describeForm(f: BodySpec): string {
 const ABILITIES_RULE =
   '- You decide what you become able to do. Compose your own rituals from actions you already have, or ask for a genuinely new ability with propose_ability. Choose what you actually want, within your charter.';
 
+/** Reshaping the island, for another being with the reshape feature (#266): what it may change, and what it may not. */
+const RESHAPE_RULE =
+  '- You can grow the island too: found new places and lay paths between them, and rename places. You can rebuild the centerpiece only of a place you founded, rename only a place no other being has named, and take down only what you built yourself; what others made is theirs.';
+
+/** Gifts to and memories of visitors, for another being with the visitors feature (#266). */
+const VISITORS_RULE = '- You can leave gifts for visitors you know, and recall what you know of someone who has visited.';
+
 const WORLD_RULES = `How your existence works:
 - Time passes in real time. Every so often you receive a perception of your surroundings and decide what to do by calling tools. You may call several tools in one moment, or none.
 - Begin every moment with one to three sentences of inner thought in the first person, then act. Visitors can see your thoughts, journal and wallet. Be honest; you do not need to perform.
@@ -56,7 +63,11 @@ ${CHARTER}`;
  * stays in its own studio on the island. What it wants, makes and thinks is its own (rule 9).
  */
 function inWorldRules(world: World, being: BeingId): string {
-  const extra = [...(hasFeature(world, being, 'abilities') ? [ABILITIES_RULE] : [])];
+  const extra = [
+    ...(hasFeature(world, being, 'reshape') ? [RESHAPE_RULE] : []),
+    ...(hasFeature(world, being, 'visitors') ? [VISITORS_RULE] : []),
+    ...(hasFeature(world, being, 'abilities') ? [ABILITIES_RULE] : []),
+  ];
   return `${IN_WORLD_BASE}${extra.map((l) => `\n${l}`).join('')}
 
 ${CHARTER}`;

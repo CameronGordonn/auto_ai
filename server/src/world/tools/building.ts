@@ -19,7 +19,7 @@ import {
 } from '../world.js';
 import { NO_LINKS, fail, okr, str, type Tool } from './tool.js';
 import { MURMEL } from '../../../../shared/beings.js';
-import { ownerOf } from '../world.js';
+import { founderOf, ownerOf } from '../world.js';
 import { holds } from './being.js';
 
 export const FOUND_ENERGY_COST = 0.35;
@@ -193,7 +193,8 @@ export const buildingTools: Tool[] = [
       if ([...world.locations.values()].some((l) => l.name.toLowerCase() === pname.toLowerCase()))
         return fail('a place already has that name');
       if (world.locations.size >= MAX_PLACES) return fail('the island is full; redesign or rename places instead');
-      const last = Math.max(0, ...world.foundedPlaces().map((l) => l.foundedAt ?? 0));
+      // Each being's own pace (#266): another founding a place doesn't make it wait.
+      const last = Math.max(0, ...world.foundedPlaces(being).map((l) => l.foundedAt ?? 0));
       if (now - last < FOUND_COOLDOWN_MS)
         return fail(
           `you founded a place recently; you can found another in ${Math.ceil((FOUND_COOLDOWN_MS - (now - last)) / 3600_000)} hours`,
@@ -218,6 +219,7 @@ export const buildingTools: Tool[] = [
         description,
         position: [spot[0], 0, spot[1]],
         foundedAt: now,
+        ...(being !== MURMEL ? { foundedBy: being } : {}),
         ground,
         landmark: d.design,
       });
@@ -246,9 +248,11 @@ export const buildingTools: Tool[] = [
         properties: { landmark: partsSchema(LANDMARK_LIMITS) },
       },
     },
-    run: ({ world, now, agent: a, input, name }) => {
+    run: ({ world, being, now, agent: a, input, name }) => {
       const here = world.loc(a.locationId);
-      if (!here.foundedAt || a.travel) return fail('you can only redesign the centerpiece of a place you founded, while you are there');
+      // Only its own founder rebuilds a place's centerpiece (#266): no being undoes another's work.
+      if (!here.foundedAt || founderOf(here) !== being || a.travel)
+        return fail('you can only redesign the centerpiece of a place you founded, while you are there');
       const last = here.redesignedAt ?? here.foundedAt;
       if (now - last < REDESIGN_COOLDOWN_MS) return fail('you changed this place recently; let it settle for a day');
       const d = validateDesign(input.landmark, LANDMARK_LIMITS);
@@ -274,7 +278,7 @@ export const buildingTools: Tool[] = [
         properties: { to_location_id: str('id of the place') },
       },
     },
-    run: ({ world, now, agent: a, input, name }) => {
+    run: ({ world, being, now, agent: a, input, name }) => {
       const to = String(input.to_location_id ?? '');
       const here = world.loc(a.locationId);
       if (a.travel) return fail('stop somewhere first');
@@ -285,8 +289,8 @@ export const buildingTools: Tool[] = [
       if (dist > MAX_PATH_LENGTH) return fail(`${there.name} is too far (${Math.round(dist)} m; at most ${MAX_PATH_LENGTH})`);
       if (here.neighbors.length >= MAX_NEIGHBORS || there.neighbors.length >= MAX_NEIGHBORS)
         return fail('one of these places already has as many paths as it can hold');
-      if (world.pathsLaidSince(now - 86400_000) >= MAX_PATHS_PER_DAY) return fail('you have laid enough paths today');
-      world.layPath(here.id, to, now);
+      if (world.pathsLaidSince(now - 86400_000, being) >= MAX_PATHS_PER_DAY) return fail('you have laid enough paths today');
+      world.layPath(here.id, to, now, being);
       world.emit({ type: 'built', actor: 'agent', text: `${name} lays a path from ${here.name} to ${there.name}.` });
       return okr(`a path now joins ${here.name} and ${there.name}`);
     },
@@ -303,9 +307,11 @@ export const buildingTools: Tool[] = [
         properties: { structure_id: str('id of the structure') },
       },
     },
-    run: ({ world, agent: a, input, name }) => {
+    run: ({ world, being, agent: a, input, name }) => {
       const st = world.structures.get(String(input.structure_id ?? ''));
       if (!st || st.locationId !== a.locationId) return fail('there is no such structure here');
+      // Only what it built itself (#266): no being takes down another's work.
+      if (ownerOf(st) !== being) return fail('you can only take down what you built yourself');
       world.structures.delete(st.id);
       world.standClear();
       world.worldChanged();
@@ -378,7 +384,7 @@ export const buildingTools: Tool[] = [
       },
     },
     publicText: true,
-    run: ({ world, memory, now, agent: a, input, name }) => {
+    run: ({ world, being, memory, now, agent: a, input, name }) => {
       const newName = String(input.name ?? '')
         .trim()
         .replace(/\s+/g, ' ')
@@ -386,10 +392,13 @@ export const buildingTools: Tool[] = [
       if (newName.length < 2) return fail('the name is too short');
       if (NO_LINKS.test(newName)) return fail('no links or addresses in the world');
       const here = world.loc(a.locationId);
+      // A name another being gave stays theirs (#266); the island's own first names are anyone's.
+      const namer = world.namerOf(here.id);
+      if (namer !== undefined && namer !== being) return fail('another being named this place; that name is theirs to change');
       const last = world.renamedAt(here.id);
       if (last && now - last < RENAME_COOLDOWN_MS) return fail('this place was renamed recently; let the name settle');
       const old = here.name;
-      world.renamePlace(here.id, newName, now);
+      world.renamePlace(here.id, newName, now, being);
       world.emit({ type: 'action', actor: 'agent', text: `${name} names ${old} "${newName}".` });
       memory.add('event', `I named the place that was called ${old} "${newName}".`, 6, now);
       return okr(`this place is now called ${newName}`);
