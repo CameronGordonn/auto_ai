@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { footprint, type XZ } from '../../shared/spots';
 import type { AgentState, BeingBody, ClientMessage, Item, ServerMessage, Weather, WorldEvent, WorldSnapshot } from '../../shared/types';
-import { castOf, formKey, hearerOf } from './beings';
+import { applyMoves, castOf, formKey, hearerOf } from './beings';
 import { audioReady, enableAudio, playScore, type Score } from './music';
 import { buildCreature, type Creature } from './creature/builder';
 import { contactShadow } from './creature/shadow';
@@ -693,16 +693,12 @@ let held: ServerMessage[] | null = null;
 
 function take(m: ServerMessage) {
   if (m.type === 'snapshot') onSnapshot(m.snapshot);
-  else if (m.type === 'agent') {
-    const cast = castOf(m);
-    agent = cast.main;
-    syncOthers(cast.others);
-    dayPhase = m.dayPhase;
-    islandClock.observe(m.dayPhase, performance.now());
-    liveWeather = m.weather;
-    if (!replay.playing) world?.setWeather(m.weather);
-    ensureCreature(agent);
-    renderAgent(agent);
+  else if (m.type === 'moves') {
+    // Between full updates, only how the beings moved: laid over the last full update, then drawn the same way.
+    if (lastFull) onAgent({ ...lastFull, beings: applyMoves(lastFull.beings, m.beings), dayPhase: m.dayPhase });
+  } else if (m.type === 'agent') {
+    lastFull = m;
+    onAgent(m);
   } else if (m.type === 'items') world?.setItems(m.items as Item[]);
   else if (m.type === 'world') {
     world?.syncLocations(m.locations);
@@ -750,6 +746,22 @@ function warmUp() {
   setTimeout(show, 20_000);
 }
 
+/** A full update of the beings, or the last one with their moves laid over it. */
+function onAgent(m: Extract<ServerMessage, { type: 'agent' }>) {
+  const cast = castOf(m);
+  agent = cast.main;
+  syncOthers(cast.others);
+  dayPhase = m.dayPhase;
+  islandClock.observe(m.dayPhase, performance.now());
+  liveWeather = m.weather;
+  if (!replay.playing) world?.setWeather(m.weather);
+  ensureCreature(agent);
+  renderAgent(agent);
+}
+
+/** The last full update of the beings, which 'moves' messages are laid over. */
+let lastFull: Extract<ServerMessage, { type: 'agent' }> | null = null;
+
 /**
  * The first snapshot (#249): show the panel and the welcome card at once, in the panel's part of the screen, while
  * the island's part says it is waking. Let the page paint them, then build the island (which holds the page for a few
@@ -789,6 +801,7 @@ function firstSnapshot(s: WorldSnapshot) {
 }
 
 function onSnapshot(s: WorldSnapshot) {
+  lastFull = { type: 'agent', beings: s.beings, agent: s.agent, dayPhase: s.dayPhase, weather: s.weather };
   if (!world) return firstSnapshot(s);
   minimap.setLocations(s.locations);
   world.syncLocations(s.locations);

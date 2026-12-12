@@ -2,7 +2,7 @@
 // its camera, name tag, shadow and replay, and draws any others as plain creatures where they are. A server from
 // before the list sends only `agent`, which is Murmel.
 import { MURMEL } from '../../shared/beings';
-import type { AgentState, BeingBody } from '../../shared/types';
+import type { AgentState, BeingBody, BeingMove } from '../../shared/types';
 
 export interface Cast {
   /** The being the page follows. */
@@ -15,6 +15,17 @@ export function castOf(m: { beings?: BeingBody[]; agent: AgentState }): Cast {
   const list = m.beings ?? [];
   const main = list.find((b) => b.id === MURMEL) ?? m.agent;
   return { main, others: list.filter((b) => b.id !== MURMEL) };
+}
+
+/** The beings as last fully sent, with how each has moved since (a 'moves' message) laid over them. */
+export function applyMoves(beings: BeingBody[], moves: BeingMove[]): BeingBody[] {
+  const by = new Map(moves.map((m) => [m.id, m]));
+  return beings.map((b) => {
+    const m = by.get(b.id);
+    if (!m) return b;
+    const travel = b.travel && m.legProgress !== undefined ? { ...b.travel, legProgress: m.legProgress } : b.travel;
+    return { ...b, position: m.position, heading: m.heading, needs: m.needs, travel };
+  });
 }
 
 /** A drawn creature's key: rebuilt only when its body's form changes. */
