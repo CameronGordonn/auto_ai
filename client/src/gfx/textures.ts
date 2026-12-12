@@ -18,48 +18,138 @@ function texture(c: HTMLCanvasElement, repeat: number, color = true): THREE.Canv
   return t;
 }
 
-/** Tileable value noise: sample on a torus so the edges match. */
-function tile(x: number, y: number, size: number, scale: number, octaves = 4): number {
-  const a = (x / size) * Math.PI * 2;
-  const b = (y / size) * Math.PI * 2;
-  return fbm(Math.cos(a) * scale + 40, Math.sin(a) * scale + Math.cos(b) * scale * 0.7 + Math.sin(b) * scale * 0.7, octaves);
+/**
+ * Tileable value noise over a size × size grid, sampled on a torus so the edges match. Each column's and row's sines
+ * and cosines are worked out once, not for every pixel.
+ */
+function tileGrid(size: number, scale: number, octaves: number): Float64Array {
+  // Around the torus: by column, where x samples (its noise x, and its part of the noise y); by row, y's parts.
+  const colX = new Float64Array(size);
+  const colY = new Float64Array(size);
+  const rowCos = new Float64Array(size);
+  const rowSin = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    const t = (i / size) * Math.PI * 2;
+    colX[i] = Math.cos(t) * scale + 40;
+    colY[i] = Math.sin(t) * scale;
+    rowCos[i] = Math.cos(t) * scale * 0.7;
+    rowSin[i] = Math.sin(t) * scale * 0.7;
+  }
+  const grid = new Float64Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) grid[y * size + x] = fbm(colX[x], colY[x] + rowCos[y] + rowSin[y], octaves);
+  return grid;
 }
 
 /** Value noise that repeats every `period` cells, so a texture made from it tiles without seams or swirls. */
 function periodicNoise(x: number, y: number, period: number, seed: number): number {
-  const h = (i: number, j: number) => {
-    let n = Math.imul(((i % period) + period) % period, 374761393) + Math.imul(((j % period) + period) % period, 668265263) + seed;
-    n = Math.imul(n ^ (n >>> 13), 1274126177);
-    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-  };
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const fx = x - xi;
   const fy = y - yi;
   const u = fx * fx * (3 - 2 * fx);
   const v = fy * fy * (3 - 2 * fy);
-  const a = h(xi, yi);
-  const b = h(xi + 1, yi);
-  const c = h(xi, yi + 1);
-  const d = h(xi + 1, yi + 1);
+  const a = cellHash(xi, yi, period, seed);
+  const b = cellHash(xi + 1, yi, period, seed);
+  const c = cellHash(xi, yi + 1, period, seed);
+  const d = cellHash(xi + 1, yi + 1, period, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-let grain: THREE.CanvasTexture | null = null;
-/** Fine light/dark grain multiplied over the ground's colours: soft clumps and speckle, like turf seen from above. */
-export function groundGrain(): THREE.CanvasTexture {
-  if (grain) return grain;
+/** The value of one cell of periodicNoise's lattice, in [0, 1). */
+function cellHash(i: number, j: number, period: number, seed: number): number {
+  let n = Math.imul(((i % period) + period) % period, 374761393) + Math.imul(((j % period) + period) % period, 668265263) + seed;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+// The pixel loops below write each byte straight into the image (no array, vector or closure per pixel): the same
+// numbers as before, about twice as fast, and far less garbage at startup. They are pure, so tests can compare them.
+
+/** The ground grain's pixels (RGBA, 256 × 256). */
+export function groundPixels(): Uint8ClampedArray {
   const size = 256;
-  const [c, ctx, img] = canvas(size);
+  const data = new Uint8ClampedArray(size * size * 4);
   const r = rng(11);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const clumps = periodicNoise(x / 16, y / 16, size / 16, 7) * 0.5 + periodicNoise(x / 8, y / 8, size / 8, 3) * 0.3;
       const n = clumps + r() * 0.35;
       const v = Math.round(255 * Math.min(1, 0.74 + n * 0.26));
-      img.data.set([v, v, Math.round(v * 0.96), 255], (y * size + x) * 4);
+      const i = (y * size + x) * 4;
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = Math.round(v * 0.96);
+      data[i + 3] = 255;
     }
   }
+  return data;
+}
+
+/** A tileable-noise normal map's pixels (RGBA, size × size). */
+export function normalPixels(scale: number, strength: number, size: number): Uint8ClampedArray {
+  const h = Float32Array.from(tileGrid(size, scale, 3));
+  const at = (xx: number, yy: number) => h[((yy + size) % size) * size + ((xx + size) % size)];
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength * scale;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength * scale;
+      // (-dx, -dy, 1) normalised, as THREE.Vector3.normalize does it: times 1 / length.
+      const inv = 1 / (Math.sqrt(-dx * -dx + -dy * -dy + 1 * 1) || 1);
+      const i = (y * size + x) * 4;
+      data[i] = (-dx * inv * 0.5 + 0.5) * 255;
+      data[i + 1] = (-dy * inv * 0.5 + 0.5) * 255;
+      data[i + 2] = (1 * inv * 0.5 + 0.5) * 255;
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/** The wood grain's pixels (RGBA, 256 × 256). */
+export function woodPixels(): Uint8ClampedArray {
+  const size = 256;
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warp = noise2(x * 0.02, y * 0.08) * 6;
+      const rings = Math.sin((x * 0.11 + warp) * 2.2) * 0.5 + 0.5;
+      const v = 0.72 + rings * 0.18 + noise2(x * 0.4, y * 0.02) * 0.1;
+      const g = Math.round(255 * v);
+      const i = (y * size + x) * 4;
+      data[i] = g;
+      data[i + 1] = Math.round(g * 0.96);
+      data[i + 2] = Math.round(g * 0.9);
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/** The stone speckle's pixels (RGBA, 256 × 256). */
+export function stonePixels(): Uint8ClampedArray {
+  const size = 256;
+  const data = new Uint8ClampedArray(size * size * 4);
+  const r = rng(5);
+  const grain = tileGrid(size, 4, 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const v = 0.72 + grain[y * size + x] * 0.22 + (r() - 0.5) * 0.1;
+      const g = Math.round(255 * Math.min(1, v));
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = g;
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
+let grain: THREE.CanvasTexture | null = null;
+/** Fine light/dark grain multiplied over the ground's colours: soft clumps and speckle, like turf seen from above. */
+export function groundGrain(): THREE.CanvasTexture {
+  if (grain) return grain;
+  const [c, ctx, img] = canvas(256);
+  img.data.set(groundPixels());
   ctx.putImageData(img, 0, 0);
   grain = texture(c, 90);
   return grain;
@@ -71,18 +161,8 @@ export function noiseNormal(scale = 5, strength = 2.5, size = 256): THREE.Canvas
   const key = `${scale}|${strength}|${size}`;
   const cached = normalCache.get(key);
   if (cached) return cached;
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = tile(x, y, size, scale, 3);
   const [c, ctx, img] = canvas(size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const at = (xx: number, yy: number) => h[((yy + size) % size) * size + ((xx + size) % size)];
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength * scale;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength * scale;
-      const n = new THREE.Vector3(-dx, -dy, 1).normalize();
-      img.data.set([(n.x * 0.5 + 0.5) * 255, (n.y * 0.5 + 0.5) * 255, (n.z * 0.5 + 0.5) * 255, 255], (y * size + x) * 4);
-    }
-  }
+  img.data.set(normalPixels(scale, strength, size));
   ctx.putImageData(img, 0, 0);
   const t = texture(c, 1, false);
   normalCache.set(key, t);
@@ -93,17 +173,8 @@ let wood: THREE.CanvasTexture | null = null;
 /** Pale wood grain; materials tint it with their color. */
 export function woodGrain(): THREE.CanvasTexture {
   if (wood) return wood;
-  const size = 256;
-  const [c, ctx, img] = canvas(size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const warp = noise2(x * 0.02, y * 0.08) * 6;
-      const rings = Math.sin((x * 0.11 + warp) * 2.2) * 0.5 + 0.5;
-      const v = 0.72 + rings * 0.18 + noise2(x * 0.4, y * 0.02) * 0.1;
-      const g = Math.round(255 * v);
-      img.data.set([g, Math.round(g * 0.96), Math.round(g * 0.9), 255], (y * size + x) * 4);
-    }
-  }
+  const [c, ctx, img] = canvas(256);
+  img.data.set(woodPixels());
   ctx.putImageData(img, 0, 0);
   wood = texture(c, 1);
   return wood;
@@ -113,16 +184,8 @@ let stone: THREE.CanvasTexture | null = null;
 /** Speckled stone; tinted by the material color. */
 export function stoneGrain(): THREE.CanvasTexture {
   if (stone) return stone;
-  const size = 256;
-  const [c, ctx, img] = canvas(size);
-  const r = rng(5);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const v = 0.72 + tile(x, y, size, 4) * 0.22 + (r() - 0.5) * 0.1;
-      const g = Math.round(255 * Math.min(1, v));
-      img.data.set([g, g, g, 255], (y * size + x) * 4);
-    }
-  }
+  const [c, ctx, img] = canvas(256);
+  img.data.set(stonePixels());
   ctx.putImageData(img, 0, 0);
   stone = texture(c, 1);
   return stone;
