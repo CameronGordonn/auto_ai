@@ -95,6 +95,14 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 #panel-close { color: var(--muted); }
 #panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
 #self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
+/* Whose page the panel shows (#264): Murmel's, or the neighbour's. */
+#beings { display: flex; gap: 6px; margin: -4px 0 8px; }
+#beings button {
+  font: inherit; font-size: 14px; line-height: 1.2; padding: 3px 12px; cursor: pointer; border-radius: 4px;
+  border: 1px solid var(--line); background: none; color: var(--muted);
+}
+#beings button:hover { color: var(--ink); }
+#beings button.active { color: var(--ink); border-color: var(--accent); }
 #status-line { font-size: 15px; font-style: italic; color: var(--muted); }
 #mode-badge { color: var(--ink); }
 #needs { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }

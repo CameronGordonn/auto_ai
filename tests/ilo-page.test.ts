@@ -1,0 +1,138 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MURMEL, NEIGHBOUR } from '../shared/beings';
+import { forShown, forThisBeing, hasTab, inStream, showBeing, shownBeing } from '../client/src/panel/whose';
+
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+// #264: the panel shows Murmel's page, or the neighbour's (Ilo), from the routes that already answer for it (#218).
+describe('whose page the panel shows', () => {
+  afterEach(() => showBeing(MURMEL));
+
+  it("asks Murmel's routes as they always were, and another being's with ?being=", () => {
+    expect(forShown('/api/journal', MURMEL)).toBe('/api/journal');
+    expect(forShown('/api/journal', NEIGHBOUR)).toBe('/api/journal?being=neighbour');
+    expect(forShown('/api/digest?day=2026-12-01', NEIGHBOUR)).toBe('/api/digest?day=2026-12-01&being=neighbour');
+    showBeing(NEIGHBOUR);
+    expect(forShown('/api/mind')).toBe('/api/mind?being=neighbour');
+  });
+
+  it("gives another being only the tabs it has: no Studio, Posts or Abilities, which are Murmel's", () => {
+    for (const t of ['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities']) expect(hasTab(t, MURMEL)).toBe(true);
+    expect(['feed', 'journal', 'beliefs', 'studio', 'posts', 'abilities'].filter((t) => hasTab(t, NEIGHBOUR))).toEqual([
+      'feed',
+      'journal',
+      'beliefs',
+    ]);
+  });
+
+  it("keeps the whole stream on Murmel's page, as before, and only its own lines on another's", () => {
+    expect(inStream(undefined, MURMEL)).toBe(true);
+    expect(inStream(NEIGHBOUR, MURMEL)).toBe(true);
+    expect(inStream(NEIGHBOUR, NEIGHBOUR)).toBe(true);
+    expect(inStream(undefined, NEIGHBOUR)).toBe(false); // Murmel's lines and the island's
+  });
+
+  it('drops a page that arrives after the visitor switched beings, so it never lands on the wrong page', async () => {
+    let answer!: (v: string) => void;
+    const pending = forThisBeing((id) => new Promise<string>((r) => (answer = (v) => r(`${v} for ${id}`))));
+    showBeing(NEIGHBOUR);
+    answer('journal');
+    expect(await pending).toBeNull();
+    expect(await forThisBeing(async (id) => id)).toEqual({ value: NEIGHBOUR });
+    expect(shownBeing()).toBe(NEIGHBOUR);
+  });
+});
+
+describe("the panel's pages for another being", () => {
+  const els = new Map<string, { innerHTML: string; addEventListener: () => void }>();
+  const asked: string[] = [];
+  beforeEach(() => {
+    els.clear();
+    asked.length = 0;
+    vi.stubGlobal('document', {
+      getElementById: (id: string) => {
+        if (!els.has(id)) els.set(id, { innerHTML: '', addEventListener: () => {} });
+        return els.get(id);
+      },
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      const body = url.startsWith('/api/mind')
+        ? { beliefs: ['Small things are worth noticing.'] }
+        : url.startsWith('/api/journal')
+          ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
+          : url.startsWith('/api/wallet')
+            ? {
+                status: {
+                  balance: 4.67,
+                  spentToday: 0,
+                  dailyCap: 0.5,
+                  burnPerDay: 0.04,
+                  incomeLast7d: 0,
+                  hibernating: false,
+                  capReached: false,
+                },
+              }
+            : [];
+      return { ok: true, json: async () => body };
+    });
+  });
+  afterEach(() => {
+    showBeing(MURMEL);
+    vi.unstubAllGlobals();
+  });
+
+  it("loads the neighbour's journal, projects, beliefs and wallet, and leaves out Murmel's day summary and journal page", async () => {
+    const pages = await import('../client/src/panel/pages');
+    showBeing(NEIGHBOUR);
+    await pages.loadJournal();
+    await pages.loadBeliefs();
+    await pages.loadWallet();
+    expect(asked.sort()).toEqual([
+      '/api/journal?being=neighbour',
+      '/api/mind?being=neighbour',
+      '/api/projects?being=neighbour',
+      '/api/wallet?being=neighbour',
+    ]);
+    expect(els.get('journal')!.innerHTML).toContain('half full of rainwater');
+    expect(els.get('journal')!.innerHTML).not.toContain('/journal"'); // the one-page journal is Murmel's
+    expect(els.get('beliefs')!.innerHTML).toContain('Small things are worth noticing.');
+    expect(els.get('wallet')!.innerHTML).not.toBe('');
+  });
+
+  it("asks Murmel's routes exactly as before when hers is shown", async () => {
+    const pages = await import('../client/src/panel/pages');
+    await pages.loadJournal();
+    await pages.loadBeliefs();
+    expect(asked.sort()).toEqual(['/api/digest', '/api/journal', '/api/mind', '/api/projects']);
+    expect(els.get('journal')!.innerHTML).toContain('Read the whole journal on one page');
+  });
+});
+
+describe('the switch on the island page', () => {
+  const html = read('client/index.html');
+  const main = read('client/src/main.ts');
+
+  it('sits at the top of the panel, hidden until there is a second being', () => {
+    expect(html).toMatch(/<header id="who">\s*<nav id="beings" role="tablist" aria-label="Whose page" hidden><\/nav>/);
+    expect(main).toContain('el.hidden = list.length < 2;');
+  });
+
+  it("opens a being's page from the switch and from its tag on the island", () => {
+    expect(main).toContain("tagEl.addEventListener('click', () => selectBeing(b.id));");
+    expect(main).toMatch(/\$\('beings'\)\.addEventListener\('click'[\s\S]*?selectBeing\(b\.dataset\.being!\)/);
+  });
+
+  it("hides Murmel's own tabs and Support on another's page, and filters the stream", () => {
+    const select = main.match(/function selectBeing\([^)]*\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+    expect(select).toContain('b.hidden = !hasTab(b.dataset.tab!)');
+    expect(select).toContain("$('support').hidden = id !== MURMEL;");
+    expect(select).toContain('.hidden = !inStream(');
+    expect(main).toContain('div.hidden = !inStream(e.being);'); // and the lines that arrive later
+  });
+
+  it("keeps Murmel's live updates off another being's page", () => {
+    expect(main).toMatch(/function renderAgent\(a: AgentState\) \{[\s\S]*?if \(shownBeing\(\) === MURMEL\) renderPanel\(a\);/);
+  });
+});

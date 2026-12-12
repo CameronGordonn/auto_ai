@@ -4,10 +4,16 @@ import type { PublicRunway } from '../../../shared/runway';
 import { walletHtml, type WalletView } from '../runway-words';
 import { $, esc, fmtTime, safeUrl } from '../ui/dom';
 import { host } from './host';
+import { forShown, forThisBeing, shownBeing } from './whose';
+import { MURMEL } from '../../../shared/beings';
 
 export async function loadWallet() {
   try {
-    const { status, runway } = (await (await fetch('/api/wallet')).json()) as { status: WalletView; runway?: PublicRunway };
+    const got = await forThisBeing(
+      async (id) => (await (await fetch(forShown('/api/wallet', id))).json()) as { status: WalletView; runway?: PublicRunway },
+    );
+    if (!got) return;
+    const { status, runway } = got.value;
     // The server's runway, so the page and the being's own numbers can't disagree. Links are checked again here.
     const r = runway ? { ...runway, supportUrl: safeUrl(runway.supportUrl ?? '') ?? null } : undefined;
     $('wallet').innerHTML = walletHtml(status, r, host.beingName());
@@ -49,9 +55,9 @@ interface ProjectView {
 }
 
 /** Its projects (#192): what it has open, then the last few it finished or set aside, with their progress. */
-async function projectsCard(): Promise<string> {
+async function projectsCard(id = shownBeing()): Promise<string> {
   try {
-    const r = await fetch('/api/projects');
+    const r = await fetch(forShown('/api/projects', id));
     if (!r.ok) return '';
     const all: ProjectView[] = await r.json();
     const shown = [...all.filter((p) => p.status === 'open'), ...all.filter((p) => p.status !== 'open').slice(0, 3)];
@@ -74,15 +80,24 @@ async function projectsCard(): Promise<string> {
 }
 
 export async function loadJournal() {
-  const [entries, card, projects] = await Promise.all([
-    (await fetch('/api/journal')).json() as Promise<Array<{ at: number; text: string }>>,
-    digestCard(),
-    projectsCard(),
-  ]);
+  const got = await forThisBeing((id) =>
+    Promise.all([
+      fetch(forShown('/api/journal', id)).then((r) => r.json() as Promise<Array<{ at: number; text: string }>>),
+      // The day's summary and the journal's own page are Murmel's (#264).
+      id === MURMEL ? digestCard() : '',
+      projectsCard(id),
+    ]),
+  );
+  if (!got) return;
+  const [entries, card, projects] = got.value;
+  const onePage =
+    shownBeing() === MURMEL
+      ? '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>'
+      : '';
   $('journal').innerHTML =
     card +
     projects +
-    '<p class="journal-page"><a href="/journal" target="_blank" rel="noopener">Read the whole journal on one page</a></p>' +
+    onePage +
     (entries.length
       ? entries
           .reverse()
@@ -172,7 +187,9 @@ export async function loadAbilities() {
 }
 
 export async function loadBeliefs() {
-  const { beliefs } = await (await fetch('/api/mind')).json();
+  const got = await forThisBeing(async (id) => ((await (await fetch(forShown('/api/mind', id))).json()) as { beliefs: string[] }).beliefs);
+  if (!got) return;
+  const beliefs = got.value;
   $('beliefs').innerHTML = beliefs.length
     ? `<ul>${beliefs.map((b: string) => `<li>${esc(b)}</li>`).join('')}</ul>`
     : '<p class="ev">It has not reflected yet. Beliefs appear once it has looked back on a few days.</p>';
