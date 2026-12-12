@@ -1,7 +1,7 @@
 // The being's ONLY way to affect anything: validated world actions.
 // Each tool lives in tools/<family>.ts, its schema next to its handler. This file is the registry, and the
 // checks every action passes before its handler runs.
-import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { MURMEL, type BeingId, type Feature } from '../../../shared/beings.js';
 import type { ToolCall, ToolDef } from '../llm/provider.js';
 import { abilityTools } from './tools/abilities.js';
 import { beingTools } from './tools/being.js';
@@ -54,7 +54,7 @@ export const WORLD_TOOLS: ToolDef[] = TOOLS.map((t) => t.def);
 export const MAX_STRICT_TOOLS = 20;
 
 /**
- * The tools any being other than Murmel has (#187): in the world only. Decided per tool:
+ * The tools every being other than Murmel has (#187): in the world only. Decided per tool:
  * - yes: its body (moving, looking, items, eating, speech, journal, memory, goal, sleep, thinking mode, form); the
  *   landmark of where it stands; making works in its own studio (art, photographs, code, writing, music, performing);
  *   building from the kit or its own designs, and planting; a note left where it stands.
@@ -65,7 +65,7 @@ export const MAX_STRICT_TOOLS = 20;
  *   give_gift and recall_visitor (the visitor records are Murmel's), and the project tools (world.projects is Murmel's).
  * Checked again when it acts, so a tool left off this list can never run for it, whatever the model asks.
  */
-export const NEIGHBOUR_TOOLS: ReadonlySet<string> = new Set([
+export const BASE_TOOLS: ReadonlySet<string> = new Set([
   'move_to',
   'look_around',
   'pick_up',
@@ -92,13 +92,44 @@ export const NEIGHBOUR_TOOLS: ReadonlySet<string> = new Set([
   'perform',
 ]);
 
-/** Whether this being may use this tool: Murmel every tool (social ones when it has accounts), others NEIGHBOUR_TOOLS. */
-export const mayUse = (being: BeingId, name: string): boolean => being === MURMEL || NEIGHBOUR_TOOLS.has(name);
+/**
+ * The rest of Murmel's tools, by the feature that brings them (#266). Every tool is in BASE_TOOLS or in exactly one
+ * feature (tests/roster.test.ts holds the code to that), so a new tool must be placed before any being can have it.
+ */
+export const FEATURE_TOOLS: Readonly<Record<Feature, readonly string[]>> = {
+  projects: ['start_project', 'advance_project', 'set_aside_project'],
+  abilities: ['propose_ability', 'perform_ritual'],
+  visitors: ['give_gift', 'recall_visitor'],
+  reshape: ['found_place', 'redesign_landmark', 'lay_path', 'dismantle', 'name_place', 'exhibit'],
+  shop: ['propose_release', 'check_shop', 'set_price', 'propose_bundle', 'propose_support'],
+  social: ['post_update', 'reply_to_mention'],
+};
+const FEATURE_OF = new Map<string, Feature>(
+  (Object.entries(FEATURE_TOOLS) as Array<[Feature, readonly string[]]>).flatMap(([f, tools]) => tools.map((t) => [t, f] as const)),
+);
 
-/** The tools a being is offered, in the order the model sees them. */
-export function toolsFor(being: BeingId, social: boolean): ToolDef[] {
-  if (being !== MURMEL) return WORLD_TOOLS.filter((t) => NEIGHBOUR_TOOLS.has(t.name));
-  return social ? WORLD_TOOLS : WORLD_TOOLS.filter((t) => !SOCIAL_TOOLS.has(t.name));
+/**
+ * The features built so far for beings other than Murmel (#266): a being's feature switches take effect only for
+ * these. Each step of #266 adds its feature here with what it needs (its own projects, ability book, shop listings...);
+ * until then that feature's tools stay Murmel's whatever the settings say.
+ */
+export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>([]);
+
+const NO_FEATURES: ReadonlySet<Feature> = new Set();
+
+/**
+ * Whether this being may use this tool: Murmel every tool (social ones when it has accounts); another, BASE_TOOLS and
+ * the tools of each feature it has that is built for every being.
+ */
+export function mayUse(being: BeingId, name: string, features: ReadonlySet<Feature> = NO_FEATURES): boolean {
+  if (being === MURMEL || BASE_TOOLS.has(name)) return true;
+  const f = FEATURE_OF.get(name);
+  return !!f && features.has(f) && READY_FOR_ALL.has(f);
+}
+
+/** The tools a being is offered, in the order the model sees them. Social tools only with accounts to post from. */
+export function toolsFor(being: BeingId, social: boolean, features: ReadonlySet<Feature> = NO_FEATURES): ToolDef[] {
+  return WORLD_TOOLS.filter((t) => mayUse(being, t.name, features) && (social || !SOCIAL_TOOLS.has(t.name)));
 }
 
 /** Offered only when the being has social accounts. */
@@ -132,7 +163,7 @@ function runAction(ctx: ActionContext, call: ToolCall): ActionResult {
   const a = world.body(being);
   const input = call.input ?? {};
   // A tool this being doesn't have is unknown to it, before anything else is looked at (#187).
-  if (!mayUse(being, call.name)) return fail(`unknown action ${call.name}`);
+  if (!mayUse(being, call.name, world.featuresOf(being))) return fail(`unknown action ${call.name}`);
   const tool = BY_NAME.get(call.name);
 
   if (a.mode !== 'awake') return fail(`cannot act while ${a.mode}`);

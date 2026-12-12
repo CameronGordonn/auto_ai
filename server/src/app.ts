@@ -5,8 +5,8 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
-import { MURMEL, NEIGHBOUR } from '../../shared/beings.js';
-import { beingSettings } from './beings.js';
+import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
+import { beingPlan, beingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
@@ -22,7 +22,7 @@ import { staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { adminTokenMatches, bearer, ClientError, sendJson } from './net/http.js';
 import { adminRoutes } from './routes/admin.js';
-import { loopStallMs, publicRoutes } from './routes/public.js';
+import { loopStallMs, publicRoutes, type BeingView } from './routes/public.js';
 import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Alerts } from './notify/alerts.js';
@@ -37,7 +37,7 @@ import { svgToPng } from './studio/export.js';
 import { World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
-import { emptyProjects, setUpNeighbour, type Neighbour } from './neighbour.js';
+import { emptyProjects, setUpBeing, type Neighbour, type OtherBeing } from './neighbour.js';
 import { meetingRulesFromEnv } from './world/meeting.js';
 import { AgentUpdates } from './net/updates.js';
 
@@ -57,6 +57,8 @@ export interface App {
   abilities: AbilityBook;
   /** The second being (#187), when ENABLE_NEIGHBOUR is on: its own brain, memory, wallet, studio and traces. */
   neighbour: Neighbour | null;
+  /** Every being after Murmel that is switched on, by id (#266): the neighbour and any others BEINGS lists. */
+  others: ReadonlyMap<BeingId, OtherBeing>;
   /** Reads new mentions from its social accounts and tells the being (start() runs this on a timer). */
   pollSocial(): Promise<void>;
   /** Resolves with the port it listens on. */
@@ -74,6 +76,8 @@ export interface AppOverrides {
   decider?: Decider;
   /** The neighbour's model (#187); unset, its own router (the mock when BRAIN_ALL=mock or there is no API key). */
   neighbourDecider?: Decider;
+  /** Any other being's model, by id (#266); the same fallback. */
+  deciders?: Partial<Record<BeingId, Decider>>;
   socialClients?: SocialClient[];
   publishers?: Partial<Record<Channel, Publisher>>;
 }
@@ -197,9 +201,17 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
   brain.privacy = new PrivateWords(db, world, () => `${JSON.stringify(WORLD_TOOLS)} ${CHARTER}`);
   brain.traces = traces;
-  // The neighbour (#187): born once at the Quiet Shrine, in the world only, under the same charter and privacy checks.
-  const neighbour = setUpNeighbour(db, world, env, { decider: overrides.neighbourDecider });
-  if (neighbour) neighbour.brain.privacy = brain.privacy;
+  // The beings after Murmel (#187, #266): the neighbour, born once at the Quiet Shrine, and any others BEINGS lists, each
+  // born once at its own home under the same charter and privacy checks.
+  const others = new Map<BeingId, OtherBeing>();
+  for (const id of otherBeingIds(env)) {
+    const decider = overrides.deciders?.[id] ?? (id === NEIGHBOUR ? overrides.neighbourDecider : undefined);
+    const b = setUpBeing(db, world, env, beingPlan(env, id), { decider });
+    if (!b) continue;
+    b.brain.privacy = brain.privacy;
+    others.set(id, b);
+  }
+  const neighbour = others.get(NEIGHBOUR) ?? null;
   const pollSocial = async () => {
     const { delivered, skipped } = await social.poll();
     // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
@@ -325,23 +337,16 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     review,
     version: VERSION,
     loopStallMs: loopStallMs(env),
-    // ?being= views (#218). The neighbour's (#187) when it is enabled and public; kept off the site, its routes answer 404.
-    beings: new Map([
+    // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes
+    // answer 404.
+    beings: new Map<BeingId, BeingView>([
       [MURMEL, { memory, ledger, brain, projects: world.projects, studio }],
-      ...(neighbour && !world.hidden.has(NEIGHBOUR)
-        ? [
-            [
-              NEIGHBOUR,
-              {
-                memory: neighbour.memory,
-                ledger: neighbour.ledger,
-                brain: neighbour.brain,
-                projects: emptyProjects,
-                studio: neighbour.studio,
-              },
-            ] as const,
-          ]
-        : []),
+      ...[...others.values()]
+        .filter((b) => !world.hidden.has(b.id))
+        .map((b): [BeingId, BeingView] => [
+          b.id,
+          { memory: b.memory, ledger: b.ledger, brain: b.brain, projects: emptyProjects, studio: b.studio },
+        ]),
     ]),
   });
   const adminTable = adminRoutes({
@@ -360,6 +365,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     beingName,
     tell,
     neighbour,
+    others,
   });
 
   const server = createServer(async (req, res) => {
@@ -397,7 +403,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   server.headersTimeout = 15_000;
 
   /** Whether a being may think right now (its ledger's gate): what a visitor's or another being's words may wake. */
-  const mayThink = (b: string) => (b === MURMEL ? ledger.canThink().ok : b === NEIGHBOUR && !!neighbour?.ledger.canThink().ok);
+  const mayThink = (b: string) => (b === MURMEL ? ledger.canThink().ok : !!others.get(b)?.ledger.canThink().ok);
   const net = attachWebSocket(server, world, (k) => metrics.bump(k), mayThink);
   // Two beings meeting (#188): how often the other's words may wake it, and how many lines a pair hears an hour.
   world.meeting = meetingRulesFromEnv(env, mayThink);
@@ -428,12 +434,14 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       console.log(
         `[server] time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}${env.TZ ? '' : " (TZ not set: using the machine's zone)"}`,
       );
-      const n = neighbour;
-      const nModel = n ? (n.settings.env.BRAIN_QUICK ?? n.settings.env.BRAIN_ALL ?? 'default models') : '';
-      const nLine = n
-        ? `on (${nModel}, wallet $` + n.ledger.balance().toFixed(2) + `, daily cap $` + n.ledger.cfg.dailyCapUsd + ')'
-        : 'off';
-      console.log(`[server] neighbour: ${nLine}${world.hidden.has(NEIGHBOUR) ? ' (keeper only)' : ''}`);
+      for (const id of otherBeingIds(env)) {
+        const n = others.get(id);
+        const nModel = n ? (n.settings.env.BRAIN_QUICK ?? n.settings.env.BRAIN_ALL ?? 'default models') : '';
+        const nLine = n
+          ? `on (${nModel}, wallet $` + n.ledger.balance().toFixed(2) + `, daily cap $` + n.ledger.cfg.dailyCapUsd + ')'
+          : 'off';
+        console.log(`[server] ${id}: ${nLine}${world.hidden.has(id) ? ' (keeper only)' : ''}`);
+      }
       console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
       console.log(
         `[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`,
@@ -465,7 +473,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         world.tick(now - last, now);
         last = now;
         void brain.step(now);
-        void neighbour?.brain.step(now);
+        for (const b of others.values()) void b.brain.step(now);
       });
       const agentUpdates = new AgentUpdates();
       every(200, () => {
@@ -531,6 +539,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     traces,
     abilities,
     neighbour,
+    others,
     pollSocial,
     start,
     stop,

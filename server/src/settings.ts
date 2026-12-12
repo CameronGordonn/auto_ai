@@ -1,3 +1,5 @@
+import { MURMEL, NEIGHBOUR, beingPrefix, isBeingId, otherBeingIds, parseFeatures } from '../../shared/beings.js';
+
 // Numeric settings from the environment, checked before the server starts.
 // `Number('3usd')` is NaN, and every comparison with NaN is false: a typo in DAILY_CAP_USD would make
 // `spentToday >= cap` never true, silently removing the daily cap. So every number is read through here,
@@ -77,24 +79,67 @@ const FLAG_OFF = /^(false|0|no|off)$/i;
 
 /** The on/off setting `key`, or its default when unset. Throws a SettingsError for anything but true/false, 1/0, yes/no, on/off. */
 export function envFlag(env: Env, key: keyof typeof FLAG_SETTINGS): boolean {
+  return flagIn(env, key, FLAG_SETTINGS[key]);
+}
+
+/** Any on/off setting by name (a being's own, `BEING_WREN_PUBLIC`, #266), or `fallback` when unset; refused as envFlag is. */
+export function flagIn(env: Env, key: string, fallback: boolean): boolean {
   const raw = env[key]?.trim();
-  if (raw === undefined || raw === '') return FLAG_SETTINGS[key];
+  if (raw === undefined || raw === '') return fallback;
   if (FLAG_ON.test(raw)) return true;
   if (FLAG_OFF.test(raw)) return false;
   throw new SettingsError(`${key}=${JSON.stringify(raw)} must be true or false`);
+}
+
+/**
+ * What is wrong with the list of beings and each one's own settings (#266): ids that aren't ids, Murmel or a being
+ * listed twice, an on/off switch or a feature list that can't be read, or a new being with no home to be born at.
+ */
+function beingProblems(env: Env): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of otherBeingIds(env)) {
+    if (!isBeingId(id)) {
+      out.push(`BEINGS: ${JSON.stringify(id)} is not a being id (lowercase letters, digits and dashes)`);
+      continue;
+    }
+    if (id === MURMEL) out.push('BEINGS: murmel is always there; list only the beings after it');
+    else if (seen.has(id)) out.push(`BEINGS: ${id} is listed twice`);
+    seen.add(id);
+    const prefix = beingPrefix(id);
+    for (const [key, rule] of Object.entries(NUMBER_SETTINGS)) {
+      const raw = env[prefix + key]?.trim();
+      if (raw === undefined || raw === '') continue;
+      const p = problem(prefix + key, raw, rule);
+      if (p) out.push(p);
+    }
+    for (const key of ['ENABLED', 'PUBLIC'])
+      try {
+        flagIn(env, prefix + key, true);
+      } catch (e) {
+        out.push((e as Error).message);
+      }
+    try {
+      parseFeatures(env[prefix + 'FEATURES']);
+    } catch (e) {
+      out.push(`${prefix}FEATURES: ${(e as Error).message}`);
+    }
+    if (id !== NEIGHBOUR && id !== MURMEL && !env[prefix + 'HOME']?.trim())
+      out.push(`${prefix}HOME must name the place ${id} is born at (a place id, such as tidepool)`);
+  }
+  return out;
 }
 
 /** Everything wrong with the numeric and on/off settings, so the server can name them all at once and refuse to start. */
 export function settingsProblems(env: Env): string[] {
   const out: string[] = [];
   for (const [key, rule] of Object.entries(NUMBER_SETTINGS)) {
-    for (const k of [key, `BEING_NEIGHBOUR_${key}`]) {
-      const raw = env[k]?.trim();
-      if (raw === undefined || raw === '') continue;
-      const p = problem(k, raw, rule);
-      if (p) out.push(p);
-    }
+    const raw = env[key]?.trim();
+    if (raw === undefined || raw === '') continue;
+    const p = problem(key, raw, rule);
+    if (p) out.push(p);
   }
+  out.push(...beingProblems(env));
   for (const key of Object.keys(FLAG_SETTINGS) as Array<keyof typeof FLAG_SETTINGS>) {
     try {
       envFlag(env, key);

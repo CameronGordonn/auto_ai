@@ -14,7 +14,7 @@ import { kvGet, recentEvents } from '../server/src/db';
 import type { DecideRequest, Decision } from '../server/src/llm/provider';
 import { MockProvider } from '../server/src/llm/mock';
 import { envFlag, settingsProblems } from '../server/src/settings';
-import { executeAction, NEIGHBOUR_TOOLS, toolsFor, WORLD_TOOLS } from '../server/src/world/actions';
+import { executeAction, BASE_TOOLS, toolsFor, WORLD_TOOLS } from '../server/src/world/actions';
 import { sealed } from '../server/src/neighbour';
 import type { Gateway } from '../server/src/gateway/queue';
 
@@ -99,13 +99,13 @@ describe('its tools: in the world only (#187)', () => {
   it('is offered exactly this list, in the order the model sees tools', () => {
     expect(toolsFor(NEIGHBOUR, true).map((t) => t.name)).toEqual(EXPECTED);
     expect(toolsFor(NEIGHBOUR, false).map((t) => t.name)).toEqual(EXPECTED);
-    expect([...NEIGHBOUR_TOOLS].sort()).toEqual([...EXPECTED].sort());
+    expect([...BASE_TOOLS].sort()).toEqual([...EXPECTED].sort());
     for (const name of EXPECTED)
       expect(
         WORLD_TOOLS.some((t) => t.name === name),
         name,
       ).toBe(true);
-    for (const name of OUTWARD) expect(NEIGHBOUR_TOOLS.has(name), name).toBe(false);
+    for (const name of OUTWARD) expect(BASE_TOOLS.has(name), name).toBe(false);
   });
 
   it("leaves Murmel's tools as they were", () => {
@@ -127,7 +127,7 @@ describe('its tools: in the world only (#187)', () => {
       abilities: a.abilities,
       now: Date.now(),
     };
-    const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !NEIGHBOUR_TOOLS.has(x));
+    const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !BASE_TOOLS.has(x));
     expect(withheld).toEqual(expect.arrayContaining([...OUTWARD, 'exhibit', 'found_place', 'dismantle', 'give_gift']));
     for (const name of withheld) expect(executeAction(ctx, { name, input: {} }).result, name).toBe(`unknown action ${name}`);
     expect(a.gateway.list(undefined, 100)).toEqual([]);

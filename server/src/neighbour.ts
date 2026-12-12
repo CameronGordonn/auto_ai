@@ -1,10 +1,11 @@
-// The neighbour (#187): a second being on Murmel's island, in the world only. It is born once at a quiet place with
-// the same birth call Murmel had, choosing its own name and body (rule 9), and has its own memory, wallet, studio and
-// traces. It has no shop, no social accounts, no abilities and no gateway: its brain is handed sealed stand-ins for
-// them, so any path that reached for one would fail loudly instead of acting, and its tools (NEIGHBOUR_TOOLS) never do.
-import { NEIGHBOUR } from '../../shared/beings.js';
+// The beings after Murmel (#187, #266): the neighbour, and any the keeper lists in BEINGS. Each is born once at its
+// home with the same birth call Murmel had, choosing its own name and body (rule 9), and has its own memory, wallet,
+// studio and traces. What only Murmel has so far (the shop, social accounts, abilities, the gateway) is handed to its
+// brain as a sealed stand-in, so any path that reached for one would fail loudly instead of acting, and its tools
+// (BASE_TOOLS, plus the features it has that are built for every being) never do.
+import { NEIGHBOUR, type BeingId } from '../../shared/beings.js';
 import type { AbilityBook } from './abilities/abilities.js';
-import { beingSettings, type BeingSettings } from './beings.js';
+import { beingPlan, beingSettings, type BeingPlan, type BeingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { Traces } from './brain/traces.js';
@@ -12,17 +13,17 @@ import type { DB } from './db.js';
 import { Ledger } from './economy/ledger.js';
 import type { Gateway } from './gateway/queue.js';
 import { Router } from './llm/router.js';
-import { envFlag } from './settings.js';
 import { Studio } from './studio/artifacts.js';
 import type { World } from './world/world.js';
+
+export { NEIGHBOUR_HOME } from './beings.js';
 
 /** Its public projects: none, as it has no project tools yet (world.projects is Murmel's). */
 export const emptyProjects = { publicList: () => [] };
 
-/** Where it is born: the Quiet Shrine, on the far side of the bigger island from Murmel's Burrow. */
-export const NEIGHBOUR_HOME = 'shrine';
-
-export interface Neighbour {
+/** A being after Murmel, set up and thinking. */
+export interface OtherBeing {
+  id: BeingId;
   settings: BeingSettings;
   brain: Brain;
   memory: Memory;
@@ -30,35 +31,40 @@ export interface Neighbour {
   studio: Studio;
   traces: Traces;
 }
+/** The neighbour (#187), the first of them. */
+export type Neighbour = OtherBeing;
 
 /** A stand-in for something only Murmel has: touching any of it throws, so it can never act for the neighbour. */
 export function sealed<T extends object>(what: string): T {
   return new Proxy({} as T, {
     get(_t, key) {
       if (key === 'then' || typeof key === 'symbol') return undefined; // not a promise, and printable
-      throw new Error(`${what} is Murmel's alone; the neighbour has none (#187)`);
+      throw new Error(`${what} is Murmel's alone; this being has none (#187)`);
     },
   });
 }
 
 /**
- * Sets the neighbour up as the keeper's settings say. ENABLE_NEIGHBOUR on: it is placed (once; the kv's list of beings
- * records it) and gets a brain, whose first moment is its birth. Off: it is never placed, and if it was already born
- * it rests asleep and dormant (its body doesn't tick and it doesn't think) until switched on again.
- * NEIGHBOUR_PUBLIC off hides it from the public site either way.
+ * Sets one being up as its plan says (#266). Enabled: it is placed (once; the kv's list of beings records it) and gets
+ * a brain, whose first moment is its birth. Off: it is never placed, and if it was already born it rests asleep and
+ * dormant (its body doesn't tick and it doesn't think) until switched on again. Not public: hidden from the public
+ * site either way. Its features are recorded on the world, where the tool gate reads them.
  */
-export function setUpNeighbour(
+export function setUpBeing(
   db: DB,
   world: World,
   env: NodeJS.ProcessEnv,
+  plan: BeingPlan,
   opts: { decider?: Decider; now?: number } = {},
-): Neighbour | null {
+): OtherBeing | null {
+  const { id } = plan;
   const now = opts.now ?? Date.now();
-  if (!envFlag(env, 'NEIGHBOUR_PUBLIC')) world.hidden.add(NEIGHBOUR);
-  if (!envFlag(env, 'ENABLE_NEIGHBOUR')) {
-    const a = world.beings.get(NEIGHBOUR);
+  if (!plan.public) world.hidden.add(id);
+  world.features.set(id, plan.features);
+  if (!plan.enabled) {
+    const a = world.beings.get(id);
     if (a) {
-      world.dormant.add(NEIGHBOUR);
+      world.dormant.add(id);
       if (a.mode === 'awake') {
         a.mode = 'sleeping';
         a.travel = null;
@@ -67,13 +73,13 @@ export function setUpNeighbour(
     }
     return null;
   }
-  world.addBeing(NEIGHBOUR, NEIGHBOUR_HOME);
-  if (!world.beings.has(NEIGHBOUR)) return null; // no free place to start at; logged by the world
-  const settings = beingSettings(env, NEIGHBOUR);
-  const memory = new Memory(db, NEIGHBOUR);
-  const ledger = new Ledger(db, settings.ledger, now, NEIGHBOUR);
-  const studio = new Studio(db, NEIGHBOUR);
-  const traces = new Traces(db, undefined, NEIGHBOUR);
+  world.addBeing(id, plan.home);
+  if (!world.beings.has(id)) return null; // no free place to start at; logged by the world
+  const settings = beingSettings(env, id);
+  const memory = new Memory(db, id);
+  const ledger = new Ledger(db, settings.ledger, now, id);
+  const studio = new Studio(db, id);
+  const traces = new Traces(db, undefined, id);
   const brain = new Brain(
     db,
     world,
@@ -86,5 +92,15 @@ export function setUpNeighbour(
     settings.brain,
   );
   brain.traces = traces;
-  return { settings, brain, memory, ledger, studio, traces };
+  return { id, settings, brain, memory, ledger, studio, traces };
+}
+
+/** The neighbour (#187), as ENABLE_NEIGHBOUR, NEIGHBOUR_PUBLIC and its BEING_NEIGHBOUR_ settings say. */
+export function setUpNeighbour(
+  db: DB,
+  world: World,
+  env: NodeJS.ProcessEnv,
+  opts: { decider?: Decider; now?: number } = {},
+): Neighbour | null {
+  return setUpBeing(db, world, env, beingPlan(env, NEIGHBOUR), opts);
 }
