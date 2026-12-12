@@ -4,8 +4,8 @@ import type { PublicRunway } from '../../../shared/runway';
 import { walletHtml, type WalletView } from '../runway-words';
 import { $, esc, fmtTime, safeUrl } from '../ui/dom';
 import { host } from './host';
-import { forShown, forThisBeing, shownBeing } from './whose';
-import type { BeingId } from '../../../shared/beings';
+import { forShown, forThisBeing, hasTab, setHasAccounts, shownBeing } from './whose';
+import { MURMEL, type BeingId } from '../../../shared/beings';
 
 export async function loadWallet() {
   try {
@@ -119,17 +119,24 @@ interface SocialPost {
   links: Array<{ platform: string; url: string }>;
 }
 
-/** Its own social accounts and posts: follow links (Support popover, welcome card) and the Posts tab. */
+/** The shown being's own social accounts and posts (#266): follow links (Support popover, welcome card) and Posts. */
 export async function loadFollowLinks() {
   let accounts: Array<{ platform: string; handle: string; url: string }>;
   let posts: SocialPost[];
+  const id = shownBeing();
   try {
-    const d = await (await fetch('/api/social')).json();
-    accounts = d.accounts ?? [];
-    posts = d.posts ?? [];
+    const got = await forThisBeing(async (who) => (await fetch(forShown('/api/social', who))).json());
+    if (!got) return;
+    accounts = got.value.accounts ?? [];
+    posts = got.value.posts ?? [];
   } catch {
     return;
   }
+  // Another being's page gets its Posts tab once it has accounts.
+  setHasAccounts(id, accounts.length > 0);
+  const postsTab = document.querySelector<HTMLButtonElement>('#tabs button[data-tab="posts"]');
+  if (postsTab) postsTab.hidden = !hasTab('posts');
+  const rss = esc(forShown('/feed.xml', id));
   const links = accounts.filter((a) => safeUrl(a.url));
   const anchors = (cls = '') =>
     links
@@ -141,12 +148,15 @@ export async function loadFollowLinks() {
   const name = host.beingName();
   $('follow-links').hidden = false;
   $('follow-links').innerHTML =
-    `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>.`;
-  $('welcome-follow').hidden = !links.length;
-  $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
+    `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="${rss}" target="_blank" rel="noopener">RSS</a>.`;
+  // The welcome card is the island's, and speaks of Murmel.
+  if (id === MURMEL) {
+    $('welcome-follow').hidden = !links.length;
+    $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
+  }
   const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
   $('posts').innerHTML =
-    `<div class="follow-row">${links.length ? `Follow ${esc(name)} ${anchors('follow-btn')}` : ''}<a class="follow-btn" href="/feed.xml" target="_blank" rel="noopener" title="Journal, works and posts as an RSS feed">RSS</a></div>` +
+    `<div class="follow-row">${links.length ? `Follow ${esc(name)} ${anchors('follow-btn')}` : ''}<a class="follow-btn" href="${rss}" target="_blank" rel="noopener" title="Journal, works and posts as an RSS feed">RSS</a></div>` +
     (posts.length
       ? posts
           .map(

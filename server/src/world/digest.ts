@@ -51,8 +51,8 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Several beings (#187, #266): each being's digest is its own, read with its being filter and written in its name, so
-// one's doings never reach another's digest, feed or page. /api/review reads Murmel's. Posts and sales are Murmel's
-// until other beings have accounts and a shop.
+// one's doings never reach another's digest, feed or page. /api/review reads Murmel's. Each sale is its seller's, each
+// post its poster's.
 export function buildDigest(db: DB, day: string, beingName: string, being: BeingId = MURMEL): Digest | null {
   const mine = ofBeing(being);
   const b = dayBounds(day);
@@ -84,24 +84,33 @@ export function buildDigest(db: DB, day: string, beingName: string, being: Being
         title: string;
       }>)
     : [];
-  const posts =
-    being === MURMEL && has(db, 'social_posts')
-      ? (
-          db
-            .prepare("SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ?")
-            .get(from, to) as { n: number }
-        ).n
-      : 0;
+  // Its own posts (#266): each being posts from its own accounts.
+  if (has(db, 'social_posts')) ownedByBeing(db, 'social_posts');
+  const posts = has(db, 'social_posts')
+    ? (
+        db
+          .prepare(
+            `SELECT COUNT(DISTINCT text) AS n FROM social_posts WHERE kind = 'post' AND status = 'posted' AND at >= ? AND at < ? AND ${ofBeing(being)}`,
+          )
+          .get(from, to) as { n: number }
+      ).n
+    : 0;
   let sales = 0;
   let tips = 0;
   let earned = 0;
-  if (being === MURMEL && has(db, 'store_sales')) {
+  // Each sale is the being's whose listing sold (#266); one the store can't place is Murmel's, as before there were others.
+  const listings = has(db, 'proposals');
+  if (listings) ownedByBeing(db, 'proposals');
+  const owner = listings
+    ? `COALESCE((SELECT p.being FROM proposals p WHERE p.external_id = s.product_id LIMIT 1), '${MURMEL}')`
+    : `'${MURMEL}'`;
+  if (has(db, 'store_sales') && (listings || being === MURMEL)) {
     const rows = db
       .prepare(
-        `SELECT s.net_usd AS net, ${has(db, 'proposals') ? '(SELECT kind FROM proposals p WHERE p.external_id = s.product_id)' : 'NULL'} AS kind
-         FROM store_sales s WHERE s.reversed = 0 AND s.at >= ? AND s.at < ?`,
+        `SELECT s.net_usd AS net, ${listings ? '(SELECT kind FROM proposals p WHERE p.external_id = s.product_id)' : 'NULL'} AS kind
+         FROM store_sales s WHERE s.reversed = 0 AND s.at >= ? AND s.at < ? AND ${owner} = ?`,
       )
-      .all(from, to) as Array<{ net: number; kind: string | null }>;
+      .all(from, to, being) as Array<{ net: number; kind: string | null }>;
     for (const r of rows) {
       if (r.kind === 'tip_jar' || r.kind === 'membership') tips++;
       else sales++;

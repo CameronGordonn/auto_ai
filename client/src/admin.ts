@@ -14,7 +14,12 @@ interface Proposal {
   kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
   artifactIds: number[];
   payWhatYouWant: boolean;
+  /** Which being proposed it (#266), and its name. */
+  being?: string;
+  beingName?: string;
 }
+/** "Ilo: " before another being's proposal; Murmel's read as before. */
+const whoseProposal = (p: Proposal) => (p.being && p.being !== 'murmel' ? `${esc(p.beingName ?? p.being)}: ` : '');
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -138,7 +143,7 @@ async function card(p: Proposal, actions: string): Promise<string> {
   return `<div class="item card" data-id="${p.id}">
     <div>${await preview(p)}</div>
     <div>
-      <h3>${esc(p.title)}</h3>
+      <h3>${whoseProposal(p)}${esc(p.title)}</h3>
       <p class="meta">${offerLine(p)} Proposed ${when(p.at)}, proposal ${p.id}.</p>
       <div class="desc">${esc(p.description)}</div>
       ${actions}
@@ -202,7 +207,7 @@ async function render() {
       .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
       .map(
         (p) =>
-          `<p>${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
+          `<p>${whoseProposal(p)}${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
       )
       .join('') || '<p class="meta">Nothing decided yet.</p>';
 }
@@ -395,28 +400,46 @@ interface SocialPost {
   url: string | null;
   note: string;
 }
+type Account = { platform: string; handle: string; followers: number | null };
 interface SocialInfo {
   paused: boolean;
-  accounts: Array<{ platform: string; handle: string; followers: number | null }>;
-  posts: SocialPost[];
+  accounts: Account[];
+  /** Every other being with accounts (#266). */
+  others?: Array<{ being: string; name: string; paused: boolean; accounts: Account[] }>;
+  /** Every being's posts; another being's carry its id and name. */
+  posts: Array<SocialPost & { being?: string; beingName?: string }>;
 }
+/** "Ilo: " before another being's post or mention (#266); Murmel's read as before. */
+const whoseLine = (r: { being?: string; beingName?: string }) =>
+  r.being && r.being !== 'murmel' ? `<strong>${esc(r.beingName ?? r.being)}:</strong> ` : '';
+const accountsText = (accounts: Account[]) =>
+  listing(
+    accounts.map(
+      (a) =>
+        `@${esc(a.handle || '…')} on ${esc(platformName(a.platform))}${a.followers === null ? '' : `, with ${a.followers} follower${a.followers === 1 ? '' : 's'}`}`,
+    ),
+  );
 
 let socialPaused = false;
 async function renderSocial() {
   const s = await api<SocialInfo>('/api/admin/social');
   socialPaused = s.paused;
-  $('social-accounts').innerHTML = s.accounts.length
-    ? `Posting as ${listing(s.accounts.map((a) => `@${esc(a.handle || '…')} on ${esc(platformName(a.platform))}${a.followers === null ? '' : `, with ${a.followers} follower${a.followers === 1 ? '' : 's'}`}`))}.`
-    : 'No accounts configured. Add BLUESKY_HANDLE + BLUESKY_APP_PASSWORD and/or MASTODON_URL + MASTODON_TOKEN to the server .env, then restart.';
+  const others = s.others ?? [];
+  $('social-accounts').innerHTML =
+    (s.accounts.length
+      ? `Posting as ${accountsText(s.accounts)}.`
+      : 'No accounts configured. Add BLUESKY_HANDLE + BLUESKY_APP_PASSWORD and/or MASTODON_URL + MASTODON_TOKEN to the server .env, then restart.') +
+    others.map((o) => ` ${esc(o.name)} posts as ${accountsText(o.accounts)}${o.paused ? ' (paused)' : ''}.`).join('');
   const pause = $<HTMLButtonElement>('social-pause');
-  pause.textContent = s.paused ? 'Let it post again' : 'Pause all posting';
+  // Murmel's switch pauses every being's posting (#266).
+  pause.textContent = s.paused ? 'Let them post again' : 'Pause all posting';
   pause.className = s.paused ? 'go' : '';
-  pause.hidden = !s.accounts.length;
+  pause.hidden = !s.accounts.length && !others.length;
   $('social-posts').innerHTML = s.posts.length
     ? s.posts
         .map(
           (p) =>
-            `<div class="post" data-post="${p.id}"><p class="meta">A ${p.kind} on ${esc(platformName(p.platform))}, ${esc(status(p.status))}, ${when(p.at)}.</p><p class="text">${esc(p.text)}</p>${p.note ? `<p class="meta">${esc(asSentence(p.note))}</p>` : ''}` +
+            `<div class="post" data-post="${p.id}"><p class="meta">${whoseLine(p)}A ${p.kind} on ${esc(platformName(p.platform))}, ${esc(status(p.status))}, ${when(p.at)}.</p><p class="text">${esc(p.text)}</p>${p.note ? `<p class="meta">${esc(asSentence(p.note))}</p>` : ''}` +
             `${p.url || p.status === 'posted' ? `<div class="row">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">View it</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete</button>' : ''}</div>` : ''}</div>`,
         )
         .join('')
@@ -471,7 +494,7 @@ document.addEventListener('click', async (e) => {
 });
 
 async function renderMentions() {
-  const r = await api<{ muted: string[]; mentions: Mention[] }>('/api/admin/social/mentions');
+  const r = await api<{ muted: string[]; mentions: Array<Mention & { being?: string; beingName?: string }> }>('/api/admin/social/mentions');
   $('social-muted').innerHTML = r.muted.length
     ? `Muted: ${r.muted.map((h) => `@${esc(h)} <button data-unmute="${esc(h)}">Unmute</button>`).join(', ')}`
     : '';
@@ -480,7 +503,7 @@ async function renderMentions() {
     ? r.mentions
         .map(
           (m) =>
-            `<div class="post"><p class="meta">@${esc(m.author)} on ${esc(platformName(m.platform))}, a ${esc(m.kind)}, ${when(m.at)}. ${m.held ? `Held: ${esc(m.held)}.` : m.replied ? 'It replied.' : 'It has heard it.'}</p>` +
+            `<div class="post"><p class="meta">${whoseLine(m)}@${esc(m.author)} on ${esc(platformName(m.platform))}, a ${esc(m.kind)}, ${when(m.at)}. ${m.held ? `Held: ${esc(m.held)}.` : m.replied ? 'It replied.' : 'It has heard it.'}</p>` +
             `<p class="text">${esc(m.text)}</p><div class="row">` +
             `${safe(m.url) ? `<a href="${esc(safe(m.url)!)}" target="_blank" rel="noopener">View it</a>` : ''}` +
             `${r.muted.includes(m.author.toLowerCase()) ? '' : `<button data-mute="${esc(m.author)}">Mute</button>`}</div></div>`,

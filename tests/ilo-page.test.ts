@@ -47,7 +47,10 @@ describe('whose page the panel shows', () => {
 });
 
 describe("the panel's pages for another being", () => {
-  const els = new Map<string, { innerHTML: string; addEventListener: () => void }>();
+  const els = new Map<
+    string,
+    { innerHTML: string; addEventListener: () => void; querySelectorAll?: () => never[]; hidden?: boolean; href?: string }
+  >();
   const asked: string[] = [];
   beforeEach(() => {
     els.clear();
@@ -56,38 +59,63 @@ describe("the panel's pages for another being", () => {
     vi.stubGlobal('document', {
       addEventListener: () => {},
       querySelectorAll: () => [],
+      querySelector: () => null,
       getElementById: (id: string) => {
-        if (!els.has(id)) els.set(id, { innerHTML: '', addEventListener: () => {} });
+        if (!els.has(id)) els.set(id, { innerHTML: '', addEventListener: () => {}, querySelectorAll: () => [] });
         return els.get(id);
       },
     });
     vi.stubGlobal('fetch', async (url: string) => {
       asked.push(url);
-      const body = url.startsWith('/api/gallery')
-        ? [
-            { being: MURMEL, wall: 0, slot: 1, id: 3, title: 'Tide' },
-            { being: NEIGHBOUR, wall: 1, slot: 0, id: 7, title: 'Shell Wall' },
-            { being: 'wren', wall: 2, slot: 5, id: 9, title: 'No such frame' },
-          ]
-        : url.startsWith('/api/artifacts')
-          ? [{ id: 7, kind: 'art', title: 'Shell Wall', statement: 'shells, in a row', status: 'draft', exhibitSlot: null }]
-          : url.startsWith('/api/mind')
-            ? { beliefs: ['Small things are worth noticing.'] }
-            : url.startsWith('/api/journal')
-              ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
-              : url.startsWith('/api/wallet')
-                ? {
-                    status: {
-                      balance: 4.67,
-                      spentToday: 0,
-                      dailyCap: 0.5,
-                      burnPerDay: 0.04,
-                      incomeLast7d: 0,
-                      hibernating: false,
-                      capReached: false,
-                    },
-                  }
-                : [];
+      const body = url.startsWith('/api/social?being=neighbour')
+        ? {
+            accounts: [{ platform: 'Bluesky', handle: 'ilo.bsky.social', url: 'https://bsky.app/profile/ilo.bsky.social' }],
+            posts: [
+              {
+                at: 0,
+                text: 'Moss on the shrine stones.',
+                artifactId: null,
+                links: [{ platform: 'Bluesky', url: 'https://bsky.app/p/1' }],
+              },
+            ],
+          }
+        : url.startsWith('/api/releases?being=neighbour')
+          ? [
+              {
+                id: 4,
+                kind: 'tip_jar',
+                channel: 'shop',
+                title: 'Tea for Ilo',
+                priceUsd: 1,
+                url: 'https://shop.example/l/tea',
+                artifactId: 0,
+              },
+            ]
+          : url.startsWith('/api/gallery')
+            ? [
+                { being: MURMEL, wall: 0, slot: 1, id: 3, title: 'Tide' },
+                { being: NEIGHBOUR, wall: 1, slot: 0, id: 7, title: 'Shell Wall' },
+                { being: 'wren', wall: 2, slot: 5, id: 9, title: 'No such frame' },
+              ]
+            : url.startsWith('/api/artifacts')
+              ? [{ id: 7, kind: 'art', title: 'Shell Wall', statement: 'shells, in a row', status: 'draft', exhibitSlot: null }]
+              : url.startsWith('/api/mind')
+                ? { beliefs: ['Small things are worth noticing.'] }
+                : url.startsWith('/api/journal')
+                  ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
+                  : url.startsWith('/api/wallet')
+                    ? {
+                        status: {
+                          balance: 4.67,
+                          spentToday: 0,
+                          dailyCap: 0.5,
+                          burnPerDay: 0.04,
+                          incomeLast7d: 0,
+                          hibernating: false,
+                          capReached: false,
+                        },
+                      }
+                    : [];
       return { ok: true, json: async () => body };
     });
   });
@@ -136,6 +164,44 @@ describe("the panel's pages for another being", () => {
     expect(asked).toEqual(['/api/artifacts']);
     expect(els.get('studio')!.innerHTML).toContain('class="share"');
     expect(hung).toEqual([]); // the gallery is hung from its own route, whoever's page is shown
+  });
+
+  it("shows the shown being's own shop: Ilo's tip jar on Ilo's page, and Support only once it has something (#266)", async () => {
+    const { loadListings } = await import('../client/src/panel/studio');
+    const { host } = await import('../client/src/panel/host');
+    host.activeTab = () => 'feed';
+    host.beingName = () => 'Ilo';
+    showBeing(NEIGHBOUR);
+    await loadListings();
+    expect(asked).toEqual(['/api/releases?being=neighbour', '/api/social?being=neighbour']);
+    expect(els.get('support')!.hidden).toBe(false);
+    expect(els.get('donate')).toMatchObject({ hidden: false, href: 'https://shop.example/l/tea' });
+    expect(els.get('follow-links')!.innerHTML).toContain('/feed.xml?being=neighbour');
+    // A being with nothing for sale has no Support button (the fake answers [] for anyone else).
+    showBeing('wren');
+    await loadListings();
+    expect(els.get('support')!.hidden).toBe(true);
+  });
+
+  it("shows the shown being's own accounts and posts, and gives its page a Posts tab once it has some (#266)", async () => {
+    const { loadFollowLinks } = await import('../client/src/panel/pages');
+    const { hasTab } = await import('../client/src/panel/whose');
+    const { host } = await import('../client/src/panel/host');
+    host.beingName = () => 'Ilo';
+    showBeing('wren');
+    await loadFollowLinks();
+    expect(hasTab('posts')).toBe(false); // no accounts: no Posts tab
+    expect(els.get('follow-links')!.innerHTML).toContain('/feed.xml?being=wren');
+    showBeing(NEIGHBOUR);
+    await loadFollowLinks();
+    expect(asked).toContain('/api/social?being=neighbour');
+    expect(hasTab('posts')).toBe(true);
+    expect(els.get('follow-links')!.innerHTML).toContain('https://bsky.app/profile/ilo.bsky.social');
+    expect(els.get('posts')!.innerHTML).toContain('Moss on the shrine stones.');
+    expect(els.get('posts')!.innerHTML).toContain('/feed.xml?being=neighbour');
+    // The welcome card is the island's and speaks of Murmel: another being's accounts stay off it.
+    expect(els.get('welcome-follow')?.innerHTML ?? '').toBe('');
+    expect(hasTab('posts', MURMEL)).toBe(true);
   });
 
   it("names the maker of a shared work in a class of its own, which Murmel's updates leave alone (#266)", async () => {

@@ -578,7 +578,9 @@ function selectBeing(id: string, fly = true) {
   });
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.hidden = !hasTab(b.dataset.tab!)));
   if (!hasTab(activeTab())) document.querySelector<HTMLButtonElement>('#tabs button[data-tab="feed"]')!.click();
+  // Its own shop (#266): Support shows once loadListings finds something of its for sale.
   $('support').hidden = id !== MURMEL;
+  void loadListings();
   for (const line of feed.children) (line as HTMLElement).hidden = !inStream((line as HTMLElement).dataset.being);
   feed.scrollTop = feed.scrollHeight;
   renderPanel(body);
@@ -663,6 +665,7 @@ function renderAgent(a: AgentState) {
     .forEach((el) => el.classList.toggle('here', !a.travel && el.dataset.loc === a.locationId));
   tagEl.hidden = a.mode === 'unborn';
   document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
+  if (shownBeing() === MURMEL) document.querySelectorAll('.shop-name').forEach((el) => (el.textContent = name));
   $('welcome-self').textContent = a.identity.selfDescription ? `In its own words: “${a.identity.selfDescription}”` : '';
   minimap.setAgent(a);
   // Offerings default to wherever it is now, until you pick a place yourself.

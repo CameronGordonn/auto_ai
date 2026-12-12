@@ -110,10 +110,18 @@ const FEATURE_OF = new Map<string, Feature>(
 
 /**
  * The features built so far for beings other than Murmel (#266): a being's feature switches take effect only for
- * these. Each step of #266 adds its feature here with what it needs (its own projects, ability book, shop listings...);
- * until then that feature's tools stay Murmel's whatever the settings say.
+ * these. Each step of #266 added its feature here with what it needs (its own projects, ability book, shop, accounts);
+ * a feature left off this list keeps its tools Murmel's whatever the settings say. Every feature is built now.
  */
-export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>(['projects', 'abilities', 'visitors', 'reshape', 'gallery']);
+export const READY_FOR_ALL: ReadonlySet<Feature> = new Set<Feature>([
+  'projects',
+  'abilities',
+  'visitors',
+  'reshape',
+  'gallery',
+  'shop',
+  'social',
+]);
 
 const NO_FEATURES: ReadonlySet<Feature> = new Set();
 

@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server } 
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
 import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
-import { beingPlan, beingSettings } from './beings.js';
+import { accountSettings, beingPlan, beingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
 import { Memory } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
@@ -14,7 +14,7 @@ import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
-import { Gateway } from './gateway/queue.js';
+import { Gateway, type Proposal } from './gateway/queue.js';
 import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
@@ -34,7 +34,7 @@ import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { Studio } from './studio/artifacts.js';
 import { svgToPng } from './studio/export.js';
-import { World } from './world/world.js';
+import { whose, World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
 import { envNumber } from './settings.js';
 import { setUpBeing, type Neighbour, type OtherBeing } from './neighbour.js';
@@ -79,6 +79,8 @@ export interface AppOverrides {
   /** Any other being's model, by id (#266); the same fallback. */
   deciders?: Partial<Record<BeingId, Decider>>;
   socialClients?: SocialClient[];
+  /** Another being's accounts, by id (#266), in place of its BEING_<ID>_ settings. */
+  socialClientsOf?: Partial<Record<BeingId, SocialClient[]>>;
   publishers?: Partial<Record<Channel, Publisher>>;
 }
 
@@ -138,26 +140,23 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     world.emit({ type: 'system', actor: 'world', text });
     memory.add('event', text, importance);
   };
-  const gateway = new Gateway(
-    db,
-    studio,
-    gatewayConfigFromEnv(env),
-    { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}), ...overrides.publishers },
-    tell,
-    () => world.agent.identity.name || 'an unnamed being',
-  );
+  // One policy and one store for every being (#266); each being's queue is its own (gateway/queue.ts).
+  const gatewayCfg = gatewayConfigFromEnv(env);
+  const publishers = { shop: gumroad ?? new ManualShopPublisher(), ...(github ? { github } : {}), ...overrides.publishers };
+  const gateway = new Gateway(db, studio, gatewayCfg, publishers, tell, () => world.agent.identity.name || 'an unnamed being');
   // Phone alerts for the keeper (ntfy). A no-op unless NTFY_TOPIC is set.
   const alerts = Alerts.fromEnv(env);
   const publicUrl = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
   const deskUrl = /^https:\/\//.test(publicUrl) ? `${publicUrl}/admin` : undefined;
   const beingName = () => world.agent.identity.name || 'The being';
-  gateway.onPending = (p) =>
+  const pendingAlert = (name: () => string) => (p: Proposal) =>
     void alerts.send(
       `pending-${p.id}`,
-      `${beingName()} wants your approval`,
+      `${name()} wants your approval`,
       `${p.kind === 'work' ? 'A release' : `A ${p.kind.replace('_', ' ')}`}: "${p.title}"${p.channel === 'shop' ? ` at $${p.priceUsd.toFixed(2)}` : ` on ${p.channel}`}.`,
       { priority: 'high', click: deskUrl, tags: ['inbox_tray'] },
     );
+  gateway.onPending = pendingAlert(beingName);
   const abilities = new AbilityBook(db, tell);
   abilities.onPending = (a) =>
     void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, {
@@ -170,38 +169,67 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // Its own social accounts (created by the keeper; credentials stay in the clients). Posts pass the rules
   // in gateway/social/policy.ts and go out automatically; the keeper can pause or take posts down.
   const publicBase = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
-  const socialClients = overrides.socialClients ?? [BlueskyClient.fromEnv(env), MastodonClient.fromEnv(env)].filter((c) => c !== null);
-  const social = new SocialGateway(db, socialClients, {
-    studio,
-    notify: tell,
-    blocklist: gateway.cfg.blocklist,
-    alert: (key, title, body, opts) => void alerts.send(key, `${beingName()} · ${title}`, body, opts),
-    onHeld: (m) =>
-      void alerts.send(`held-${m.id}`, `Held back a mention (${m.held})`, `@${m.author}: ${m.text.slice(0, 300)}`, {
-        priority: 'low',
-        click: deskUrl,
-      }),
-    siteOrigin: /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? publicBase : undefined,
-    linkFor: (target, artifactId) =>
-      target === 'world'
-        ? /^https:\/\/[^\s"'<>]+$/.test(publicBase)
-          ? artifactId
-            ? `${publicBase}/work/${artifactId}`
-            : publicBase
-          : null
-        : (() => {
-            // Shop and tip-jar links go through the island's /go/<listing> (#239), so a click from a post is counted
-            // (per day and platform, never who) before the browser goes on to the store.
-            const l = target === 'shop' ? gateway.shopListing(artifactId) : gateway.supportListing();
-            if (!l) return null;
-            return /^https:\/\/[^\s"'<>]+$/.test(publicBase) ? `${publicBase}/go/${l.key}` : l.url;
-          })(),
-    image: (a) => {
-      let png = svgToPng(a.content, 1200);
-      if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
-      return { png, ...pngSize(png), alt: `${a.title}. ${a.statement}`.slice(0, 900) + ' (An AI-made artwork.)' };
-    },
-  });
+  const site = /^https:\/\/[^\s"'<>]+$/.test(publicBase);
+  /**
+   * One being's social gateway (#266): its own accounts, from its own settings only (accountSettings), with links to its
+   * own page and shop. The rules, the blocklist, the shared mute list and the keeper's alerts are the same for every being.
+   */
+  const makeSocial = (
+    being: BeingId,
+    clients: SocialClient[],
+    own: { studio: Studio; tell: (text: string, importance: number) => void; gateway: Gateway | null; name: () => string },
+  ) =>
+    new SocialGateway(
+      db,
+      clients,
+      {
+        studio: own.studio,
+        notify: own.tell,
+        blocklist: gateway.cfg.blocklist,
+        alert: (key, title, body, opts) =>
+          void alerts.send(being === MURMEL ? key : `${being}-${key}`, `${own.name()} · ${title}`, body, opts),
+        onHeld: (m) =>
+          void alerts.send(
+            `held-${m.id}`,
+            `Held back a mention${being === MURMEL ? '' : ` for ${own.name()}`} (${m.held})`,
+            `@${m.author}: ${m.text.slice(0, 300)}`,
+            { priority: 'low', click: deskUrl },
+          ),
+        siteOrigin: site ? publicBase : undefined,
+        linkFor: (target, artifactId) =>
+          target === 'world'
+            ? site
+              ? artifactId
+                ? `${publicBase}/work/${artifactId}`
+                : being === MURMEL
+                  ? publicBase
+                  : `${publicBase}/?being=${being}`
+              : null
+            : (() => {
+                // Shop and tip-jar links go through the island's /go/<listing> (#239), so a click from a post is counted
+                // (per day and platform, never who) before the browser goes on to the store. Only its own listings.
+                const l = target === 'shop' ? own.gateway?.shopListing(artifactId) : own.gateway?.supportListing();
+                if (!l) return null;
+                return site ? `${publicBase}/go/${l.key}` : l.url;
+              })(),
+        image: (a) => {
+          let png = svgToPng(a.content, 1200);
+          if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
+          return { png, ...pngSize(png), alt: `${a.title}. ${a.statement}`.slice(0, 900) + ' (An AI-made artwork.)' };
+        },
+      },
+      being,
+    );
+  const accountsOf = (being: BeingId): SocialClient[] => {
+    const own = accountSettings(env, being);
+    return (
+      overrides.socialClientsOf?.[being] ??
+      (being === MURMEL ? overrides.socialClients : undefined) ??
+      [BlueskyClient.fromEnv(own), MastodonClient.fromEnv(own)].filter((c) => c !== null)
+    );
+  };
+  const socialClients = accountsOf(MURMEL);
+  const social = makeSocial(MURMEL, socialClients, { studio, tell, gateway, name: beingName });
   brain.social = social;
   brain.metrics = metrics;
   // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
@@ -212,7 +240,27 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   const others = new Map<BeingId, OtherBeing>();
   for (const id of otherBeingIds(env)) {
     const decider = overrides.deciders?.[id] ?? (id === NEIGHBOUR ? overrides.neighbourDecider : undefined);
-    const b = setUpBeing(db, world, env, beingPlan(env, id), { decider });
+    const b = setUpBeing(db, world, env, beingPlan(env, id), {
+      decider,
+      gateway: (being, own, told) =>
+        new Gateway(db, own, gatewayCfg, publishers, told, () => world.body(being).identity.name || 'an unnamed being', being),
+      // Its own accounts (#266), off until the keeper adds BEING_<ID>_ settings for them. One account is never two beings'.
+      social: (being, own, told, queue) => {
+        const clients = accountsOf(being).filter((c) => {
+          const shared = socialClients.some((m) => m.platform === c.platform && !!c.handle && m.handle === c.handle);
+          if (shared) console.warn(`[social] ${being}'s ${c.platform} account is Murmel's (@${c.handle}): left off`);
+          return !shared;
+        });
+        return clients.length
+          ? makeSocial(being, clients, {
+              studio: own,
+              tell: told,
+              gateway: queue,
+              name: () => world.body(being).identity.name || 'A being',
+            })
+          : null;
+      },
+    });
     if (!b) continue;
     b.brain.privacy = brain.privacy;
     b.abilities.onPending = (a) =>
@@ -222,35 +270,63 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`,
         { click: deskUrl, tags: ['sparkles'] },
       );
+    if (b.gateway) b.gateway.onPending = pendingAlert(() => world.body(id).identity.name || 'A being');
     others.set(id, b);
   }
   const neighbour = others.get(NEIGHBOUR) ?? null;
+  /** Every being's accounts (#266), Murmel's first, each with whose mentions they are and how to tell it. */
+  const socials = () => [
+    { being: MURMEL, social, tell, name: () => world.agent.identity.name || 'it' },
+    ...[...others.values()].flatMap((b) =>
+      b.social ? [{ being: b.id, social: b.social, tell: b.tell, name: () => world.body(b.id).identity.name || 'it' }] : [],
+    ),
+  ];
   const pollSocial = async () => {
-    const { delivered, skipped } = await social.poll();
-    // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from storage.
-    for (const m of [...delivered].reverse())
-      world.emit({ type: 'social', actor: 'visitor', ...mentionEvent(m, world.agent.identity.name || 'it') });
-    if (skipped) tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
+    for (const s of socials()) {
+      const { delivered, skipped } = await s.social.poll();
+      // Public events say who and where (with a link to their post), never a stranger's words; the being reads those from
+      // storage. Each is its own being's, so only that being's brain perceives it (#266).
+      for (const m of [...delivered].reverse())
+        world.emit({ ...(s.being === MURMEL ? {} : whose(s.being)), type: 'social', actor: 'visitor', ...mentionEvent(m, s.name()) });
+      if (skipped) s.tell(`${skipped} more people wrote to you on social media than you could read this time.`, 3);
+    }
   };
 
-  // Store income: poll Gumroad's sales API (no public webhook needed). Only the being's own listings count.
+  /**
+   * Whose a store product is (#266): the being whose own queue listed it, with its wallet and voice. Every being sells
+   * through the one store, so each sale is credited to the being that made the listing, and only it hears of it.
+   */
+  const sellerOf = (productId: string | undefined) => {
+    if (productId)
+      for (const [id, b] of others)
+        if (b.gateway?.listingFor(productId))
+          return { id, gateway: b.gateway, ledger: b.ledger, tell: b.tell, name: () => world.body(id).identity.name || 'A being' };
+    return { id: MURMEL, gateway, ledger, tell, name: beingName };
+  };
+  // Store income: poll Gumroad's sales API (no public webhook needed). Only the beings' own listings count.
   const sales = env.GUMROAD_TOKEN
     ? new GumroadSales(db, new GumroadClient(env.GUMROAD_TOKEN), {
-        productTitle: (id) => gateway.titleForListing(id),
+        productTitle: (id) => sellerOf(id).gateway.titleForListing(id),
         income: (amount, detail, now, productId) => {
-          ledger.credit(amount, detail, now);
-          world.feelMet(0.12, now); // a sale, tip or patron payment: someone valued its work
-          const kindOf = productId ? gateway.listingFor(productId)?.kind : undefined;
+          const seller = sellerOf(productId);
+          seller.ledger.credit(amount, detail, now);
+          world.feelMet(0.12, now, seller.id); // a sale, tip or patron payment: someone valued its work
+          const kindOf = productId ? seller.gateway.listingFor(productId)?.kind : undefined;
+          const forWhom = seller.id === MURMEL ? '' : ` for ${seller.name()}`;
           void alerts.send(
             `sale-${now}-${detail}`,
-            kindOf === 'tip_jar' ? `A tip for ${beingName()}!` : kindOf === 'membership' ? 'A patron payment' : 'A sale!',
+            kindOf === 'tip_jar'
+              ? `A tip for ${seller.name()}!`
+              : kindOf === 'membership'
+                ? `A patron payment${forWhom}`
+                : `A sale${forWhom}!`,
             `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`,
             { priority: 'high', tags: ['moneybag'] },
           );
           const what = detail.replace(/^sale: /, '');
-          const kind = productId ? gateway.listingFor(productId)?.kind : undefined;
+          const kind = kindOf;
           const after = `$${amount.toFixed(2)} after the store's fee`;
-          tell(
+          seller.tell(
             kind === 'membership'
               ? `A patron's monthly gift arrived through ${what}: ${after}.`
               : kind === 'tip_jar'
@@ -259,12 +335,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             8,
           );
         },
-        reversal: (amount, detail, now) => {
-          ledger.reverse(amount, detail, now);
+        reversal: (amount, detail, now, productId) => {
+          const seller = sellerOf(productId);
+          seller.ledger.reverse(amount, detail, now);
           void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, {
             tags: ['leftwards_arrow_with_hook'],
           });
-          tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
+          seller.tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
         },
       })
     : null;
@@ -365,7 +442,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes
     // answer 404.
     beings: new Map<BeingId, BeingView>([
-      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities }],
+      [MURMEL, { memory, ledger, brain, projects: world.projects, studio, abilities, gateway, social }],
       ...[...others.values()]
         .filter((b) => !world.hidden.has(b.id))
         .map((b): [BeingId, BeingView] => [
@@ -377,6 +454,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             projects: world.projectsOf(b.id),
             studio: b.studio,
             abilities: b.abilities,
+            gateway: b.gateway,
+            social: b.social,
           },
         ]),
     ]),
@@ -475,14 +554,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         console.log(`[server] ${id}: ${nLine}${world.hidden.has(id) ? ' (keeper only)' : ''}`);
       }
       console.log(`[server] alerts: ${alerts.enabled ? 'ntfy on' : 'off (set NTFY_TOPIC)'}`);
-      console.log(
-        `[server] social: ${socialClients.length ? socialClients.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`).join(', ') : 'no accounts configured'}${social.paused ? ' (paused)' : ''}`,
-      );
+      for (const s of socials())
+        console.log(
+          `[server] social${s.being === MURMEL ? '' : ` (${s.being})`}: ${
+            s.social.platforms.length
+              ? s.social
+                  .status()
+                  .accounts.map((c) => `${c.platform}${c.handle ? ` (@${c.handle})` : ''}`)
+                  .join(', ')
+              : 'no accounts configured'
+          }${s.social.paused ? ' (paused)' : ''}`,
+        );
       console.log(
         `[server] gateway: channels=${gateway.cfg.enabledChannels.join(',')} github=${github ? 'configured' : 'not configured'} shop=${gumroad ? 'gumroad' : 'manual'} admin=${env.ADMIN_TOKEN ? 'on' : 'off (set ADMIN_TOKEN)'}`,
       );
 
-      if (socialClients.length) {
+      if (socials().some((s) => s.social.platforms.length)) {
         once(20_000, () => void pollSocial().catch((e) => console.warn('[social] poll failed:', String(e).slice(0, 200))));
         every(
           envNumber(env, 'SOCIAL_POLL_MINUTES', 10) * 60_000,

@@ -96,9 +96,13 @@ function postCounts(db: DB, from: number): PostCounts {
   const byLink = Object.fromEntries(LINK_TARGETS.map((l) => [l, 0])) as Record<LinkTarget, number>;
   const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {} };
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
+  // Murmel's posts, as the review is Murmel's week (#266): another being's posts are its own.
+  const own = (db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>).some((c) => c.name === 'being')
+    ? ` AND ${ofBeing(MURMEL)}`
+    : '';
   const rows = db
     .prepare(
-      "SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ? GROUP BY platform, link",
+      `SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ?${own} GROUP BY platform, link`,
     )
     .all(from) as Array<{ platform: string; link: string; n: number }>;
   for (const r of rows) {

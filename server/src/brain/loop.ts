@@ -1,7 +1,7 @@
 // The cognitive loop: perceive → recall → decide → act, with birth and reflection.
 import { validateBodySpec, BODY_SPEC_JSON_SCHEMA } from '../../../shared/form.js';
 import type { AgentState, ThinkingMode, WorldEvent } from '../../../shared/types.js';
-import { MURMEL, type BeingId, type Feature } from '../../../shared/beings.js';
+import { type BeingId, type Feature } from '../../../shared/beings.js';
 import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js';
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
@@ -157,14 +157,6 @@ export class Brain {
       throw new Error(`a brain's wallet and memory must be one being's (${ledger.being}, ${memory.being})`);
     this.being = memory.being;
     this.state = kvGet<BrainState>(db, keyOf(this.being, 'brain')) ?? { lastEventId: 0, lastReflectionAt: Date.now(), beliefs: [] };
-  }
-
-  /**
-   * Whether this is Murmel's mind (#187). Only Murmel has a shop, a release queue, abilities and social accounts; any
-   * other being's perception, reflection and tidy leave them out, and its tools never reach them (world/actions.ts).
-   */
-  private get outward(): boolean {
-    return this.being === MURMEL;
   }
 
   /** Whether this being has this feature now (#266): Murmel always; another once its settings give it and it is built. */
@@ -400,13 +392,9 @@ export class Brain {
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
           ...(this.has('abilities') ? { abilities: this.abilities } : {}),
-          ...(this.outward
-            ? {
-                shop: this.gateway.shopReport(now),
-                proposals: this.gateway.reviewSummary(now),
-                social: this.social?.summary(now),
-              }
-            : {}),
+          // Its own shop, queue and accounts (#266: any being with those features).
+          ...(this.has('shop') ? { shop: this.gateway.shopReport(now), proposals: this.gateway.reviewSummary(now) } : {}),
+          ...(this.has('social') ? { social: this.social?.summary(now) } : {}),
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
@@ -497,7 +485,7 @@ export class Brain {
     const a = this.body;
     const works = this.studio.list(6);
     const facts = [
-      ...(this.outward ? [shopSummary(this.gateway.shopReport(now)), this.gateway.reviewSummary(now)] : []),
+      ...(this.has('shop') ? [shopSummary(this.gateway.shopReport(now)), this.gateway.reviewSummary(now)] : []),
       `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
       `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
       // Its open projects, so memories of starting or finishing a step can be read against how the projects stand (#210).
@@ -595,7 +583,7 @@ export class Brain {
             : '') +
           (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
           // Facts as they stand now, so memories that disagree can be checked against something real.
-          (this.outward
+          (this.has('shop')
             ? `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}`
             : '') +
           (focus ? `\n\n${focus}` : '') +

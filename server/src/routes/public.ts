@@ -37,6 +37,10 @@ export interface BeingView {
   studio: Pick<Studio, 'list' | 'get' | 'exhibited'>;
   /** The abilities it asked for and its rituals (#266). */
   abilities: Pick<AbilityBook, 'list'>;
+  /** Its shop (#266): its own release queue, or none. */
+  gateway: Pick<Gateway, 'list' | 'supportLink' | 'shopLink' | 'goUrl'> | null;
+  /** Its own social accounts (#266), once the keeper made some: where to follow it, and its posts. */
+  social: Pick<SocialGateway, 'publicAccounts' | 'publicPosts'> | null;
 }
 
 export interface PublicDeps {
@@ -129,13 +133,15 @@ export function publicRoutes({
    * Each being shows the same fields Murmel does, and nothing more (rule 6).
    */
   /** Murmel's view when the server passes no beings: read when a route asks, as the routes always have. */
-  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio, abilities });
+  const murmelView = (): BeingView => ({ memory, ledger, brain, projects: world.projects, studio, abilities, gateway, social });
+  /** Every public being's view: Murmel's alone when the server passes none. */
+  const views = () => beings ?? new Map([[MURMEL, murmelView()]]);
   /**
    * A work by its id, from whichever public being made it (#266): ids are unique across every being's studio, so a
    * work's links stay the same whoever made it. A hidden being's works answer as if they don't exist.
    */
   const workById = (id: number): { a: Artifact; being: BeingId } | undefined => {
-    for (const [being, view] of beings ?? new Map([[MURMEL, murmelView()]])) {
+    for (const [being, view] of views()) {
       if (!world.beings.has(being)) continue;
       const a = view.studio.get(id);
       if (a) return { a, being };
@@ -203,12 +209,12 @@ export function publicRoutes({
           id: `work-${a.id}`,
           at: a.at,
           title: `New ${a.kind === 'art' ? 'artwork' : a.kind}: ${a.title}`,
-          link: gateway.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
+          link: view.gateway?.shopLink(a.id) ?? `${base}/work/${a.id}?via=rss`,
           text: a.statement,
           ...(a.kind === 'art' ? { image: `${base}/api/artifacts/${a.id}/art.png` } : {}),
           kind: 'work' as const,
         })),
-      ...(mine ? social.publicPosts(20) : []).map((p) => ({
+      ...(view.social?.publicPosts(20) ?? []).map((p) => ({
         id: `post-${p.at}`,
         at: p.at,
         title: `Posted: ${titleFrom(p.text)}`,
@@ -268,7 +274,8 @@ export function publicRoutes({
         // A shop or tip-jar link in one of its posts (#239): count the click (per day and platform, never who), then
         // send the browser on. Only to a published listing's own store page or the shop's front page, so it can't
         // be used to send anyone anywhere else. Link-preview fetchers and bots are passed along uncounted.
-        const to = gateway.goUrl(m[1]!);
+        // Any public being's listing (#266): listing numbers are unique across every being's queue.
+        const to = gateway.goUrl(m[1]!) ?? [...views().values()].map((v) => v.gateway?.goUrl(m[1]!)).find(Boolean) ?? null;
         if (!to) return json(res, 404, { error: 'not found' });
         if (looksLikeAPerson(req.headers) && clickLimiter.hit(ip)) {
           metrics.bump(`go:${m[1]}`);
@@ -379,8 +386,8 @@ export function publicRoutes({
         const now = Date.now();
         const status = ledger.status(now);
         // Aggregates only: days left, the day, and what an example gift adds. Shared with the page so the two can't disagree.
-        // Only Murmel has a tip jar (#187): another being's wallet never links to it.
-        const support = b.id === MURMEL ? gateway.supportLink() : null;
+        // Its own tip jar, if it has one (#266): never another being's.
+        const support = b.view.gateway?.supportLink() ?? null;
         const runway = publicRunway(ledger.runway(now), status.hibernating, feeEstimateFromEnv(), support, now);
         return json(res, 200, { status, runway, recent: ledger.recent(30) });
       },
@@ -420,14 +427,18 @@ export function publicRoutes({
         ),
     },
     {
+      // A being's live releases (#266: ?being=<id>, each its own), for its Studio's buy links and support.
       method: 'GET',
       path: '/api/releases',
-      handle: ({ res }) =>
-        json(
+      handle: ({ res, url }) => {
+        const who = whose(url, res);
+        if (!who) return;
+        return json(
           res,
           200,
-          gateway.list('published').map(({ externalId: _e, ...p }) => p),
-        ),
+          (who.view.gateway?.list('published') ?? []).map(({ externalId: _e, ...p }) => p),
+        );
+      },
     },
     { method: 'GET', path: '/api/charter', handle: ({ res }) => json(res, 200, { charter: CHARTER }) },
     {
@@ -459,8 +470,13 @@ export function publicRoutes({
     },
     {
       method: 'GET',
+      // A being's accounts and posts (#266: ?being=<id>, each its own; none until the keeper made it some).
       path: '/api/social',
-      handle: ({ res }) => json(res, 200, { accounts: social.publicAccounts(), posts: social.publicPosts() }),
+      handle: ({ res, url }) => {
+        const who = whose(url, res);
+        if (!who) return;
+        return json(res, 200, { accounts: who.view.social?.publicAccounts() ?? [], posts: who.view.social?.publicPosts() ?? [] });
+      },
     },
     {
       method: 'GET',

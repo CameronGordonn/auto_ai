@@ -38,14 +38,20 @@ const priceText = (l: Listing) =>
         ? `$${l.priceUsd ?? 0} or more`
         : `$${l.priceUsd ?? '?'}`;
 
-/** What's for sale, for the Support popover and the Studio's Buy links. */
+/** What the shown being has for sale (#266: each its own), for the Support popover and the Studio's Buy links. */
 export async function loadListings() {
   try {
-    const all: Listing[] = await (await fetch('/api/releases')).json();
-    listings = all.filter((l) => l.channel === 'shop' && safeUrl(l.url));
+    const got = await forThisBeing(async (id) => (await (await fetch(forShown('/api/releases', id))).json()) as Listing[]);
+    if (!got) return;
+    listings = got.value.filter((l) => l.channel === 'shop' && safeUrl(l.url));
   } catch {
     return;
   }
+  const mine = shownBeing() === MURMEL;
+  // Whose shop it is, in a class of its own: Murmel's updates rewrite every .being-name to Murmel's name.
+  document.querySelectorAll('.shop-name').forEach((el) => (el.textContent = host.beingName()));
+  // Murmel's Support is always there; another being's once it has something in its shop.
+  $('support').hidden = !mine && !listings.length;
   const tip = listings.find((l) => l.kind === 'tip_jar');
   const support = listings.filter((l) => l.kind === 'membership');
   const things = listings.filter((l) => l.kind === 'work' || l.kind === 'bundle');
@@ -61,6 +67,7 @@ export async function loadListings() {
   const first = safeUrl(listings[0]?.url ?? null);
   $('shop-link').hidden = !first;
   if (first) ($('shop-link') as HTMLAnchorElement).href = new URL(first).origin;
+  // Its own accounts, if it has any, and its own feed (#266).
   await loadFollowLinks();
   if (host.activeTab() === 'studio') refreshStudio();
 }

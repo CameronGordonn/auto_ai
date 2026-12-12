@@ -55,6 +55,18 @@ export function envFor(env: Env, id: BeingId): Env {
   return { ...env, ...beingDefaults(env, id), ...Object.fromEntries(own.map(([k, v]) => [k.slice(prefix.length), v])) };
 }
 
+/**
+ * The settings for a being's own outside accounts (#266): Murmel's are the plain ones (BLUESKY_HANDLE…); another being's
+ * come only from its own BEING_<ID>_ keys (BEING_NEIGHBOUR_BLUESKY_HANDLE…), never from Murmel's, so no being can ever
+ * post as another. Unlike envFor, nothing falls back to the shared settings.
+ */
+export function accountSettings(env: Env, id: BeingId): Env {
+  if (!isBeingId(id)) throw new Error(`not a being id: ${JSON.stringify(id)}`);
+  if (id === MURMEL) return env;
+  const prefix = beingPrefix(id);
+  return Object.fromEntries(Object.entries(env).flatMap(([k, v]) => (k.startsWith(prefix) ? [[k.slice(prefix.length), v]] : [])));
+}
+
 export function beingSettings(env: Env, id: BeingId = MURMEL): BeingSettings {
   const mine = envFor(env, id);
   // The island's cap is the keeper's, shared by every being: always read from the shared settings, never a being's own.

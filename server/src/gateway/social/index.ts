@@ -1,6 +1,7 @@
 // The being's own social accounts. Posts pass the rules in ./policy.ts and go out automatically;
 // the keeper can pause all posting or take a post down from the desk. Credentials live only in the clients.
-import { kvGet, kvSet, type DB } from '../../db.js';
+import { MURMEL, type BeingId } from '../../../../shared/beings.js';
+import { kvGet, kvSet, ofBeing, ownedByBeing, type DB } from '../../db.js';
 import { cleanInput } from '../../safety/text.js';
 import type { Artifact, Studio } from '../../studio/artifacts.js';
 import { withVia } from '../../world/metrics.js';
@@ -86,12 +87,20 @@ export interface PostInput {
 export class SocialGateway {
   private clients = new Map<Platform, SocialClient>();
   private prepared = new Set<Platform>();
+  /** SQL picking this being's own rows (#266). */
+  private readonly mine: string;
 
+  /**
+   * One being's accounts (#266): its own posts, mentions, limits and followers, over tables every being shares. Murmel's
+   * rows and settings keep their old names; another being's are its own.
+   */
   constructor(
     private db: DB,
     clients: SocialClient[],
     private deps: SocialDeps,
+    readonly being: BeingId = MURMEL,
   ) {
+    this.mine = ofBeing(being);
     for (const c of clients) this.clients.set(c.platform, c);
     db.exec(`CREATE TABLE IF NOT EXISTS social_posts (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
@@ -106,10 +115,12 @@ export class SocialGateway {
     const cols = (db.prepare('PRAGMA table_info(social_mentions)').all() as Array<{ name: string }>).map((c) => c.name);
     if (!cols.includes('url')) db.exec('ALTER TABLE social_mentions ADD COLUMN url TEXT');
     if (!cols.includes('held')) db.exec("ALTER TABLE social_mentions ADD COLUMN held TEXT NOT NULL DEFAULT ''");
+    ownedByBeing(db, 'social_posts');
+    ownedByBeing(db, 'social_mentions');
     scrubSocialEvents(db);
     // A restart mid-post: it may or may not have gone out, so the keeper checks rather than it posting twice.
     db.prepare(
-      "UPDATE social_posts SET status = 'failed', note = 'interrupted while posting: check the profile' WHERE status = 'posting'",
+      `UPDATE social_posts SET status = 'failed', note = 'interrupted while posting: check the profile' WHERE status = 'posting' AND ${this.mine}`,
     ).run();
   }
 
@@ -117,12 +128,18 @@ export class SocialGateway {
     return PLATFORMS.filter((p) => this.clients.has(p));
   }
 
+  /** A setting of its own: Murmel's under its old name, another being's under its id. */
+  private key(k: string): string {
+    return this.being === MURMEL ? k : `${this.being}:${k}`;
+  }
+
+  /** Paused by its own switch, or by Murmel's, which has always meant all posting and still pauses every being's. */
   get paused(): boolean {
-    return kvGet<boolean>(this.db, 'social_paused') === true;
+    return kvGet<boolean>(this.db, this.key('social_paused')) === true || kvGet<boolean>(this.db, 'social_paused') === true;
   }
 
   setPaused(paused: boolean): void {
-    kvSet(this.db, 'social_paused', paused);
+    kvSet(this.db, this.key('social_paused'), paused);
     this.deps.notify(
       paused ? 'Your keeper has paused your social posting for now.' : 'Your keeper has let you post on your social accounts again.',
       5,
@@ -148,13 +165,13 @@ export class SocialGateway {
   }
 
   recent(limit = 50): SocialPost[] {
-    return (this.db.prepare('SELECT * FROM social_posts ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) =>
-      this.postRow(r),
-    );
+    return (
+      this.db.prepare(`SELECT * FROM social_posts WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
+    ).map((r) => this.postRow(r));
   }
 
   getPost(id: number): SocialPost | undefined {
-    const r = this.db.prepare('SELECT * FROM social_posts WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const r = this.db.prepare(`SELECT * FROM social_posts WHERE id = ? AND ${this.mine}`).get(id) as Record<string, unknown> | undefined;
     return r ? this.postRow(r) : undefined;
   }
 
@@ -174,13 +191,15 @@ export class SocialGateway {
   }
 
   mention(id: number): (StoredMention & { ref: Record<string, unknown> }) | undefined {
-    const r = this.db.prepare('SELECT * FROM social_mentions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const r = this.db.prepare(`SELECT * FROM social_mentions WHERE id = ? AND ${this.mine}`).get(id) as Record<string, unknown> | undefined;
     return r ? this.mentionRow(r) : undefined;
   }
 
   /** For the keeper's desk: everything that came in, held or not, with the full text. */
   recentMentions(limit = 50): StoredMention[] {
-    return (this.db.prepare('SELECT * FROM social_mentions ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => {
+    return (
+      this.db.prepare(`SELECT * FROM social_mentions WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
+    ).map((r) => {
       const { ref: _ref, ...m } = this.mentionRow(r);
       return m;
     });
@@ -207,7 +226,8 @@ export class SocialGateway {
 
   /** Counts the rules need. Failed and deleted posts still count, so retrying cannot get around the limits. */
   private history(platform: Platform, now: number) {
-    const live = "status IN ('posting', 'posted', 'deleted')";
+    // Its own account's counts (#266): another being's posts don't use up its limits.
+    const live = `status IN ('posting', 'posted', 'deleted') AND ${this.mine}`;
     const n = (sql: string, ...args: unknown[]) => (this.db.prepare(sql).get(...args) as { n: number | null }).n;
     return {
       postsToday:
@@ -304,7 +324,7 @@ export class SocialGateway {
       now,
     );
     if (errs.length) return { ok: false, result: `the gateway refused: ${errs.join('; ')}` };
-    if (this.db.prepare('UPDATE social_mentions SET replied = 1 WHERE id = ? AND replied = 0').run(m.id).changes !== 1)
+    if (this.db.prepare(`UPDATE social_mentions SET replied = 1 WHERE id = ? AND replied = 0 AND ${this.mine}`).run(m.id).changes !== 1)
       return { ok: false, result: 'you already replied to that' };
     const id = this.insert(m.platform, 'reply', text, null, m.id, 'none', false, now);
     const incoming: IncomingMention = {
@@ -333,9 +353,9 @@ export class SocialGateway {
     return Number(
       this.db
         .prepare(
-          "INSERT INTO social_posts (at, platform, kind, text, artifact_id, mention_id, link, asks, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posting')",
+          "INSERT INTO social_posts (at, platform, kind, text, artifact_id, mention_id, link, asks, status, being) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posting', ?)",
         )
-        .run(now, p, kind, text, artifactId, mentionId, link, asks ? 1 : 0).lastInsertRowid,
+        .run(now, p, kind, text, artifactId, mentionId, link, asks ? 1 : 0, this.being).lastInsertRowid,
     );
   }
 
@@ -399,14 +419,14 @@ export class SocialGateway {
         await client.prepare().catch((e) => console.warn(`[social] ${p} setup failed:`, String(e).slice(0, 200)));
       }
       try {
-        const key = `social_cursor_${p}`;
+        const key = this.key(`social_cursor_${p}`);
         const cursor = kvGet<string | null>(this.db, key);
         const first = cursor === undefined;
         const r = await client.mentions(cursor ?? null);
         if (r.cursor !== cursor) kvSet(this.db, key, r.cursor);
         if (first) continue;
         const ins = this.db.prepare(
-          'INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref, url, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR IGNORE INTO social_mentions (platform, external_id, author, text, at, kind, ref, url, held, being) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         );
         for (const m of r.items) {
           const author = cleanInput(m.author, 100);
@@ -418,7 +438,9 @@ export class SocialGateway {
             : blockedTerms(`${author}\n${text}`, this.deps.blocklist).length
               ? 'blocked'
               : '';
-          const res = ins.run(p, m.externalId, author, text, m.at || now, m.kind, JSON.stringify(m.ref), url, held);
+          // One post can mention two beings' accounts: each keeps its own copy (the table keys a mention by platform and id).
+          const external = this.being === MURMEL ? m.externalId : `${this.being}:${m.externalId}`;
+          const res = ins.run(p, external, author, text, m.at || now, m.kind, JSON.stringify(m.ref), url, held, this.being);
           if (res.changes !== 1) continue;
           const row: StoredMention = {
             id: Number(res.lastInsertRowid),
@@ -444,7 +466,7 @@ export class SocialGateway {
   }
 
   private async refreshFollowers(p: Platform, client: SocialClient, now: number): Promise<void> {
-    const key = `social_followers_${p}`;
+    const key = this.key(`social_followers_${p}`);
     const last = kvGet<{ at: number; n: number | null }>(this.db, key);
     if (last && now - last.at < FOLLOWERS_EVERY_MS) return;
     try {
@@ -459,7 +481,7 @@ export class SocialGateway {
     if (!this.clients.size) return '';
     const parts = this.platforms.map((p) => {
       const c = this.clients.get(p)!;
-      const f = kvGet<{ n: number | null }>(this.db, `social_followers_${p}`)?.n;
+      const f = kvGet<{ n: number | null }>(this.db, this.key(`social_followers_${p}`))?.n;
       const h = this.history(p, now);
       const wait = nextPostAt(h, now) - now;
       const when =
@@ -507,7 +529,7 @@ export class SocialGateway {
       accounts: this.platforms.map((p) => ({
         platform: p,
         handle: this.clients.get(p)!.handle,
-        followers: kvGet<{ n: number | null }>(this.db, `social_followers_${p}`)?.n ?? null,
+        followers: kvGet<{ n: number | null }>(this.db, this.key(`social_followers_${p}`))?.n ?? null,
       })),
     };
   }

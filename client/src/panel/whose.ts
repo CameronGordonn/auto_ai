@@ -20,9 +20,16 @@ export function forShown(path: string, id: BeingId = shown): string {
   return `${route}?${q}`;
 }
 
-/** The tabs a being's page has. Only Murmel has social accounts (Posts), for now (#266). */
-export const MURMEL_ONLY_TABS: readonly string[] = ['posts'];
-export const hasTab = (tab: string, id: BeingId = shown) => id === MURMEL || !MURMEL_ONLY_TABS.includes(tab);
+/** The beings found to have social accounts (#266): another being's page has Posts once the keeper made it some. */
+const withAccounts = new Set<BeingId>();
+export function setHasAccounts(id: BeingId, yes: boolean) {
+  if (yes) withAccounts.add(id);
+  else withAccounts.delete(id);
+}
+
+/** The tabs a being's page has: every tab, except Posts for a being with no accounts (Murmel's is always there). */
+export const ACCOUNT_TABS: readonly string[] = ['posts'];
+export const hasTab = (tab: string, id: BeingId = shown) => id === MURMEL || withAccounts.has(id) || !ACCOUNT_TABS.includes(tab);
 
 /** Whether a line in the Mind stream belongs on this being's page: Murmel's shows them all, as before; another's, its own. */
 export const inStream = (eventBeing: string | undefined, id: BeingId = shown) => id === MURMEL || eventBeing === id;
