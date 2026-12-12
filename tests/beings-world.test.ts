@@ -122,6 +122,9 @@ describe('the client draws every being', () => {
 describe('?being=<id> on the per-being routes', () => {
   let app: App;
   let routes: ReturnType<typeof publicRoutes>;
+  let wrenArt = 0;
+  let wrenPoem = 0;
+  let murmelArt = 0;
   beforeAll(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOON);
@@ -133,13 +136,30 @@ describe('?being=<id> on the per-being routes', () => {
     memory.addJournal('Wren wrote this.', NOON);
     const projects = new Projects(app.db, 'wren');
     projects.start('A wall of shells', ['find shells'], NOON);
+    const studio = new Studio(app.db, 'wren');
+    wrenArt = studio.create({
+      kind: 'art',
+      title: 'Shell Wall',
+      statement: 'shells, in a row',
+      content: '<svg>wren</svg>',
+      source: 't',
+    }).id;
+    wrenPoem = studio.create({ kind: 'writing', title: 'Tide', statement: 'short', content: 'in, out', source: 'poem' }).id;
+    murmelArt = app.studio.create({ kind: 'art', title: 'Lantern', statement: 'glow', content: '<svg>murmel</svg>', source: 't' }).id;
     const wren: BeingView = {
+      studio,
       memory,
       ledger: new Ledger(app.db, { startUsd: 7, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, NOON, 'wren'),
       brain: { beliefs: ['the sea is loud'] },
       projects,
     };
-    const murmel: BeingView = { memory: app.memory, ledger: app.ledger, brain: app.brain, projects: app.world.projects };
+    const murmel: BeingView = {
+      memory: app.memory,
+      ledger: app.ledger,
+      brain: app.brain,
+      projects: app.world.projects,
+      studio: app.studio,
+    };
     routes = publicRoutes({
       db: app.db,
       world: app.world,
@@ -173,13 +193,13 @@ describe('?being=<id> on the per-being routes', () => {
     return out;
   };
 
-  it.each(['/api/mind', '/api/journal', '/api/wallet', '/api/projects'])('%s?being=murmel is the plain route', (path) => {
+  it.each(['/api/mind', '/api/journal', '/api/wallet', '/api/projects', '/api/artifacts'])('%s?being=murmel is the plain route', (path) => {
     const plain = get(path);
     expect(plain.status).toBe(200);
     expect(get(`${path}?being=murmel`)).toEqual(plain);
   });
 
-  it.each(['/api/mind', '/api/journal', '/api/wallet', '/api/projects'])(
+  it.each(['/api/mind', '/api/journal', '/api/wallet', '/api/projects', '/api/artifacts'])(
     '%s answers 404 for a being not here and 400 for a bad id',
     (path) => {
       expect(get(`${path}?being=nobody`).status).toBe(404);
@@ -200,6 +220,18 @@ describe('?being=<id> on the per-being routes', () => {
     expect(JSON.parse(get('/api/projects').body)).toEqual([]);
   });
 
+  it("lists each being's own works, and serves a work by its id whoever made it (#266)", () => {
+    const titles = (target: string) => JSON.parse(get(target).body).map((w: { title: string }) => w.title);
+    expect(titles('/api/artifacts?being=wren')).toEqual(['Tide', 'Shell Wall']);
+    expect(titles('/api/artifacts')).toEqual(['Lantern']);
+    // The list never carries a work's content or source, for either being.
+    expect(Object.keys(JSON.parse(get('/api/artifacts?being=wren').body)[0])).not.toContain('content');
+    expect(get(`/api/artifacts/${wrenArt}/art.svg`).body).toBe('<svg>wren</svg>');
+    expect(get(`/api/artifacts/${murmelArt}/art.svg`).body).toBe('<svg>murmel</svg>');
+    expect(JSON.parse(get(`/api/artifacts/${wrenPoem}/text`).body)).toMatchObject({ title: 'Tide', text: 'in, out' });
+    expect(get(`/api/artifacts/${wrenArt}/text`).status).toBe(404); // still by kind
+  });
+
   it('the server as wired today knows only Murmel', () => {
     const live = publicRoutes({
       db: app.db,
@@ -218,6 +250,7 @@ describe('?being=<id> on the per-being routes', () => {
       loopStallMs: 60_000,
     });
     expect(get('/api/mind?being=wren', live).status).toBe(404);
+    expect(get(`/api/artifacts/${wrenArt}/art.svg`, live).status).toBe(404); // nor any other being's works
     expect(get('/api/mind?being=murmel', live)).toEqual(get('/api/mind', live));
   });
 });

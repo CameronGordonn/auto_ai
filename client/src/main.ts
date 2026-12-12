@@ -539,8 +539,8 @@ $('beings').addEventListener('click', (e) => {
 
 /**
  * Show a being's page in the panel (#264) and, unless told not to, fly to it. Another being's page has its own needs,
- * wallet, journal and beliefs, and only its own lines in the Mind stream; Studio, Posts, Abilities and Support are
- * Murmel's.
+ * wallet, journal, beliefs and works (#266), and only its own lines in the Mind stream; Posts, Abilities and Support
+ * are Murmel's.
  */
 function selectBeing(id: string, fly = true) {
   const body = id === MURMEL ? agent : othersShown.get(id)?.body;
@@ -560,6 +560,7 @@ function selectBeing(id: string, fly = true) {
   void loadWallet();
   if (activeTab() === 'journal') void loadJournal();
   if (activeTab() === 'beliefs') void loadBeliefs();
+  if (activeTab() === 'studio') void loadStudio();
   if (fly) {
     if (id === MURMEL) nav.findBeing(near());
     else flyToOther(id);

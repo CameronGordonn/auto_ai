@@ -327,9 +327,20 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     loopStallMs: loopStallMs(env),
     // ?being= views (#218). The neighbour's (#187) when it is enabled and public; kept off the site, its routes answer 404.
     beings: new Map([
-      [MURMEL, { memory, ledger, brain, projects: world.projects }],
+      [MURMEL, { memory, ledger, brain, projects: world.projects, studio }],
       ...(neighbour && !world.hidden.has(NEIGHBOUR)
-        ? [[NEIGHBOUR, { memory: neighbour.memory, ledger: neighbour.ledger, brain: neighbour.brain, projects: emptyProjects }] as const]
+        ? [
+            [
+              NEIGHBOUR,
+              {
+                memory: neighbour.memory,
+                ledger: neighbour.ledger,
+                brain: neighbour.brain,
+                projects: emptyProjects,
+                studio: neighbour.studio,
+              },
+            ] as const,
+          ]
         : []),
     ]),
   });
