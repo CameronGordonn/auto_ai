@@ -270,7 +270,7 @@ export interface SaleSink {
   /** product id → our proposal (only our own listings count). */
   productTitle(productId: string): string | null;
   income(amountUsd: number, detail: string, now: number, productId?: string): void;
-  reversal(amountUsd: number, detail: string, now: number): void;
+  reversal(amountUsd: number, detail: string, now: number, productId?: string): void;
 }
 
 /** The largest single sale we will believe; anything above it is held for the keeper. */
@@ -354,7 +354,7 @@ export class GumroadSales {
     }
     if (reversed && !known.reversed) {
       this.db.prepare('UPDATE store_sales SET reversed = 1 WHERE id = ?').run(s.id);
-      if (known.net_usd > 0) this.sink.reversal(known.net_usd, `refund: "${title}"`, now);
+      if (known.net_usd > 0) this.sink.reversal(known.net_usd, `refund: "${title}"`, now, s.product_id);
       return true;
     }
     return false;

@@ -153,8 +153,10 @@ describe('?being=<id> on the per-being routes', () => {
       ledger: new Ledger(app.db, { startUsd: 7, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, NOON, 'wren'),
       brain: { beliefs: ['the sea is loud'] },
       projects,
+      gateway: null,
     };
     const murmel: BeingView = {
+      gateway: app.gateway,
       memory: app.memory,
       ledger: app.ledger,
       brain: app.brain,

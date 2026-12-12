@@ -1,5 +1,6 @@
 // The only bridge from the world to the outside: proposals → policy → (human) approval → publisher.
-import type { DB } from '../db.js';
+import { MURMEL, type BeingId } from '../../../shared/beings.js';
+import { ofBeing, ownedByBeing, type DB } from '../db.js';
 import type { Studio } from '../studio/artifacts.js';
 import type { Publisher } from './github.js';
 import {
@@ -76,9 +77,15 @@ export interface Proposal {
 
 export type GatewayNotice = (text: string, importance: number) => void;
 
+/**
+ * One being's release queue (#266): every being has its own, over one table, with the same policy, limits and keeper's
+ * review. Each proposes only works from its own studio; its listings, slots and sales are its own.
+ */
 export class Gateway {
   /** Told when something waits for the keeper's review (phone alerts). */
   onPending?: (p: Proposal) => void;
+  /** The SQL condition for this being's proposals. */
+  private readonly mine: string;
 
   constructor(
     private db: DB,
@@ -87,7 +94,9 @@ export class Gateway {
     private publishers: Partial<Record<Channel, Publisher>>,
     private notify: GatewayNotice,
     private beingName: () => string,
+    readonly being: BeingId = MURMEL,
   ) {
+    this.mine = ofBeing(being);
     db.exec(`CREATE TABLE IF NOT EXISTS proposals (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, artifact_id INTEGER NOT NULL,
       channel TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, price_usd REAL NOT NULL,
@@ -99,6 +108,7 @@ export class Gateway {
     if (!cols.includes('artifact_ids')) db.exec('ALTER TABLE proposals ADD COLUMN artifact_ids TEXT');
     if (!cols.includes('pwyw')) db.exec('ALTER TABLE proposals ADD COLUMN pwyw INTEGER NOT NULL DEFAULT 0');
     if (!cols.includes('repriced_at')) db.exec('ALTER TABLE proposals ADD COLUMN repriced_at INTEGER');
+    ownedByBeing(db, 'proposals'); // every older proposal is Murmel's
     ensureStoreSales(db); // filled by the store's sales poller; created here so reports work without it
     // A restart mid-upload leaves a claim behind; it may or may not have reached the store, so a human checks.
     db.prepare(
@@ -132,25 +142,25 @@ export class Gateway {
   }
 
   get(id: number): Proposal | undefined {
-    const r = this.db.prepare('SELECT * FROM proposals WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const r = this.db.prepare(`SELECT * FROM proposals WHERE id = ? AND ${this.mine}`).get(id) as Record<string, unknown> | undefined;
     return r ? this.row(r) : undefined;
   }
 
   list(status?: ProposalStatus, limit = 100): Proposal[] {
     const rows = status
-      ? this.db.prepare('SELECT * FROM proposals WHERE status = ? ORDER BY id DESC LIMIT ?').all(status, limit)
-      : this.db.prepare('SELECT * FROM proposals ORDER BY id DESC LIMIT ?').all(limit);
+      ? this.db.prepare(`SELECT * FROM proposals WHERE status = ? AND ${this.mine} ORDER BY id DESC LIMIT ?`).all(status, limit)
+      : this.db.prepare(`SELECT * FROM proposals WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit);
     return (rows as Record<string, unknown>[]).map((r) => this.row(r));
   }
 
   private countSince(at: number): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM proposals WHERE at >= ?').get(at) as { n: number }).n;
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE at >= ? AND ${this.mine}`).get(at) as { n: number }).n;
   }
 
   /** The daily limit is a rolling 24 hours, so a slot frees up when the oldest proposal in it ages out. */
   private nextSlotInMs(now: number): number {
     const recent = (
-      this.db.prepare('SELECT at FROM proposals WHERE at >= ? ORDER BY at ASC').all(now - DAY_MS) as Array<{ at: number }>
+      this.db.prepare(`SELECT at FROM proposals WHERE at >= ? AND ${this.mine} ORDER BY at ASC`).all(now - DAY_MS) as Array<{ at: number }>
     ).map((r) => r.at);
     const over = recent.length - this.cfg.maxProposalsPerDay;
     return over < 0 ? 0 : Math.max(0, recent[over] + DAY_MS - now);
@@ -177,7 +187,7 @@ export class Gateway {
     const channel = input.channel as Channel;
     const info = this.db
       .prepare(
-        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, pwyw, being) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         now,
@@ -189,6 +199,7 @@ export class Gateway {
         'pending',
         'work',
         channel === 'shop' && input.payWhatYouWant ? 1 : 0,
+        this.being,
       );
     this.studio.setStatus(input.artifactId, 'proposed');
     return this.queued(Number(info.lastInsertRowid), channel, now);
@@ -225,7 +236,7 @@ export class Gateway {
     if (errs.length) return this.refused(errs, now);
     const info = this.db
       .prepare(
-        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids, being) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         now,
@@ -236,6 +247,7 @@ export class Gateway {
         'pending',
         'bundle',
         JSON.stringify(ids),
+        this.being,
       );
     return this.queued(Number(info.lastInsertRowid), 'shop', now);
   }
@@ -243,13 +255,13 @@ export class Gateway {
   /** A membership (monthly patrons) or a tip jar. */
   proposeSupport(input: SupportInput, now = Date.now(), opts: { byKeeper?: boolean } = {}): { ok: boolean; result: string; id?: number } {
     const open = this.db
-      .prepare("SELECT 1 FROM proposals WHERE kind = ? AND status IN ('pending', 'awaiting_listing', 'published')")
+      .prepare(`SELECT 1 FROM proposals WHERE kind = ? AND status IN ('pending', 'awaiting_listing', 'published') AND ${this.mine}`)
       .get(String(input.kind));
     const errs = checkSupport(input, this.cfg, this.countSince(now - DAY_MS), !!open);
     if (errs.length) return this.refused(errs, now);
     const info = this.db
       .prepare(
-        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO proposals (at, artifact_id, channel, title, description, price_usd, status, kind, artifact_ids, being) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         now,
@@ -260,6 +272,7 @@ export class Gateway {
         'pending',
         input.kind,
         '[]',
+        this.being,
       );
     // The keeper's own proposals are approved by the keeper's endpoint itself.
     return this.queued(Number(info.lastInsertRowid), 'shop', now, opts.byKeeper ? false : undefined, opts.byKeeper);
@@ -327,7 +340,7 @@ export class Gateway {
   private settledSince(since: number, now: number): string[] {
     const rows = this.db
       .prepare(
-        "SELECT * FROM proposals WHERE status IN ('published', 'rejected', 'failed') AND decided_at >= ? AND decided_at <= ? ORDER BY decided_at DESC, id DESC LIMIT 5",
+        `SELECT * FROM proposals WHERE status IN ('published', 'rejected', 'failed') AND decided_at >= ? AND decided_at <= ? AND ${this.mine} ORDER BY decided_at DESC, id DESC LIMIT 5`,
       )
       .all(since, now) as Record<string, unknown>[];
     return rows.map((r) => {
@@ -356,7 +369,7 @@ export class Gateway {
       .prepare(
         `SELECT p.*, COUNT(s.id) AS sales, COALESCE(SUM(s.net_usd), 0) AS revenue, MAX(s.at) AS last_sale
          FROM proposals p LEFT JOIN store_sales s ON s.product_id = p.external_id AND s.reversed = 0
-         WHERE p.channel = 'shop' AND p.status = 'published'
+         WHERE p.channel = 'shop' AND p.status = 'published' AND p.${this.mine}
          GROUP BY p.id ORDER BY p.id`,
       )
       .all() as Array<Record<string, unknown>>;
@@ -438,8 +451,9 @@ export class Gateway {
   }
 
   listingFor(externalId: string): { title: string; kind: OfferKind } | null {
-    const r = this.db.prepare("SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop'").get(externalId) as
-      { title: string; kind: string } | undefined;
+    const r = this.db
+      .prepare(`SELECT title, kind FROM proposals WHERE external_id = ? AND channel = 'shop' AND ${this.mine}`)
+      .get(externalId) as { title: string; kind: string } | undefined;
     return r ? { title: r.title, kind: (r.kind || 'work') as OfferKind } : null;
   }
 

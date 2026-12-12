@@ -129,7 +129,7 @@ describe('ability requests for every being (#266)', () => {
   it("offers asking for abilities in Ilo's rules, and Murmel's rules are as they were", () => {
     const a = app();
     expect(systemPrompt(a.world, [], NEIGHBOUR)).toContain('propose_ability');
-    expect(systemPrompt(a.world, [], NEIGHBOUR)).toContain('you have no shop and no accounts outside the island');
+    expect(systemPrompt(a.world, [], NEIGHBOUR)).toContain('you have no accounts outside the island');
     expect(systemPrompt(a.world, [], MURMEL)).toContain('ask for a genuinely new ability with propose_ability');
   });
 });

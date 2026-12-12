@@ -160,8 +160,8 @@ export class Brain {
   }
 
   /**
-   * Whether this is Murmel's mind (#187). Only Murmel has a shop, a release queue, abilities and social accounts; any
-   * other being's perception, reflection and tidy leave them out, and its tools never reach them (world/actions.ts).
+   * Whether this is Murmel's mind (#187). Only Murmel has social accounts; any other being's perception, reflection and
+   * tidy leave them out, and its tools never reach them (world/actions.ts). Its other features are each being's (has()).
    */
   private get outward(): boolean {
     return this.being === MURMEL;
@@ -400,13 +400,9 @@ export class Brain {
           beliefs: this.state.beliefs,
           work: this.studio.list(6),
           ...(this.has('abilities') ? { abilities: this.abilities } : {}),
-          ...(this.outward
-            ? {
-                shop: this.gateway.shopReport(now),
-                proposals: this.gateway.reviewSummary(now),
-                social: this.social?.summary(now),
-              }
-            : {}),
+          // Its own shop and queue (#266: any being with the shop feature); social accounts are Murmel's.
+          ...(this.has('shop') ? { shop: this.gateway.shopReport(now), proposals: this.gateway.reviewSummary(now) } : {}),
+          ...(this.outward ? { social: this.social?.summary(now) } : {}),
           mentionText: (id) => this.social?.mention(id)?.text,
           quietMinutes: this.quietStreak > 1 ? Math.round((this.quietStreak * this.opts.thinkIntervalMs) / 60_000) : 0,
         }),
@@ -497,7 +493,7 @@ export class Brain {
     const a = this.body;
     const works = this.studio.list(6);
     const facts = [
-      ...(this.outward ? [shopSummary(this.gateway.shopReport(now)), this.gateway.reviewSummary(now)] : []),
+      ...(this.has('shop') ? [shopSummary(this.gateway.shopReport(now)), this.gateway.reviewSummary(now)] : []),
       `Your goal${a.goal && a.goalSetAt ? ` (set ${relTime(now - a.goalSetAt)})` : ''}: ${a.goal || '(none yet)'}`,
       `Your recent work: ${works.length ? works.map((w) => `#${w.id} ${w.kind} "${w.title}" (${w.status}, made ${relTime(now - w.at)})`).join(', ') : 'none yet'}.`,
       // Its open projects, so memories of starting or finishing a step can be read against how the projects stand (#210).
@@ -595,7 +591,7 @@ export class Brain {
             : '') +
           (this.state.tally?.moments ? `\n\n${tallyText(this.state.tally)}` : '') +
           // Facts as they stand now, so memories that disagree can be checked against something real.
-          (this.outward
+          (this.has('shop')
             ? `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}`
             : '') +
           (focus ? `\n\n${focus}` : '') +

@@ -14,7 +14,12 @@ interface Proposal {
   kind: 'work' | 'bundle' | 'membership' | 'tip_jar';
   artifactIds: number[];
   payWhatYouWant: boolean;
+  /** Which being proposed it (#266), and its name. */
+  being?: string;
+  beingName?: string;
 }
+/** "Ilo: " before another being's proposal; Murmel's read as before. */
+const whoseProposal = (p: Proposal) => (p.being && p.being !== 'murmel' ? `${esc(p.beingName ?? p.being)}: ` : '');
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -138,7 +143,7 @@ async function card(p: Proposal, actions: string): Promise<string> {
   return `<div class="item card" data-id="${p.id}">
     <div>${await preview(p)}</div>
     <div>
-      <h3>${esc(p.title)}</h3>
+      <h3>${whoseProposal(p)}${esc(p.title)}</h3>
       <p class="meta">${offerLine(p)} Proposed ${when(p.at)}, proposal ${p.id}.</p>
       <div class="desc">${esc(p.description)}</div>
       ${actions}
@@ -202,7 +207,7 @@ async function render() {
       .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
       .map(
         (p) =>
-          `<p>${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
+          `<p>${whoseProposal(p)}${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
       )
       .join('') || '<p class="meta">Nothing decided yet.</p>';
 }

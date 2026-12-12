@@ -128,10 +128,9 @@ describe('its tools: in the world only (#187)', () => {
       now: Date.now(),
     };
     const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !mayUse(NEIGHBOUR, x, a.world.featuresOf(NEIGHBOUR)));
-    const outward = [...FEATURE_TOOLS.shop, ...FEATURE_TOOLS.social];
-    expect(withheld).toEqual(expect.arrayContaining(outward));
-    // Its projects, abilities, visitors, a hand in reshaping the island and a wall of the gallery are its own now (#266).
-    for (const f of ['projects', 'abilities', 'visitors', 'reshape', 'gallery'] as const)
+    expect(withheld).toEqual(expect.arrayContaining([...FEATURE_TOOLS.social])); // social accounts are Murmel's
+    // Its projects, abilities, visitors, a hand in reshaping the island, a wall of the gallery and a shop are its own now (#266).
+    for (const f of ['projects', 'abilities', 'visitors', 'reshape', 'gallery', 'shop'] as const)
       for (const name of FEATURE_TOOLS[f]) expect(withheld).not.toContain(name);
     for (const name of withheld) expect(executeAction(ctx, { name, input: {} }).result, name).toBe(`unknown action ${name}`);
     expect(a.gateway.list(undefined, 100)).toEqual([]);
@@ -165,11 +164,10 @@ describe('birth (#187)', () => {
     await a.neighbour!.brain.step(Date.now());
     expect(seen[0].tools.map((t) => t.name)).toEqual(['be_born']);
     expect(seen[0].mode).toBe('deep');
-    // Its rules say what it can do: no shop and no release proposals; asking for abilities, since #266.
-    expect(seen[0].system).not.toContain('Run your shop');
+    // Its rules say what it can do (#266): asking for abilities, and its own shop, but no accounts outside the island.
     expect(seen[0].system).toContain('propose_ability');
-    expect(seen[0].system).not.toContain('propose releasing');
-    expect(seen[0].system).toContain('no shop and no accounts outside the island');
+    expect(seen[0].system).toContain('Run your shop');
+    expect(seen[0].system).toContain('until you propose releasing them; you have no accounts outside the island');
     expect(a.world.body(NEIGHBOUR).mode).toBe('awake');
     const name = a.world.body(NEIGHBOUR).identity.name;
     expect(name).not.toBe('');

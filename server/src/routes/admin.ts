@@ -37,7 +37,7 @@ export interface AdminDeps {
   /** The second being (#187), when enabled: its wallet, memory and moments answer to `?being=neighbour`. */
   neighbour?: Pick<Neighbour, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain'> | null;
   /** Every being after Murmel that is switched on (#266): its wallet, memory and moments answer to `?being=<id>`. */
-  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities'>>;
+  others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities' | 'gateway'>>;
 }
 
 export function adminRoutes({
@@ -68,6 +68,11 @@ export function adminRoutes({
   };
   /** Every being's ability book (#266): Murmel's, then each other's. */
   const books = (): AbilityBook[] => [abilities, ...[...(others?.values() ?? [])].map((o) => o.abilities)];
+  /** Every being's release queue (#266): Murmel's, then each other's that has a shop. */
+  const queues = (): Gateway[] => [gateway, ...[...(others?.values() ?? [])].flatMap((o) => (o.gateway ? [o.gateway] : []))];
+  /** The queue a proposal is in: proposal ids are unique across every being's. */
+  const queueOf = (id: number): Gateway => queues().find((q) => q.get(id)) ?? gateway;
+  const nameOf = (being: BeingId) => world.body(being).identity.name || being;
   return [
     {
       // The neighbour as the keeper sees it (#187), whether or not it is public: body, wallet, journal, beliefs, works.
@@ -88,7 +93,20 @@ export function adminRoutes({
         });
       },
     },
-    { method: 'GET', path: '/api/admin/proposals', handle: ({ res }) => json(res, 200, gateway.list(undefined, 100)) },
+    {
+      // Every being's proposals, newest first, each with whose it is (#266).
+      method: 'GET',
+      path: '/api/admin/proposals',
+      handle: ({ res }) =>
+        json(
+          res,
+          200,
+          queues()
+            .flatMap((q) => q.list(undefined, 100).map((p) => ({ ...p, being: q.being, beingName: nameOf(q.being) })))
+            .sort((x, y) => y.id - x.id)
+            .slice(0, 100),
+        ),
+    },
     {
       // Every being's requests and rituals, newest first, each with whose it is (#266).
       method: 'GET',
@@ -201,12 +219,16 @@ export function adminRoutes({
       },
     },
     {
-      // The keeper opens a tip jar (or membership) on the being's behalf; same rules and store path as the being's own.
+      // The keeper opens a tip jar (or membership) on a being's behalf (?being=<id>, #266); same rules and store path as
+      // the being's own.
       method: 'POST',
       path: '/api/admin/support',
-      handle: async ({ req, res }) => {
+      handle: async ({ req, res, url }) => {
+        const { being } = whom(url);
+        const queue = queues().find((q) => q.being === being);
+        if (!queue) throw new ClientError('that being has no shop', 400);
         const body = await readBody(req);
-        const r = gateway.proposeSupport(
+        const r = queue.proposeSupport(
           {
             kind: String(body.kind ?? 'tip_jar'),
             title: String(body.title ?? ''),
@@ -217,7 +239,7 @@ export function adminRoutes({
           { byKeeper: true },
         );
         if (!r.ok || r.id === undefined) return json(res, 400, { error: r.result });
-        return json(res, 200, await gateway.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
+        return json(res, 200, await queue.approve(r.id, String(body.note ?? '').slice(0, 300) || 'your keeper opened this for you'));
       },
     },
     // Visitors' chat lines, and taking one off the public stream (or putting it back): for a troll on a busy day.
@@ -281,11 +303,15 @@ export function adminRoutes({
       path: /^\/api\/admin\/proposals\/(\d+)\/images$/,
       handle: async ({ res, m }) => {
         // Add the art's preview as cover + thumbnail to an existing Gumroad listing (e.g. one made before this existed).
-        const p = gateway.get(Number(m[1]));
+        const queue = queueOf(Number(m[1]));
+        const p = queue.get(Number(m[1]));
         if (!p || p.channel !== 'shop' || !p.externalId) throw new ClientError('not a shop listing with a store id', 400);
         if (!gumroad) throw new ClientError('Gumroad is not configured', 400);
-        const works = p.artifactIds.map((i) => studio.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
-        return json(res, 200, { added: await gumroad.setImages(p.externalId, works, world.agent.identity.name || 'the being') });
+        const own = queue.being === MURMEL ? studio : others?.get(queue.being)?.studio;
+        const works = p.artifactIds.map((i) => own?.get(i)).filter((a): a is NonNullable<typeof a> => !!a);
+        return json(res, 200, {
+          added: await gumroad.setImages(p.externalId, works, world.body(queue.being).identity.name || 'the being'),
+        });
       },
     },
     {
@@ -294,12 +320,14 @@ export function adminRoutes({
       handle: async ({ req, res, m }) => {
         const id = Number(m[1]);
         const body = await readBody(req);
-        if (m[2] === 'approve') return json(res, 200, await gateway.approve(id, String(body.note ?? '').slice(0, 500)));
-        if (m[2] === 'reject') return json(res, 200, gateway.reject(id, String(body.note ?? '').slice(0, 500)));
+        // In the queue of the being that proposed it (#266), so only that being hears the answer.
+        const queue = queueOf(id);
+        if (m[2] === 'approve') return json(res, 200, await queue.approve(id, String(body.note ?? '').slice(0, 500)));
+        if (m[2] === 'reject') return json(res, 200, queue.reject(id, String(body.note ?? '').slice(0, 500)));
         return json(
           res,
           200,
-          gateway.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined),
+          queue.markListed(id, String(body.url ?? ''), body.product_id ? String(body.product_id).slice(0, 100) : undefined),
         );
       },
     },
