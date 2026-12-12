@@ -24,7 +24,7 @@ import { loadAbilities, loadBeliefs, loadFollowLinks, loadJournal, loadWallet } 
 import { hasTab, inStream, showBeing, shownBeing } from './panel/whose';
 import { glassLook } from './gfx/glass';
 import { activeTab, wireTabs } from './panel/tabs';
-import { loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
+import { loadGallery, loadListings, loadStudio, refreshStudio, sharedWork } from './panel/studio';
 import { KEEPER_DEVICE, report } from './ui/clicks';
 import { retryDelay, waitingNote } from './ui/retry';
 import { type Box, tagUnderNav, viewShift, visibleBox } from './ui/viewbox';
@@ -707,6 +707,7 @@ function addEvent(e: WorldEvent) {
   if (e.type === 'journal' && activeTab() === 'journal') soon(reloadJournal);
   if (e.type === 'thought' && e.data?.reflection) soon(reloadBeliefs);
   if (e.data?.artifactId || e.type === 'system') soon(refreshStudio);
+  if (e.data?.exhibit) soon(loadGallery);
   if (e.type === 'system' && /released|shop|membership|tip/i.test(e.text)) soon(reloadListings);
   if (activeTab() === 'abilities' && (e.type === 'ritual' || e.type === 'system' || e.text.includes('new ability'))) soon(reloadAbilities);
 }
@@ -724,9 +725,11 @@ function takeBacklog(events: WorldEvent[]) {
   events.forEach(addEvent);
   live = true;
   afterBacklog.delete(refreshStudio); // loaded just below
+  afterBacklog.delete(loadGallery); // loaded just below
   afterBacklog.forEach((load) => load());
   afterBacklog.clear();
   void loadStudio();
+  void loadGallery();
   feed.scrollTop = feed.scrollHeight;
 }
 

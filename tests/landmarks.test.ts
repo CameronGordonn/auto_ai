@@ -1,3 +1,4 @@
+import { GALLERY_WALLS } from '../shared/beings';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -51,8 +52,18 @@ describe("the island's landmarks", () => {
     const g = new THREE.Group();
     const night = refs();
     buildLandmark(gallery, g, night);
-    expect(night.frames).toHaveLength(3);
+    // Three on each wall (#266): the back wall's first, as before, then the side walls'.
+    expect(night.frames).toHaveLength(3 * GALLERY_WALLS);
     for (const f of night.frames) expect(f.parent).toBe(g);
+    expect(night.frames.slice(0, 3).map((f) => f.rotation.y)).toEqual([0, 0, 0]);
+    // Each side wall's frames face into the room, from inside its wall.
+    for (const [i, f] of night.frames.slice(3).entries()) {
+      const side = i < 3 ? -1 : 1;
+      expect(Math.sign(f.position.x)).toBe(side);
+      expect(Math.abs(f.position.x)).toBeLessThan(4.3);
+      const facing = new THREE.Vector3(0, 0, 1).applyEuler(f.rotation);
+      expect(Math.round(facing.x)).toBe(-side);
+    }
     const mats = new Set(meshes(g).map((m) => m.material));
     for (const lamp of night.lanterns) expect(mats.has(lamp)).toBe(true);
   });

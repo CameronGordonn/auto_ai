@@ -129,9 +129,9 @@ describe('its tools: in the world only (#187)', () => {
     };
     const withheld = WORLD_TOOLS.map((t) => t.name).filter((x) => !mayUse(NEIGHBOUR, x, a.world.featuresOf(NEIGHBOUR)));
     const outward = [...FEATURE_TOOLS.shop, ...FEATURE_TOOLS.social];
-    expect(withheld).toEqual(expect.arrayContaining([...outward, 'exhibit']));
-    // Its projects, abilities, visitors and a hand in reshaping the island are its own now (#266).
-    for (const f of ['projects', 'abilities', 'visitors', 'reshape'] as const)
+    expect(withheld).toEqual(expect.arrayContaining(outward));
+    // Its projects, abilities, visitors, a hand in reshaping the island and a wall of the gallery are its own now (#266).
+    for (const f of ['projects', 'abilities', 'visitors', 'reshape', 'gallery'] as const)
       for (const name of FEATURE_TOOLS[f]) expect(withheld).not.toContain(name);
     for (const name of withheld) expect(executeAction(ctx, { name, input: {} }).result, name).toBe(`unknown action ${name}`);
     expect(a.gateway.list(undefined, 100)).toEqual([]);

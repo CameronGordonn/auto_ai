@@ -15,7 +15,7 @@ import type { SocialGateway } from '../gateway/social/index.js';
 import { buildFeed, buildFeedPage, FEED_PAGE_CSP, titleFrom, type FeedInfo, type FeedItem } from '../net/feed.js';
 import { sendJson as json } from '../net/http.js';
 import { RateLimiter } from '../net/limits.js';
-import type { Artifact, Studio } from '../studio/artifacts.js';
+import { GALLERY_SLOTS, type Artifact, type Studio } from '../studio/artifacts.js';
 import { coverPng } from '../studio/cover.js';
 import { svgToPng } from '../studio/export.js';
 import { fontBytes } from '../studio/fonts.js';
@@ -34,7 +34,7 @@ export interface BeingView {
   brain: Pick<Brain, 'beliefs'>;
   projects: Pick<Projects, 'publicList'>;
   /** Its works (#266): its own studio, never another's. */
-  studio: Pick<Studio, 'list' | 'get'>;
+  studio: Pick<Studio, 'list' | 'get' | 'exhibited'>;
   /** The abilities it asked for and its rituals (#266). */
   abilities: Pick<AbilityBook, 'list'>;
 }
@@ -378,6 +378,24 @@ export function publicRoutes({
         const w = whose(url, res);
         if (w) json(res, 200, w.view.studio.list(60).map(publicArtifact));
       },
+    },
+    {
+      // What hangs in The Gallery (#266): each public being's works on its own wall, for the island's 3D view.
+      method: 'GET',
+      path: '/api/gallery',
+      handle: ({ res }) =>
+        json(
+          res,
+          200,
+          [...(beings ?? new Map([[MURMEL, murmelView()]]))].flatMap(([being, view]) => {
+            const wall = world.walls.get(being);
+            if (wall === undefined || !world.beings.has(being) || world.hidden.has(being)) return [];
+            return view.studio
+              .exhibited()
+              .filter((w) => w.kind === 'art' && w.exhibitSlot !== null && w.exhibitSlot < GALLERY_SLOTS)
+              .map((w) => ({ being, wall, slot: w.exhibitSlot!, id: w.id, title: w.title }));
+          }),
+        ),
     },
     {
       method: 'GET',

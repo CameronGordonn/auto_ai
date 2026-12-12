@@ -63,25 +63,31 @@ describe("the panel's pages for another being", () => {
     });
     vi.stubGlobal('fetch', async (url: string) => {
       asked.push(url);
-      const body = url.startsWith('/api/artifacts')
-        ? [{ id: 7, kind: 'art', title: 'Shell Wall', statement: 'shells, in a row', status: 'draft', exhibitSlot: null }]
-        : url.startsWith('/api/mind')
-          ? { beliefs: ['Small things are worth noticing.'] }
-          : url.startsWith('/api/journal')
-            ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
-            : url.startsWith('/api/wallet')
-              ? {
-                  status: {
-                    balance: 4.67,
-                    spentToday: 0,
-                    dailyCap: 0.5,
-                    burnPerDay: 0.04,
-                    incomeLast7d: 0,
-                    hibernating: false,
-                    capReached: false,
-                  },
-                }
-              : [];
+      const body = url.startsWith('/api/gallery')
+        ? [
+            { being: MURMEL, wall: 0, slot: 1, id: 3, title: 'Tide' },
+            { being: NEIGHBOUR, wall: 1, slot: 0, id: 7, title: 'Shell Wall' },
+            { being: 'wren', wall: 2, slot: 5, id: 9, title: 'No such frame' },
+          ]
+        : url.startsWith('/api/artifacts')
+          ? [{ id: 7, kind: 'art', title: 'Shell Wall', statement: 'shells, in a row', status: 'draft', exhibitSlot: null }]
+          : url.startsWith('/api/mind')
+            ? { beliefs: ['Small things are worth noticing.'] }
+            : url.startsWith('/api/journal')
+              ? [{ at: 0, text: 'The rowboat is still half full of rainwater.' }]
+              : url.startsWith('/api/wallet')
+                ? {
+                    status: {
+                      balance: 4.67,
+                      spentToday: 0,
+                      dailyCap: 0.5,
+                      burnPerDay: 0.04,
+                      incomeLast7d: 0,
+                      hibernating: false,
+                      capReached: false,
+                    },
+                  }
+                : [];
       return { ok: true, json: async () => body };
     });
   });
@@ -108,7 +114,7 @@ describe("the panel's pages for another being", () => {
     expect(els.get('wallet')!.innerHTML).not.toBe('');
   });
 
-  it("shows the neighbour's own works in its Studio, without share buttons or touching Murmel's gallery wall (#266)", async () => {
+  it("shows the neighbour's own works in its Studio, without share buttons or touching the gallery (#266)", async () => {
     const { loadStudio } = await import('../client/src/panel/studio');
     const { host } = await import('../client/src/panel/host');
     const hung: unknown[] = [];
@@ -127,7 +133,20 @@ describe("the panel's pages for another being", () => {
     await loadStudio();
     expect(asked).toEqual(['/api/artifacts']);
     expect(els.get('studio')!.innerHTML).toContain('class="share"');
-    expect(hung).toHaveLength(1);
+    expect(hung).toEqual([]); // the gallery is hung from its own route, whoever's page is shown
+  });
+
+  it("hangs every being's works on its own wall of The Gallery, whichever page is shown (#266)", async () => {
+    const { loadGallery } = await import('../client/src/panel/studio');
+    const { host } = await import('../client/src/panel/host');
+    const hung: Array<Array<string | null>> = [];
+    host.setExhibits = (slots) => void hung.push(slots);
+    showBeing(NEIGHBOUR);
+    await loadGallery();
+    expect(asked).toEqual(['/api/gallery']);
+    expect(hung).toEqual([
+      [null, '/api/artifacts/3/art.svg', null, '/api/artifacts/7/art.svg', null, null, null, null, null], // no frame 5 on a wall
+    ]);
   });
 
   it("asks Murmel's routes exactly as before when hers is shown", async () => {

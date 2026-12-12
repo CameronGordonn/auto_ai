@@ -38,6 +38,12 @@ export function otherBeingIds(env: Record<string, string | undefined>): string[]
  * abilities, gifts to and memories of visitors, reshaping the island, hanging work in the gallery, a shop, and social
  * accounts. Murmel has them all.
  */
+/**
+ * The Gallery's walls (#266), each with three frames: Murmel's work hangs on the back wall, the next two public beings'
+ * on the side walls, in the order the keeper lists them. A being without a wall has no gallery.
+ */
+export const GALLERY_WALLS = 3;
+
 export const FEATURES = ['projects', 'abilities', 'visitors', 'reshape', 'gallery', 'shop', 'social'] as const;
 export type Feature = (typeof FEATURES)[number];
 

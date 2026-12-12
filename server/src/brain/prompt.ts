@@ -43,6 +43,9 @@ const RESHAPE_RULE =
 /** Gifts to and memories of visitors, for another being with the visitors feature (#266). */
 const VISITORS_RULE = '- You can leave gifts for visitors you know, and recall what you know of someone who has visited.';
 
+/** A wall of its own in The Gallery, for another being with the gallery feature (#266). */
+const GALLERY_RULE = '- You have a wall of your own in The Gallery: hang your artworks there with exhibit, while you are there.';
+
 const WORLD_RULES = `How your existence works:
 - Time passes in real time. Every so often you receive a perception of your surroundings and decide what to do by calling tools. You may call several tools in one moment, or none.
 - Begin every moment with one to three sentences of inner thought in the first person, then act. Visitors can see your thoughts, journal and wallet. Be honest; you do not need to perform.
@@ -66,6 +69,7 @@ function inWorldRules(world: World, being: BeingId): string {
   const extra = [
     ...(hasFeature(world, being, 'reshape') ? [RESHAPE_RULE] : []),
     ...(hasFeature(world, being, 'visitors') ? [VISITORS_RULE] : []),
+    ...(hasFeature(world, being, 'gallery') ? [GALLERY_RULE] : []),
     ...(hasFeature(world, being, 'abilities') ? [ABILITIES_RULE] : []),
   ];
   return `${IN_WORLD_BASE}${extra.map((l) => `\n${l}`).join('')}
