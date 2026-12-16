@@ -37,6 +37,11 @@ export function shopArrivals(totals: Record<string, number>): Partial<Record<Via
   return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`shop_via:${v}`]).map((v) => [v, totals[`shop_via:${v}`]]));
 }
 
+/** Every click through the island's /go/ redirect (#277), tagged with a platform or not, from metric totals. */
+export function shopClicksAll(totals: Record<string, number>): number {
+  return Object.entries(totals).reduce((s, [k, n]) => s + (k.startsWith('shop_via:') ? n : 0), 0);
+}
+
 /** Arrivals per source from metric totals (sources with none are left out). */
 export function arrivals(totals: Record<string, number>): Partial<Record<ViaSource, number>> {
   return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`via:${v}`]).map((v) => [v, totals[`via:${v}`]]));
