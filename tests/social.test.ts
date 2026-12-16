@@ -237,6 +237,27 @@ describe('social gateway', () => {
     expect(rows[0].url).toMatch(/^https:\/\//);
   });
 
+  it('pins only artworks, always linking to the work, with the link and title kept out of the words (#76)', async () => {
+    const { act, settle, clients, studio } = setup([new FakeClient('bluesky', 'ilo.bsky.social'), new FakeClient('pinterest', 'ilo')]);
+    const r = renderArt({ background: '#102030', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 200, fill: '#ffcc00' }] });
+    if (!r.ok) throw new Error(r.error);
+    const art = studio.create({ kind: 'art', title: 'Sun Bloom', statement: 'warm', content: r.svg, source: '{}' }, NOW);
+    // Words alone can't be a Pin: the other account still gets them.
+    expect(act('post_update', { text: 'just a thought' }).result).toBe(
+      'posting to Bluesky (not to Pinterest: every post there is one of your artworks; choose one with artifact_id)',
+    );
+    expect(act('post_update', { text: 'just a thought', platforms: ['pinterest'] }).ok).toBe(false);
+    // 700 characters: too long for Bluesky, fine for a Pin, whose link is a field of its own.
+    const long = `${'a quiet morning, '.repeat(41)}light.`;
+    const res = act('post_update', { text: long, artifact_id: art.id }, NOW + 3 * 3600_000);
+    expect(res.result).toMatch(/^posting to Pinterest \(not to Bluesky: /);
+    await settle();
+    const pin = clients[1].posts[0]!;
+    expect(pin.text).toBe(long);
+    expect(pin.opts).toMatchObject({ link: `https://murmel.example/work/${art.id}?via=pinterest`, title: 'Sun Bloom' });
+    expect(pin.opts?.image).toBeTruthy();
+  });
+
   it('refuses without accounts, when paused, with a missing link, or to an unknown platform', () => {
     const none = setup([]);
     expect(none.act('post_update', { text: 'hello world' }).result).toMatch(/no social accounts/);

@@ -32,7 +32,7 @@ export interface StepRecord {
 
 /** A social post or reply as the platform received it. */
 export interface SentPost {
-  platform: 'bluesky' | 'mastodon';
+  platform: 'bluesky' | 'mastodon' | 'pinterest';
   text: string;
   link?: string;
   /** The external id of the mention it answers, for a reply. */
