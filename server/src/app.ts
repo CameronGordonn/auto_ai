@@ -121,6 +121,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     const name = world.body(maker).identity.name || 'an AI';
     const what = whatOf(a);
     return {
+      being: maker,
       title: `${a.title}, by ${name}`,
       // Murmel's words as ever; another being shares the island, so it isn't its own.
       description: `${sentence((a.statement || `${aWork(what, true)} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
@@ -163,8 +164,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         )
         .sort((x, y) => y.id - x.id)
         .slice(0, HOME_WORKS),
-    // Murmel's, as the island first draws it (main.ts), once it is born.
-    () => (world.agent.mode === 'unborn' ? null : { name: world.agent.identity.name, self: world.agent.identity.selfDescription }),
+    // The page's own being as the island first draws it (main.ts), once born and named; Murmel's for an unknown or
+    // hidden one, as the island then shows Murmel.
+    (asked) => {
+      const id = asked && others.has(asked as BeingId) && !world.hidden.has(asked as BeingId) ? (asked as BeingId) : MURMEL;
+      const b = world.body(id);
+      return b.mode === 'unborn' || !b.identity.name ? null : { name: b.identity.name, self: b.identity.selfDescription };
+    },
   );
   /** The island's own share picture (og.jpg), read once; null if the site isn't built here. */
   let siteImage: Buffer | null | undefined;

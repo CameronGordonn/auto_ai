@@ -47,6 +47,8 @@ export interface WorkMeta {
   image: string | null;
   /** The work itself, written into the page so search engines can read it (the Studio shows the same). */
   page?: WorkPage;
+  /** Which being made it (#266): the page opens on that being's panel. */
+  being?: string;
 }
 
 export interface WorkPage {
@@ -227,8 +229,8 @@ export function staticFiles(
   workMeta?: (id: number) => WorkMeta | null,
   /** The newest works, for the home page's links. */
   recentWorks?: () => WorkLink[],
-  /** The being the island opens on, for the panel's header. */
-  header?: () => BeingHeader | null,
+  /** A being's panel header, as the island first draws it: the page's own being (`?being=`, or a work's maker). */
+  header?: (being: string | null) => BeingHeader | null,
 ): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
@@ -242,7 +244,7 @@ export function staticFiles(
       const meta = workMeta?.(Number(work[1])) ?? null;
       let html = fillPlaceholders(readFileSync(join(root, 'index.html'), 'utf8'), process.env, meLinks?.() ?? []);
       if (meta) html = withWorkMeta(html, meta);
-      html = withBeingHeader(html, header?.() ?? null);
+      html = withBeingHeader(html, header?.(meta?.being ?? null) ?? null);
       const body = Buffer.from(html);
       res.writeHead(meta ? 200 : 404, {
         'content-type': TYPES['.html'],
@@ -275,7 +277,11 @@ export function staticFiles(
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
     if (ext === '.html') {
       let html = fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []);
-      if (pathname === '/') html = withBeingHeader(recentWorks ? withRecentWorks(html, recentWorks()) : html, header?.() ?? null);
+      if (pathname === '/') {
+        if (recentWorks) html = withRecentWorks(html, recentWorks());
+        const being = new URL(req.url ?? '/', 'http://island').searchParams.get('being');
+        html = withBeingHeader(html, header?.(being) ?? null);
+      }
       const body = Buffer.from(html);
       res.writeHead(200, {
         'content-type': TYPES[ext],
