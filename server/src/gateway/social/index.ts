@@ -35,6 +35,8 @@ export { PinterestClient } from './pinterest.js';
 const DAY = 86400_000;
 export const MAX_MENTIONS_PER_POLL = 5;
 const FOLLOWERS_EVERY_MS = 6 * 3600_000;
+/** How far back it hears how its posts were received. */
+const REACTIONS_WINDOW_MS = 7 * DAY;
 
 export type PostStatus = 'posting' | 'posted' | 'failed' | 'deleted';
 
@@ -124,6 +126,8 @@ export class SocialGateway {
     const cols = (db.prepare('PRAGMA table_info(social_mentions)').all() as Array<{ name: string }>).map((c) => c.name);
     if (!cols.includes('url')) db.exec('ALTER TABLE social_mentions ADD COLUMN url TEXT');
     if (!cols.includes('held')) db.exec("ALTER TABLE social_mentions ADD COLUMN held TEXT NOT NULL DEFAULT ''");
+    const postCols = (db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>).map((c) => c.name);
+    for (const c of ['likes', 'reposts', 'replies']) if (!postCols.includes(c)) db.exec(`ALTER TABLE social_posts ADD COLUMN ${c} INTEGER`);
     ownedByBeing(db, 'social_posts');
     ownedByBeing(db, 'social_mentions');
     scrubSocialEvents(db);
@@ -479,6 +483,7 @@ export class SocialGateway {
         console.warn(`[social] ${p} mentions poll failed:`, String(e).slice(0, 200));
       }
       await this.refreshFollowers(p, client, now);
+      await this.refreshReactions(p, client, now);
     }
     fresh.sort((a, b) => b.at - a.at);
     return { delivered: fresh.slice(0, MAX_MENTIONS_PER_POLL), skipped: Math.max(0, fresh.length - MAX_MENTIONS_PER_POLL) };
@@ -493,6 +498,52 @@ export class SocialGateway {
     } catch (e) {
       console.warn(`[social] ${p} followers failed:`, String(e).slice(0, 200));
     }
+  }
+
+  /** Likes, reposts and replies on its posts of the past week, as often as its followers, so it can see how they landed. */
+  private async refreshReactions(p: Platform, client: SocialClient, now: number): Promise<void> {
+    if (!client.reactions) return;
+    const key = this.key(`social_reactions_${p}`);
+    const last = kvGet<number>(this.db, key);
+    if (last !== undefined && now - last < FOLLOWERS_EVERY_MS) return;
+    kvSet(this.db, key, now);
+    const rows = this.db
+      .prepare(
+        `SELECT id, external_id FROM social_posts WHERE ${this.mine} AND platform = ? AND kind = 'post' AND status = 'posted'
+         AND external_id IS NOT NULL AND at >= ?`,
+      )
+      .all(p, now - REACTIONS_WINDOW_MS) as Array<{ id: number; external_id: string }>;
+    if (!rows.length) return;
+    try {
+      const got = await client.reactions(rows.map((r) => r.external_id));
+      const set = this.db.prepare('UPDATE social_posts SET likes = ?, reposts = ?, replies = ? WHERE id = ?');
+      for (const r of rows) {
+        const x = got.get(r.external_id);
+        if (x) set.run(x.likes, x.reposts, x.replies, r.id);
+      }
+    } catch (e) {
+      console.warn(`[social] ${p} reactions failed:`, String(e).slice(0, 200));
+    }
+  }
+
+  /** How its posts of the past week were received, as far as the platforms have said; empty before they have. */
+  private reception(now: number): string {
+    const rows = this.db
+      .prepare(
+        `SELECT text, likes, reposts, replies FROM social_posts WHERE ${this.mine} AND kind = 'post' AND status = 'posted'
+         AND likes IS NOT NULL AND at >= ? ORDER BY at`,
+      )
+      .all(now - REACTIONS_WINDOW_MS) as Array<{ text: string; likes: number; reposts: number; replies: number }>;
+    if (!rows.length) return '';
+    const total = (k: 'likes' | 'reposts' | 'replies') => rows.reduce((t, r) => t + r[k], 0);
+    const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+    const score = (r: (typeof rows)[number]) => r.likes + r.reposts + r.replies;
+    const best = rows.reduce((b, r) => (score(r) > score(b) ? r : b));
+    const words = best.text.length > 60 ? `${best.text.slice(0, 60).trimEnd()}…` : best.text;
+    const most = score(best)
+      ? ` The one people took to most: "${words}" (${n(best.likes, 'like')}, ${n(best.reposts, 'repost')}, ${n(best.replies, 'reply', 'replies')}).`
+      : '';
+    return ` Your ${n(rows.length, 'post')} of the past week ${rows.length === 1 ? 'has' : 'have'} had ${n(total('likes'), 'like')}, ${n(total('reposts'), 'repost')} and ${n(total('replies'), 'reply', 'replies')}.${most}`;
   }
 
   /** One line about its accounts for the being's perception (empty if it has none). */
@@ -512,7 +563,7 @@ export class SocialGateway {
       return `${PLATFORM_LABEL[p]}${c.handle ? ` @${c.handle}` : ''} (${f ?? '?'} followers, ${h.postsToday}/${MAX_POSTS_PER_DAY} posts in the last 24 h${when})`;
     });
     const replies = this.history(this.platforms[0]!, now).repliesToday;
-    return `Your social accounts: ${parts.join(', ')}; ${replies}/${MAX_REPLIES_PER_DAY} replies today.${this.paused ? ' Your keeper has paused posting for now.' : ''}`;
+    return `Your social accounts: ${parts.join(', ')}; ${replies}/${MAX_REPLIES_PER_DAY} replies today.${this.reception(now)}${this.paused ? ' Your keeper has paused posting for now.' : ''}`;
   }
 
   /** What visitors may see: where to follow it. */

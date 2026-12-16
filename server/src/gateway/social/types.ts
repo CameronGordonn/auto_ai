@@ -26,6 +26,14 @@ export interface Published {
   url: string;
 }
 
+/** How one of the being's own posts has been received so far: counts only, never who. */
+export interface Reactions {
+  likes: number;
+  /** Reposts, boosts and quotes. */
+  reposts: number;
+  replies: number;
+}
+
 /** Someone mentioned or replied to the being. Everything here came from a stranger: untrusted text. */
 export interface IncomingMention {
   platform: Platform;
@@ -51,6 +59,8 @@ export interface SocialClient {
   /** New mentions/replies since the last call (the client keeps its own cursor in `since`). */
   mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }>;
   followers(): Promise<number | null>;
+  /** Likes, reposts and replies on some of its own posts, by the id `post` returned. A post it can't find is left out. */
+  reactions?(ids: string[]): Promise<Map<string, Reactions>>;
   /** One-time account setup on first connect (e.g. labelling the profile as a bot). Failures are logged, not fatal. */
   prepare?(): Promise<void>;
 }
