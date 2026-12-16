@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MURMEL, NEIGHBOUR } from '../shared/beings';
 import { isSearchReferrer } from '../shared/via';
 import { createApp, type App } from '../server/src/app';
-import { MAX_PAGE_TEXT, withWorkMeta, workArticle, type WorkMeta } from '../server/src/net/static';
+import { aWork, HOME_WORKS, MAX_PAGE_TEXT, withRecentWorks, withWorkMeta, workArticle, type WorkMeta } from '../server/src/net/static';
 
 const INDEX = readFileSync('client/index.html', 'utf8');
 const dir = mkdtempSync(join(tmpdir(), 'work-pages-'));
@@ -118,6 +118,33 @@ describe('on the island', () => {
     const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
     const secret = hidden.a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
     expect(await (await fetch(`${hidden.base}/sitemap.xml`)).text()).not.toContain(`/work/${secret.id}<`);
+  });
+
+  it('links the home page to the newest public works, in the Studio tab, without opening it', async () => {
+    const { a, base } = await island();
+    const tide = a.studio.create({ kind: 'writing', title: 'Low <Tide>', statement: 'x', content: 'water', source: 'poem' });
+    const kept = a.studio.create({ kind: 'art', title: 'Kept', statement: 'x', content: '<svg/>', source: '{}' });
+    a.studio.setStatus(kept.id, 'rejected');
+    const moss = a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
+    const home = await (await fetch(`${base}/`)).text();
+    expect(home).toContain('<section id="studio" class="tab" role="tabpanel"><nav class="work-list"');
+    expect(home).toContain(`<a href="/work/${tide.id}">Low &lt;Tide&gt;</a> <span class="meta">a poem by Murmel</span>`);
+    expect(home).toContain(`<a href="/work/${moss.id}">Moss</a> <span class="meta">an artwork by Ilo</span>`);
+    expect(home.indexOf(`/work/${moss.id}"`)).toBeLessThan(home.indexOf(`/work/${tide.id}"`)); // newest first
+    expect(home).not.toContain(`/work/${kept.id}"`);
+    expect(home).toContain('<section id="feed" class="tab active"');
+
+    const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
+    const secret = hidden.a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
+    expect(await (await fetch(`${hidden.base}/`)).text()).not.toContain(`/work/${secret.id}"`);
+  });
+
+  it('lists at most HOME_WORKS, and leaves the page alone with none', () => {
+    expect(withRecentWorks(INDEX, [])).toBe(INDEX);
+    const many = Array.from({ length: HOME_WORKS + 5 }, (_, i) => ({ id: i + 1, title: `W${i}`, maker: 'Murmel', what: 'poem' }));
+    expect(withRecentWorks(INDEX, many).match(/<li><a href="\/work\//g)).toHaveLength(HOME_WORKS);
+    expect(aWork('artwork', true)).toBe('An artwork');
+    expect(aWork('poem')).toBe('a poem');
   });
 
   it('has no sitemap without a public address, and robots.txt keeps the desk and redirects out', async () => {
