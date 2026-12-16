@@ -353,6 +353,117 @@ describe('revising beliefs', () => {
   });
 });
 
+describe('merging beliefs that say the same thing', () => {
+  /** Reflects with the merges given, retiring belief 5. */
+  const merger = (merge: unknown[]) =>
+    new (class implements Decider {
+      seen = '';
+      async decide(req: DecideRequest): Promise<Decision> {
+        const usage = { provider: 'mock', model: 'mock', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+        if (req.tools.some((t) => t.name === 'be_born')) return { ...(await new MockProvider(3).decide(req)), usage };
+        if (req.tools.some((t) => t.name === 'reflect')) {
+          this.seen = req.perception;
+          return {
+            thought: '',
+            calls: [{ name: 'reflect', input: { insights: ['The rain kept on.'], likes: [], dislikes: [], retire: [5], merge } }],
+            usage,
+          };
+        }
+        return { thought: 'hm', calls: [{ name: 'look_around', input: {} }], usage };
+      }
+    })();
+  const OLD = [
+    'I like Honest, quiet talk with Ilo at the cove',
+    'Looking at the shop is not the same as changing it.',
+    'I like Quiet honest company at the cove',
+    'I like Turning rain into a finished poem',
+    'I dislike Being hungry',
+    'Checking the shop again changes nothing; only an edit does.',
+  ];
+  async function reflectWith(merge: unknown[], privacy: { check: (t: string) => string | null } | null = { check: () => null }) {
+    const d = merger(merge);
+    const { db, world, memory, brain, t0 } = setup(d);
+    let now = t0;
+    await brain.step(now); // birth
+    kvSet(db, 'brain', { ...kvGet<object>(db, 'brain'), beliefs: OLD });
+    const fresh = new Brain(
+      db,
+      world,
+      memory,
+      new Ledger(db, cfg, now),
+      d,
+      new Studio(db),
+      new Gateway(
+        db,
+        new Studio(db),
+        gatewayConfigFromEnv({}),
+        {},
+        () => {},
+        () => 'Test',
+      ),
+      new AbilityBook(db, () => {}),
+      {
+        thinkIntervalMs: 1000,
+        maxActionsPerMoment: 5,
+        reflectImportanceThreshold: 40,
+        recallK: 8,
+      },
+    );
+    fresh.privacy = (privacy ?? undefined) as never;
+    memory.add('reflection', OLD[1], 7, now - 1000);
+    for (let i = 0; i < 6; i++) memory.add('event', `something important ${i}`, 9, now);
+    now += 6000;
+    world.tick(6000, now);
+    await fresh.step(now); // a moment, then a reflection
+    return { d, db, fresh };
+  }
+
+  it('joins them into one where the first stood, and is told it can', async () => {
+    const { d, db, fresh } = await reflectWith([
+      { numbers: [1, 3], text: 'I like quiet, honest company with Ilo at the cove' },
+      { numbers: [6, 2], text: 'Looking at the shop changes nothing; only an edit does.' },
+    ]);
+    expect(d.seen).toContain('merge beliefs that say the same thing, by number');
+    expect(fresh.beliefs).toEqual([
+      'I like quiet, honest company with Ilo at the cove',
+      'Looking at the shop changes nothing; only an edit does.',
+      'I like Turning rain into a finished poem',
+      'The rain kept on.',
+    ]);
+    const importance = (t: string) =>
+      (db.prepare("SELECT importance FROM memories WHERE kind = 'reflection' AND text = ?").get(t) as { importance: number } | undefined)
+        ?.importance;
+    // A merged insight is remembered as one; the insight it replaced steps back. Merged likes stay beliefs only.
+    expect(importance('Looking at the shop changes nothing; only an edit does.')).toBe(7);
+    expect(importance(OLD[1])).toBe(4);
+    expect(importance('I like quiet, honest company with Ilo at the cove')).toBeUndefined();
+    expect(
+      recentEvents(db, 5)
+        .map((e) => e.text)
+        .join(' '),
+    ).toContain('joined 4 beliefs into 2');
+  });
+
+  it('keeps the originals when a merge does not hold', async () => {
+    const { fresh } = await reflectWith([
+      { numbers: [1], text: 'only one' },
+      { numbers: [4, 5], text: 'names a belief it is letting go of' },
+      { numbers: [1, 99], text: 'a belief that does not exist' },
+      { numbers: [1, 3], text: 'see https://murmel.example for more' },
+      { numbers: [1, 3], text: '   ' },
+    ]);
+    expect(fresh.beliefs).toEqual([...OLD.filter((_, i) => i !== 4), 'The rain kept on.']);
+  });
+
+  it('keeps the originals when the merged words could not be public, or there is no privacy check', async () => {
+    const merge = [{ numbers: [1, 3], text: 'I like talking with Sam at the cove' }];
+    const refused = await reflectWith(merge, { check: (t) => (t.includes('Sam') ? "a visitor's name" : null) });
+    expect(refused.fresh.beliefs).toContain(OLD[0]);
+    const unchecked = await reflectWith([{ numbers: [1, 3], text: 'I like quiet company at the cove' }], null);
+    expect(unchecked.fresh.beliefs).toContain(OLD[0]);
+  });
+});
+
 describe('reflecting against the facts', () => {
   it('sees its shop and its waiting proposals as they stand when it reflects, not only its memories', async () => {
     const d = new (class implements Decider {
