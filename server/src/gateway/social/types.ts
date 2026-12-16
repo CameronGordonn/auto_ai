@@ -20,6 +20,16 @@ export interface PostImage {
   alt: string;
 }
 
+/**
+ * A link's preview card, for platforms that don't fetch one themselves (Bluesky shows a bare link without it). The
+ * same title, words and picture as the page's own link preview.
+ */
+export interface LinkCard {
+  title: string;
+  description: string;
+  thumb?: { data: Buffer; mime: 'image/png' | 'image/jpeg' };
+}
+
 export interface Published {
   /** The platform's id for the post, enough to delete it. */
   id: string;
@@ -46,7 +56,10 @@ export interface SocialClient {
   /** The account's own handle, for the being and the keeper to see. */
   readonly handle: string;
   /** `title`: the work's own title, for platforms whose posts have one (a Pin). */
-  post(text: string, opts?: { image?: PostImage; link?: string; replyTo?: IncomingMention; title?: string }): Promise<Published>;
+  post(
+    text: string,
+    opts?: { image?: PostImage; link?: string; replyTo?: IncomingMention; title?: string; card?: LinkCard },
+  ): Promise<Published>;
   delete(id: string): Promise<void>;
   /** New mentions/replies since the last call (the client keeps its own cursor in `since`). */
   mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }>;

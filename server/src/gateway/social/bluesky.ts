@@ -1,6 +1,6 @@
 // Bluesky over its public XRPC API, with an app password (revocable in Bluesky's settings).
 import { hashtags } from './policy.js';
-import { ok, type FetchLike, type IncomingMention, type PostImage, type Published, type SocialClient } from './types.js';
+import { ok, type FetchLike, type IncomingMention, type LinkCard, type PostImage, type Published, type SocialClient } from './types.js';
 
 interface Session {
   accessJwt: string;
@@ -74,7 +74,10 @@ export class BlueskyClient implements SocialClient {
     throw new Error('Bluesky: could not authenticate');
   }
 
-  async post(text: string, opts: { image?: PostImage; link?: string; replyTo?: IncomingMention } = {}): Promise<Published> {
+  async post(
+    text: string,
+    opts: { image?: PostImage; link?: string; replyTo?: IncomingMention; card?: LinkCard } = {},
+  ): Promise<Published> {
     const s = this.session ?? (await this.login());
     let full = text;
     // Hashtags only become clickable, and show up in Bluesky's hashtag feeds, with a tag facet (#278). A tag of
@@ -103,6 +106,30 @@ export class BlueskyClient implements SocialClient {
         images: [
           { alt: opts.image.alt.slice(0, 1000), image: up.blob, aspectRatio: { width: opts.image.width, height: opts.image.height } },
         ],
+      };
+    } else if (opts.link && opts.card) {
+      // Bluesky doesn't fetch link previews itself: without this card a link shows as bare text.
+      let thumb: unknown;
+      if (opts.card.thumb)
+        try {
+          const up = (await this.xrpc('POST', 'com.atproto.repo.uploadBlob', {
+            body: opts.card.thumb.data,
+            type: opts.card.thumb.mime,
+          })) as {
+            blob: unknown;
+          };
+          thumb = up.blob;
+        } catch (e) {
+          console.warn('[social] Bluesky card picture failed, posting the card without it:', String(e).slice(0, 200));
+        }
+      record.embed = {
+        $type: 'app.bsky.embed.external',
+        external: {
+          uri: opts.link,
+          title: opts.card.title.slice(0, 300),
+          description: opts.card.description.slice(0, 1000),
+          ...(thumb ? { thumb } : {}),
+        },
       };
     }
     if (opts.replyTo) {

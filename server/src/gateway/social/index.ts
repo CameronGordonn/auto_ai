@@ -22,6 +22,7 @@ import {
   PLATFORM_LABEL,
   PLATFORMS,
   type IncomingMention,
+  type LinkCard,
   type Platform,
   type PostImage,
   type SocialClient,
@@ -84,6 +85,8 @@ export interface SocialDeps {
   onHeld?: HeldNotice;
   /** Renders an artwork for the post (null = no image). */
   image?: (a: Artifact) => PostImage | null;
+  /** The preview card for a link to the island (a work's page, or the island itself), for platforms that need one. */
+  card?: (artifact?: Artifact) => LinkCard | null;
 }
 
 export interface PostInput {
@@ -314,9 +317,11 @@ export class SocialGateway {
     if (!ok.length) return { ok: false, result: `the gateway refused: ${refused.join(' | ')}` };
 
     const asks = asksForMoney(text, link);
+    // A post with a picture shows the picture; one linking to the island without one gets the page's preview card.
+    const card = !image && link === 'world' ? (this.deps.card?.(artifact) ?? undefined) : undefined;
     for (const p of ok) {
       const id = this.insert(p, 'post', text, artifact?.id ?? null, null, link, asks, now);
-      void this.send(id, p, text, { image: image ?? undefined, link: urlFor(p) ?? undefined, title: artifact?.title });
+      void this.send(id, p, text, { image: image ?? undefined, link: urlFor(p) ?? undefined, title: artifact?.title, card });
     }
     const names = ok.map((p) => PLATFORM_LABEL[p]).join(' and ');
     return { ok: true, result: `posting to ${names}${refused.length ? ` (not to ${refused.join(' | ')})` : ''}` };

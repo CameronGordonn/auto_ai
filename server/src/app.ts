@@ -2,6 +2,7 @@
 // createApp() only builds it; start() runs it and stop() shuts it down, so a test can run a whole server in-process.
 // index.ts checks the settings and starts it. The routes live in routes/: public ones are read-only, and
 // keeper ones run only after the ADMIN_TOKEN check below.
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -35,6 +36,7 @@ import { CHARTER } from './abilities/charter.js';
 import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
 import { Studio } from './studio/artifacts.js';
+import { coverPng } from './studio/cover.js';
 import { svgToPng } from './studio/export.js';
 import { whose, World } from './world/world.js';
 import { isPhotograph } from './studio/photo.js';
@@ -90,57 +92,67 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
   const sentence = (t: string) => (/[.!?…"”]$/.test(t) ? t : `${t}.`);
   // /work/<id>: the island with that work's own link preview (kept-private works get the plain page).
-  const statics = staticFiles(
-    env.STATIC_DIR ?? 'dist',
-    () => social.publicAccounts().map((a) => a.url),
-    (id) => {
-      // Whichever public being made it (#266): work ids are unique across every being's studio.
-      const maker = [MURMEL, ...[...others.keys()].filter((b) => !world.hidden.has(b))].find((b) =>
-        (b === MURMEL ? studio : others.get(b)!.studio).get(id),
-      );
-      if (!maker) return null;
-      const own = maker === MURMEL ? studio : others.get(maker)!.studio;
-      const a = own.get(id)!;
-      if (a.status === 'rejected') return null;
-      const name = world.body(maker).identity.name || 'an AI';
-      const what = isPhotograph(a)
-        ? 'photograph'
-        : a.kind === 'art'
-          ? 'artwork'
-          : a.kind === 'code'
-            ? 'code project'
-            : a.kind === 'music'
-              ? 'piece of music'
-              : (a.source ?? 'writing').replace('_', ' ');
-      return {
-        title: `${a.title}, by ${name}`,
-        // Murmel's words as ever; another being shares the island, so it isn't its own.
-        description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
-        path: `/work/${a.id}`,
-        // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
-        image:
-          a.kind === 'art'
-            ? `/api/artifacts/${a.id}/art.png`
-            : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft'
-              ? `/api/artifacts/${a.id}/cover.png`
-              : null,
-        // The work itself, for search engines and for anyone whose browser can't show the island (#286 reach).
-        page: {
-          name: a.title,
-          maker: name,
-          what,
-          madeAt: a.at,
-          statement: a.statement.trim(),
-          ...(a.kind === 'writing' ? { text: a.content } : {}),
-          more: own
-            .list(7)
-            .filter((w) => w.id !== a.id && w.status !== 'rejected')
-            .slice(0, 6)
-            .map((w) => ({ id: w.id, title: w.title })),
-        },
-      };
-    },
-  );
+  /** A work's link preview and page (/work/<id>), or null for one kept private; Bluesky's link cards use it too. */
+  const workMeta = (id: number) => {
+    // Whichever public being made it (#266): work ids are unique across every being's studio.
+    const maker = [MURMEL, ...[...others.keys()].filter((b) => !world.hidden.has(b))].find((b) =>
+      (b === MURMEL ? studio : others.get(b)!.studio).get(id),
+    );
+    if (!maker) return null;
+    const own = maker === MURMEL ? studio : others.get(maker)!.studio;
+    const a = own.get(id)!;
+    if (a.status === 'rejected') return null;
+    const name = world.body(maker).identity.name || 'an AI';
+    const what = isPhotograph(a)
+      ? 'photograph'
+      : a.kind === 'art'
+        ? 'artwork'
+        : a.kind === 'code'
+          ? 'code project'
+          : a.kind === 'music'
+            ? 'piece of music'
+            : (a.source ?? 'writing').replace('_', ' ');
+    return {
+      title: `${a.title}, by ${name}`,
+      // Murmel's words as ever; another being shares the island, so it isn't its own.
+      description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
+      path: `/work/${a.id}`,
+      // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
+      image:
+        a.kind === 'art'
+          ? `/api/artifacts/${a.id}/art.png`
+          : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft'
+            ? `/api/artifacts/${a.id}/cover.png`
+            : null,
+      // The work itself, for search engines and for anyone whose browser can't show the island (#286 reach).
+      page: {
+        name: a.title,
+        maker: name,
+        what,
+        madeAt: a.at,
+        statement: a.statement.trim(),
+        ...(a.kind === 'writing' ? { text: a.content } : {}),
+        more: own
+          .list(7)
+          .filter((w) => w.id !== a.id && w.status !== 'rejected')
+          .slice(0, 6)
+          .map((w) => ({ id: w.id, title: w.title })),
+      },
+    };
+  };
+  const staticDir = env.STATIC_DIR ?? 'dist';
+  const statics = staticFiles(staticDir, () => social.publicAccounts().map((a) => a.url), workMeta);
+  /** The island's own share picture (og.jpg), read once; null if the site isn't built here. */
+  let siteImage: Buffer | null | undefined;
+  const sitePicture = () => {
+    if (siteImage === undefined)
+      try {
+        siteImage = readFileSync(join(staticDir, 'og.jpg'));
+      } catch {
+        siteImage = null;
+      }
+    return siteImage ? { data: siteImage, mime: 'image/jpeg' as const } : undefined;
+  };
 
   const db = openDb(env.DB_PATH ?? 'data/world.db');
   /** The world's file, if it has one (not an in-memory world). */
@@ -238,6 +250,19 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
                 if (!l) return null;
                 return site ? `${publicBase}/go/${l.key}` : l.url;
               })(),
+        card: (a) => {
+          const name = own.name() || 'an AI';
+          if (!a)
+            return {
+              title: `${name}, a being that lives on its own`,
+              description: 'An AI living on its own little island. Watch it think, talk to it, leave it a gift, or buy something it made.',
+              thumb: sitePicture(),
+            };
+          const m = workMeta(a.id);
+          if (!m) return null;
+          const cover = m.image?.endsWith('/cover.png') ? { data: coverPng(a, name, false, 800), mime: 'image/png' as const } : undefined;
+          return { title: m.title, description: m.description, thumb: cover ?? sitePicture() };
+        },
         image: (a) => {
           let png = svgToPng(a.content, 1200);
           if (png.length > 950_000) png = svgToPng(a.content, 700); // Bluesky takes images up to ~1 MB
