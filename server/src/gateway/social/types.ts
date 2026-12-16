@@ -1,11 +1,17 @@
 // What every social platform client offers the social gateway. The being never sees these objects or their credentials.
 
-export type Platform = 'bluesky' | 'mastodon';
-export const PLATFORMS: Platform[] = ['bluesky', 'mastodon'];
-export const PLATFORM_LABEL: Record<Platform, string> = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+export type Platform = 'bluesky' | 'mastodon' | 'pinterest';
+export const PLATFORMS: Platform[] = ['bluesky', 'mastodon', 'pinterest'];
+export const PLATFORM_LABEL: Record<Platform, string> = { bluesky: 'Bluesky', mastodon: 'Mastodon', pinterest: 'Pinterest' };
 
-/** Characters allowed per post (Bluesky counts graphemes; code points are a close, slightly stricter stand-in). */
-export const POST_LIMIT: Record<Platform, number> = { bluesky: 300, mastodon: 500 };
+/**
+ * Characters allowed per post (Bluesky counts graphemes; code points are a close, slightly stricter stand-in). A Pin's
+ * description is the post; its link is a field of its own, not part of the text.
+ */
+export const POST_LIMIT: Record<Platform, number> = { bluesky: 300, mastodon: 500, pinterest: 800 };
+
+/** Platforms whose every post is one of the being's artworks (a Pin), linking back to the island. */
+export const NEEDS_ARTWORK: ReadonlySet<Platform> = new Set<Platform>(['pinterest']);
 
 export interface PostImage {
   png: Buffer;
@@ -39,7 +45,8 @@ export interface SocialClient {
   readonly platform: Platform;
   /** The account's own handle, for the being and the keeper to see. */
   readonly handle: string;
-  post(text: string, opts?: { image?: PostImage; link?: string; replyTo?: IncomingMention }): Promise<Published>;
+  /** `title`: the work's own title, for platforms whose posts have one (a Pin). */
+  post(text: string, opts?: { image?: PostImage; link?: string; replyTo?: IncomingMention; title?: string }): Promise<Published>;
   delete(id: string): Promise<void>;
   /** New mentions/replies since the last call (the client keeps its own cursor in `since`). */
   mentions(since: string | null): Promise<{ items: IncomingMention[]; cursor: string | null }>;

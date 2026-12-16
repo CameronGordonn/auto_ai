@@ -17,11 +17,20 @@ import {
   roughWait,
   type LinkTarget,
 } from './policy.js';
-import { PLATFORM_LABEL, PLATFORMS, type IncomingMention, type Platform, type PostImage, type SocialClient } from './types.js';
+import {
+  NEEDS_ARTWORK,
+  PLATFORM_LABEL,
+  PLATFORMS,
+  type IncomingMention,
+  type Platform,
+  type PostImage,
+  type SocialClient,
+} from './types.js';
 
 export * from './types.js';
 export { BlueskyClient } from './bluesky.js';
 export { MastodonClient } from './mastodon.js';
+export { PinterestClient } from './pinterest.js';
 
 const DAY = 86400_000;
 export const MAX_MENTIONS_PER_POLL = 5;
@@ -279,11 +288,22 @@ export class SocialGateway {
 
     const ok: Platform[] = [];
     const refused: string[] = [];
-    const urlFor = (p: Platform) => (url ? withVia(url, this.deps.siteOrigin ?? '', p) : null);
+    // A Pin always links back: to what the being chose, or else to the work's own page on the island.
+    const pinUrl = artifact && link === 'none' ? this.deps.linkFor('world', artifact.id) : url;
+    const urlFor = (p: Platform) => {
+      const u = NEEDS_ARTWORK.has(p) ? pinUrl : url;
+      return u ? withVia(u, this.deps.siteOrigin ?? '', p) : null;
+    };
+    const image = artifact?.kind === 'art' && this.deps.image ? this.deps.image(artifact) : null;
     for (const p of targets) {
       const u = urlFor(p);
+      if (NEEDS_ARTWORK.has(p) && !image) {
+        refused.push(`${PLATFORM_LABEL[p]}: every post there is one of your artworks; choose one with artifact_id`);
+        continue;
+      }
       const errs = checkPost(
-        { text, platform: p, reply: false, link, extraChars: u ? u.length + 1 : 0 },
+        // A Pin's link is a field of its own, so it takes no room from the words.
+        { text, platform: p, reply: false, link, extraChars: u && !NEEDS_ARTWORK.has(p) ? u.length + 1 : 0 },
         this.history(p, now),
         this.deps.blocklist,
         now,
@@ -293,11 +313,10 @@ export class SocialGateway {
     }
     if (!ok.length) return { ok: false, result: `the gateway refused: ${refused.join(' | ')}` };
 
-    const image = artifact?.kind === 'art' && this.deps.image ? this.deps.image(artifact) : null;
     const asks = asksForMoney(text, link);
     for (const p of ok) {
       const id = this.insert(p, 'post', text, artifact?.id ?? null, null, link, asks, now);
-      void this.send(id, p, text, { image: image ?? undefined, link: urlFor(p) ?? undefined });
+      void this.send(id, p, text, { image: image ?? undefined, link: urlFor(p) ?? undefined, title: artifact?.title });
     }
     const names = ok.map((p) => PLATFORM_LABEL[p]).join(' and ');
     return { ok: true, result: `posting to ${names}${refused.length ? ` (not to ${refused.join(' | ')})` : ''}` };
@@ -502,6 +521,8 @@ export class SocialGateway {
       const handle = this.clients.get(p)!.handle;
       if (!handle) return [];
       if (p === 'bluesky') return [{ platform: PLATFORM_LABEL[p], handle, url: `https://bsky.app/profile/${encodeURIComponent(handle)}` }];
+      if (p === 'pinterest')
+        return [{ platform: PLATFORM_LABEL[p], handle, url: `https://www.pinterest.com/${encodeURIComponent(handle)}/` }];
       const [user, host] = handle.split('@');
       return user && host ? [{ platform: PLATFORM_LABEL[p], handle, url: `https://${host}/@${encodeURIComponent(user)}` }] : [];
     });

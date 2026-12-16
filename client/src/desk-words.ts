@@ -52,7 +52,7 @@ export function offerLine(p: Offer): string {
 
 /** A platform's proper name: bluesky → Bluesky. */
 export const platformName = (p: string) =>
-  ({ bluesky: 'Bluesky', mastodon: 'Mastodon', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ??
+  ({ bluesky: 'Bluesky', mastodon: 'Mastodon', pinterest: 'Pinterest', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ??
   p.charAt(0).toUpperCase() + p.slice(1);
 
 /** A stored note as a sentence of its own: "listed on Gumroad" → "Listed on Gumroad." */
