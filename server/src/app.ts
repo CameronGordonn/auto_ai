@@ -2,6 +2,7 @@
 // createApp() only builds it; start() runs it and stop() shuts it down, so a test can run a whole server in-process.
 // index.ts checks the settings and starts it. The routes live in routes/: public ones are read-only, and
 // keeper ones run only after the ADMIN_TOKEN check below.
+import { dirname, join } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
@@ -16,7 +17,7 @@ import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
 import { Waitlist, waitlistFromEnv } from './world/waitlist.js';
 import { Gateway, type DescriptionChange, type Proposal } from './gateway/queue.js';
-import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
+import { BlueskyClient, MastodonClient, mentionEvent, PinterestClient, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
 import { staticFiles } from './net/static.js';
@@ -142,6 +143,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   );
 
   const db = openDb(env.DB_PATH ?? 'data/world.db');
+  /** The world's file, if it has one (not an in-memory world). */
+  const dbFile = (env.DB_PATH ?? 'data/world.db') === ':memory:' ? null : (env.DB_PATH ?? 'data/world.db');
   const world = new World(db);
   // One being for now (#186): Murmel, with the server's settings as its own.
   const murmel = beingSettings(env, MURMEL);
@@ -248,7 +251,16 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     return (
       overrides.socialClientsOf?.[being] ??
       (being === MURMEL ? overrides.socialClients : undefined) ??
-      [BlueskyClient.fromEnv(own), MastodonClient.fromEnv(own)].filter((c) => c !== null)
+      [
+        BlueskyClient.fromEnv(own),
+        MastodonClient.fromEnv(own),
+        // Its refreshed tokens live in a file of their own next to the world, never in it (so never in a backup).
+        PinterestClient.fromEnv(own, {
+          tokenFile: dbFile
+            ? join(dirname(dbFile), being === MURMEL ? 'pinterest-token.json' : `pinterest-token-${being}.json`)
+            : undefined,
+        }),
+      ].filter((c) => c !== null)
     );
   };
   const socialClients = accountsOf(MURMEL);

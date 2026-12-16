@@ -16,6 +16,7 @@ const VIA_LABEL: Record<ViaSource, string> = {
   instagram: 'Instagram',
   launch: 'the launch post',
   search: 'search engines',
+  pinterest: 'Pinterest',
 };
 
 /** Keys a browser may report with /api/click. Anything else is ignored. `no_3d`: a browser that couldn't show the island (#237). */
