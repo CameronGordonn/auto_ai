@@ -215,7 +215,13 @@ describe('the week in numbers', () => {
 
     // Before it has any accounts the table doesn't exist yet, and the line still says so.
     const none = buildReview(deps, 7, now);
-    expect(none.posts).toEqual({ total: 0, byPlatform: {}, byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 }, shopClicks: {} });
+    expect(none.posts).toEqual({
+      total: 0,
+      byPlatform: {},
+      byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 },
+      shopClicks: {},
+      shopClicksTotal: 0,
+    });
     expect(weekInNumbers(none)).toContain('Posts: none went out this week.');
 
     db.exec(`CREATE TABLE social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
@@ -234,7 +240,7 @@ describe('the week in numbers', () => {
     metrics.bump('via:bluesky', now - 1000, 2);
     metrics.bump('via:hn', now - 1000, 5); // arrived, but not through its posts
     metrics.bump('shop_via:bluesky', now - 1000, 3); // followed its shop link through the island's /go/ (#239)
-    metrics.bump('shop_via:direct', now - 1000); // no platform tag: not shown by platform
+    metrics.bump('shop_via:direct', now - 1000); // no platform tag: not shown by platform, but in the total (#277)
 
     const r = buildReview(deps, 7, now);
     expect(r.posts).toEqual({
@@ -242,13 +248,54 @@ describe('the week in numbers', () => {
       byPlatform: { bluesky: 3, mastodon: 1 },
       byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 },
       shopClicks: { bluesky: 3 },
+      shopClicksTotal: 4,
     });
     expect(JSON.stringify(r)).not.toMatch(/Sam Private|secret/);
     const text = weekInNumbers(r);
     expect(text).toContain(
       'Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.',
     );
-    expect(text).toContain('Clicks through your shop and tip-jar links: 3.');
+    expect(text).toContain('Clicks through your shop and tip-jar links: 4 (1 without a platform tag, so maybe not from a post).');
+  });
+
+  it('tells it about a click through to its shop that came without a platform tag (#277)', () => {
+    const db = openDb(':memory:');
+    const now = new Date(2027, 0, 17, 19, 0).getTime();
+    const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 6 * 86400_000);
+    new Studio(db);
+    const metrics = new Metrics(db);
+    const deps = {
+      db,
+      beingName: 'Murmel',
+      wallet: ledger.status(now),
+      runway: ledger.runway(now),
+      shop: [],
+      metrics,
+      requests: [],
+      beliefs: [],
+      goal: '',
+      journal: [],
+      version: 'v',
+    };
+    db.exec(`CREATE TABLE social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
+      text TEXT NOT NULL, link TEXT NOT NULL DEFAULT 'none', status TEXT NOT NULL)`);
+    db.prepare('INSERT INTO social_posts (at, platform, kind, text, link, status) VALUES (?, ?, ?, ?, ?, ?)').run(
+      now - 1000,
+      'bluesky',
+      'post',
+      'x',
+      'world',
+      'posted',
+    );
+    metrics.bump('go:shop', now - 1000);
+    metrics.bump('shop_via:direct', now - 1000);
+
+    const r = buildReview(deps, 7, now);
+    expect(r.posts.shopClicks).toEqual({});
+    expect(r.posts.shopClicksTotal).toBe(1);
+    expect(weekInNumbers(r)).toContain(
+      'Clicks through your shop and tip-jar links: 1 (1 without a platform tag, so maybe not from a post).',
+    );
   });
 
   it('compares with the week before, and says when it would hibernate', () => {

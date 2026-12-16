@@ -101,7 +101,7 @@ export const FEATURE_TOOLS: Readonly<Record<Feature, readonly string[]>> = {
   visitors: ['give_gift', 'recall_visitor'],
   reshape: ['found_place', 'redesign_landmark', 'lay_path', 'dismantle', 'name_place'],
   gallery: ['exhibit'],
-  shop: ['propose_release', 'check_shop', 'set_price', 'propose_bundle', 'propose_support'],
+  shop: ['propose_release', 'check_shop', 'set_price', 'propose_description', 'propose_bundle', 'propose_support'],
   social: ['post_update', 'reply_to_mention'],
 };
 const FEATURE_OF = new Map<string, Feature>(

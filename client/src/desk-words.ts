@@ -19,9 +19,10 @@ export const count = (n: number, one: string, many: string) => `${NUMBER_WORDS[n
 export const listing = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /** The desk's opening line: what is waiting for the keeper. */
-export function waitingLine(w: { review: number; listings: number; abilities: number; topUpDue: boolean }): string {
+export function waitingLine(w: { review: number; descriptions?: number; listings: number; abilities: number; topUpDue: boolean }): string {
   const parts = [
     w.review ? count(w.review, 'release to review', 'releases to review') : '',
+    w.descriptions ? count(w.descriptions, 'new listing description', 'new listing descriptions') : '',
     w.listings ? count(w.listings, 'listing to finish', 'listings to finish') : '',
     w.abilities ? count(w.abilities, 'ability request', 'ability requests') : '',
     w.topUpDue ? 'a monthly top-up' : '',

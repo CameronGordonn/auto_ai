@@ -6,7 +6,7 @@ import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
-import { arrivals, arrivalsText, shopArrivals, type Metrics, type ViaSource } from './metrics.js';
+import { arrivals, arrivalsText, shopArrivals, shopClicksAll, type Metrics, type ViaSource } from './metrics.js';
 import { LINK_TARGETS, type LinkTarget } from '../gateway/social/policy.js';
 import { PLATFORM_LABEL, PLATFORMS } from '../gateway/social/types.js';
 
@@ -89,12 +89,14 @@ export interface PostCounts {
   byLink: Record<LinkTarget, number>;
   /** Clicks through its posts' shop and tip-jar links, per platform (#239): counted by the island's /go/ redirect. */
   shopClicks: Partial<Record<ViaSource, number>>;
+  /** Every click through the island's /go/ redirect, including those without a platform tag (#277). */
+  shopClicksTotal: number;
 }
 
 /** Counts of its sent posts since `from`. Only `world` links carry ?via=, so only they can show up as arrivals. */
 function postCounts(db: DB, from: number): PostCounts {
   const byLink = Object.fromEntries(LINK_TARGETS.map((l) => [l, 0])) as Record<LinkTarget, number>;
-  const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {} };
+  const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {}, shopClicksTotal: 0 };
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
   // Murmel's posts, as the review is Murmel's week (#266): another being's posts are its own.
   const own = (db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>).some((c) => c.name === 'being')
@@ -225,7 +227,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     },
     compared,
     opensByKind,
-    posts: { ...postCounts(d.db, from), shopClicks: shopArrivals(totals) },
+    posts: { ...postCounts(d.db, from), shopClicks: shopArrivals(totals), shopClicksTotal: shopClicksAll(totals) },
     perDay: d.metrics.byDay(days),
     worksMade,
     abilityRequests: d.requests,
@@ -279,10 +281,14 @@ function postsText(r: Review): string {
   ].filter(Boolean);
   const through = PLATFORMS.reduce((s, k) => s + (r.visitors.arrivedVia[k as ViaSource] ?? 0), 0);
   const toStore = p.byLink.shop + p.byLink.tip_jar;
-  const clicks = Object.values(p.shopClicks).reduce((s, n) => s + (n ?? 0), 0);
+  const tagged = Object.values(p.shopClicks).reduce((s, n) => s + (n ?? 0), 0);
+  const clicks = Math.max(p.shopClicksTotal, tagged);
+  const untagged = clicks - tagged;
   return (
     `Posts: you posted ${times(p.total)} (${where}): ${links.join(', ')}. Visits that came through your posts: ${through}.` +
-    (toStore || clicks ? ` Clicks through your shop and tip-jar links: ${clicks}.` : '')
+    (toStore || clicks
+      ? ` Clicks through your shop and tip-jar links: ${clicks}${untagged ? ` (${untagged} without a platform tag, so maybe not from a post)` : ''}.`
+      : '')
   );
 }
 

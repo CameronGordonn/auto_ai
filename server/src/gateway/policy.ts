@@ -207,6 +207,18 @@ export function checkSupport(p: SupportInput, cfg: GatewayConfig, proposalsToday
 export const PROMISE_RE =
   /(^|[^\p{L}\p{N}])(returns?|profit\w*|dividend\w*|share of|shares in|equity|stakes?|guarantee\w*|exclusiv\w*|rewards?|rewarded|perks?|bonus\w*|yield\w*|roi|interest rate|payouts?|invest\w*)([^\p{L}\p{N}]|$)/iu;
 
+/**
+ * New words for one of its live listings (#279). The title stays; the description passes the same checks as a new
+ * listing's, and a gift (tip jar, membership) still may not promise anything.
+ */
+export function checkDescription(description: string, title: string, kind: OfferKind, cfg: GatewayConfig): string[] {
+  const desc = String(description ?? '').trim();
+  const errs = textErrors(title, desc, '', cfg);
+  if ((SUPPORT_KINDS as readonly string[]).includes(kind) && variants(desc).some((t) => PROMISE_RE.test(t)))
+    errs.push('support is a gift: do not promise returns, rewards, profit, perks or exclusivity');
+  return errs;
+}
+
 export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {
   return priceErrors(priceUsd, cfg.minPriceUsd, cfg.maxPriceUsd);
 }

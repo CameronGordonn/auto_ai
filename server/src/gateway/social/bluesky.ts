@@ -1,4 +1,5 @@
 // Bluesky over its public XRPC API, with an app password (revocable in Bluesky's settings).
+import { hashtags } from './policy.js';
 import { ok, type FetchLike, type IncomingMention, type PostImage, type Published, type SocialClient } from './types.js';
 
 interface Session {
@@ -76,7 +77,14 @@ export class BlueskyClient implements SocialClient {
   async post(text: string, opts: { image?: PostImage; link?: string; replyTo?: IncomingMention } = {}): Promise<Published> {
     const s = this.session ?? (await this.login());
     let full = text;
-    const facets: unknown[] = [];
+    // Hashtags only become clickable, and show up in Bluesky's hashtag feeds, with a tag facet (#278). A tag of
+    // digits only isn't a hashtag on Bluesky, and a tag is at most 64 characters.
+    const facets: unknown[] = hashtags(text)
+      .filter((h) => !/^\p{N}+$/u.test(h.tag) && [...h.tag].length <= 64)
+      .map((h) => ({
+        index: { byteStart: h.byteStart, byteEnd: h.byteEnd },
+        features: [{ $type: 'app.bsky.richtext.facet#tag', tag: h.tag }],
+      }));
     if (opts.link) {
       full = `${text}\n${opts.link}`;
       // Links only become clickable with a facet over their UTF-8 byte range.

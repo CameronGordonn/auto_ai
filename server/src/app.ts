@@ -14,7 +14,7 @@ import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
-import { Gateway, type Proposal } from './gateway/queue.js';
+import { Gateway, type DescriptionChange, type Proposal } from './gateway/queue.js';
 import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
@@ -157,6 +157,13 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       { priority: 'high', click: deskUrl, tags: ['inbox_tray'] },
     );
   gateway.onPending = pendingAlert(beingName);
+  const describeAlert = (name: () => string) => (c: DescriptionChange) =>
+    void alerts.send(`describe-${c.id}`, `${name()} wants your approval`, `New words for "${c.title}" in its shop.`, {
+      priority: 'high',
+      click: deskUrl,
+      tags: ['inbox_tray'],
+    });
+  gateway.onPendingDescription = describeAlert(beingName);
   const abilities = new AbilityBook(db, tell);
   abilities.onPending = (a) =>
     void alerts.send(`ability-${a.id}`, `${beingName()} asked for an ability`, `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`, {
@@ -270,7 +277,10 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         `"${a.name}" (${a.kind}) is waiting on the keeper's desk.`,
         { click: deskUrl, tags: ['sparkles'] },
       );
-    if (b.gateway) b.gateway.onPending = pendingAlert(() => world.body(id).identity.name || 'A being');
+    if (b.gateway) {
+      b.gateway.onPending = pendingAlert(() => world.body(id).identity.name || 'A being');
+      b.gateway.onPendingDescription = describeAlert(() => world.body(id).identity.name || 'A being');
+    }
     others.set(id, b);
   }
   const neighbour = others.get(NEIGHBOUR) ?? null;
