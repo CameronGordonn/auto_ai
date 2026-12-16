@@ -14,6 +14,7 @@ import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
 import { GumroadClient, GumroadPublisher, GumroadSales } from './gateway/gumroad.js';
 import { gatewayConfigFromEnv, type Channel } from './gateway/policy.js';
+import { Waitlist, waitlistFromEnv } from './world/waitlist.js';
 import { Gateway, type DescriptionChange, type Proposal } from './gateway/queue.js';
 import { BlueskyClient, MastodonClient, mentionEvent, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
@@ -313,47 +314,73 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
           return { id, gateway: b.gateway, ledger: b.ledger, tell: b.tell, name: () => world.body(id).identity.name || 'A being' };
     return { id: MURMEL, gateway, ledger, tell, name: beingName };
   };
+  // "A being of your own" (#286, phase 0): the waitlist the island links to, and its sign-up count.
+  const waitlist = new Waitlist(db, waitlistFromEnv(env));
   // Store income: poll Gumroad's sales API (no public webhook needed). Only the beings' own listings count.
   const sales = env.GUMROAD_TOKEN
-    ? new GumroadSales(db, new GumroadClient(env.GUMROAD_TOKEN), {
-        productTitle: (id) => sellerOf(id).gateway.titleForListing(id),
-        income: (amount, detail, now, productId) => {
-          const seller = sellerOf(productId);
-          seller.ledger.credit(amount, detail, now);
-          world.feelMet(0.12, now, seller.id); // a sale, tip or patron payment: someone valued its work
-          const kindOf = productId ? seller.gateway.listingFor(productId)?.kind : undefined;
-          const forWhom = seller.id === MURMEL ? '' : ` for ${seller.name()}`;
-          void alerts.send(
-            `sale-${now}-${detail}`,
-            kindOf === 'tip_jar'
-              ? `A tip for ${seller.name()}!`
-              : kindOf === 'membership'
-                ? `A patron payment${forWhom}`
-                : `A sale${forWhom}!`,
-            `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`,
-            { priority: 'high', tags: ['moneybag'] },
-          );
-          const what = detail.replace(/^sale: /, '');
-          const kind = kindOf;
-          const after = `$${amount.toFixed(2)} after the store's fee`;
-          seller.tell(
-            kind === 'membership'
-              ? `A patron's monthly gift arrived through ${what}: ${after}.`
-              : kind === 'tip_jar'
-                ? `Someone left you a tip through ${what}: ${after}.`
-                : `Someone bought ${kind === 'bundle' ? 'your collection' : 'your work'}! ${what} earned you ${after}.`,
-            8,
-          );
+    ? new GumroadSales(
+        db,
+        new GumroadClient(env.GUMROAD_TOKEN),
+        {
+          productTitle: (id) => sellerOf(id).gateway.titleForListing(id),
+          income: (amount, detail, now, productId) => {
+            const seller = sellerOf(productId);
+            seller.ledger.credit(amount, detail, now);
+            world.feelMet(0.12, now, seller.id); // a sale, tip or patron payment: someone valued its work
+            const kindOf = productId ? seller.gateway.listingFor(productId)?.kind : undefined;
+            const forWhom = seller.id === MURMEL ? '' : ` for ${seller.name()}`;
+            void alerts.send(
+              `sale-${now}-${detail}`,
+              kindOf === 'tip_jar'
+                ? `A tip for ${seller.name()}!`
+                : kindOf === 'membership'
+                  ? `A patron payment${forWhom}`
+                  : `A sale${forWhom}!`,
+              `${detail.replace(/^sale: /, '')}: $${amount.toFixed(2)} after fees.`,
+              { priority: 'high', tags: ['moneybag'] },
+            );
+            const what = detail.replace(/^sale: /, '');
+            const kind = kindOf;
+            const after = `$${amount.toFixed(2)} after the store's fee`;
+            seller.tell(
+              kind === 'membership'
+                ? `A patron's monthly gift arrived through ${what}: ${after}.`
+                : kind === 'tip_jar'
+                  ? `Someone left you a tip through ${what}: ${after}.`
+                  : `Someone bought ${kind === 'bundle' ? 'your collection' : 'your work'}! ${what} earned you ${after}.`,
+              8,
+            );
+          },
+          reversal: (amount, detail, now, productId) => {
+            const seller = sellerOf(productId);
+            seller.ledger.reverse(amount, detail, now);
+            void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, {
+              tags: ['leftwards_arrow_with_hook'],
+            });
+            seller.tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
+          },
         },
-        reversal: (amount, detail, now, productId) => {
-          const seller = sellerOf(productId);
-          seller.ledger.reverse(amount, detail, now);
-          void alerts.send(`refund-${now}`, 'A refund', `${detail.replace(/^refund: /, '')}: -$${amount.toFixed(2)}.`, {
-            tags: ['leftwards_arrow_with_hook'],
-          });
-          seller.tell(`A buyer was refunded for ${detail.replace(/^refund: /, '')}; $${amount.toFixed(2)} left your wallet.`, 6);
+        (s, now) => {
+          // A sign-up for "a being of your own" (#286): counted, never who, and never any being's income.
+          if (!waitlist.isSignup(s.product_id)) return false;
+          const soldAt = Date.parse(s.created_at);
+          const joined = waitlist.record(
+            s.id,
+            Number.isFinite(soldAt) && soldAt <= now ? soldAt : now,
+            s.refunded === true || s.chargedback === true,
+          );
+          if (joined && !s.refunded && !s.chargedback)
+            void alerts.send(
+              `waitlist-${s.id.slice(0, 40)}`,
+              'A new name on the waitlist',
+              `${waitlist.total()} so far for a being of their own.`,
+              {
+                tags: ['seedling'],
+              },
+            );
+          return joined;
         },
-      })
+      )
     : null;
   const pollSales = () => sales?.poll().catch((e) => console.warn('[gumroad] sales poll failed:', String(e).slice(0, 200)));
   // Wallet watch: low balance, hibernation, and the monthly top-up reminder (each at most once a day).
@@ -400,6 +427,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         wallet: ledger.status(now),
         runway: ledger.runway(now),
         shop: gateway.shopReport(now),
+        waitlist,
         metrics,
         // Every public being's requests (#266), each saying whose, so the weekly routine opens an issue for any accepted one.
         requests: [abilities, ...[...others.values()].filter((b) => !world.hidden.has(b.id)).map((b) => b.abilities)].flatMap((book) =>
@@ -447,6 +475,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     social,
     publicUrl,
     review,
+    waitlist,
     version: VERSION,
     loopStallMs: loopStallMs(env),
     // ?being= views (#218): Murmel's, and each other being's that is switched on and public (#266); a hidden one's routes

@@ -23,6 +23,8 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
   // the gateway (gateway/policy.ts)
   MIN_PRICE_USD: { min: 0 },
   MAX_PRICE_USD: { min: 0 },
+  ADOPT_PRICE_USD: { min: 0 },
+  ADOPT_SLOTS: { min: 0, integer: true },
   MAX_PROPOSALS_PER_DAY: { min: 0, integer: true },
   // the brain's pace (brain/loop.ts); 0 would mean a moment on every 250 ms tick
   THINK_INTERVAL_S: { min: 1 },
