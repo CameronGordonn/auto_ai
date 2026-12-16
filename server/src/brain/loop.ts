@@ -20,6 +20,7 @@ import { applyTidy, TIDY_MIN_MEMORIES, TIDY_SHOWN, TIDY_TOOL, tidyPerception } f
 import { birthSystemPrompt, giftWords, MODE_COST_HINT, perception, relTime, shopSummary, systemPrompt } from './prompt.js';
 import { traceCall, type TraceCall, type TraceKind, type Traces } from './traces.js';
 import { envNumber } from '../settings.js';
+import { NO_LINKS } from '../world/tools/tool.js';
 
 export interface Decider {
   decide(req: DecideRequest): Promise<Decision>;
@@ -88,9 +89,25 @@ export const REFLECT_TOOL: ToolDef = {
         items: { type: 'integer' },
         description: 'numbers of your current beliefs that are no longer true or no longer useful to you (may be empty)',
       },
+      merge: {
+        type: 'array',
+        description: 'groups of your current beliefs that say the same thing, each joined into one (may be empty)',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['numbers', 'text'],
+          properties: {
+            numbers: { type: 'array', items: { type: 'integer' }, description: 'the numbers of two or more of your current beliefs' },
+            text: { type: 'string', description: 'the one belief they become, in your own words' },
+          },
+        },
+      },
     },
   },
 };
+/** At most this many belief merges in one reflection, and this long a merged belief. */
+export const MAX_BELIEF_MERGES = 4;
+export const MAX_BELIEF_TEXT = 300;
 
 interface BrainState {
   lastEventId: number;
@@ -587,7 +604,7 @@ export class Brain {
             ? `\n\nHow things stand right now (facts, not memories):\n- ${shopSummary(this.gateway.shopReport(now))}\n- ${this.gateway.reviewSummary(now)}`
             : '') +
           (focus ? `\n\n${focus}` : '') +
-          '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, by number.',
+          '\n\nWhat have you learned? Call reflect. You can also retire beliefs that no longer hold, or merge beliefs that say the same thing, by number.',
         tools: [REFLECT_TOOL],
         mode: choice.mode,
       },
@@ -617,10 +634,23 @@ export class Brain {
       );
       const retired = this.state.beliefs.filter((_, i) => retire.has(i + 1));
       for (const b of retired) this.memory.fade(b);
-      const kept = this.state.beliefs.filter((_, i) => !retire.has(i + 1));
+      // Beliefs that say the same thing become one, where the first of them stood. The nightly tidy can't do this
+      // for its likes and dislikes, which are beliefs only, not memories.
+      const merges = this.beliefMerges(call.input.merge, retire, now);
+      const into = new Map(merges.map((m) => [Math.min(...m.numbers), m.text]));
+      const joined = new Set(merges.flatMap((m) => m.numbers));
+      for (const n of joined) this.memory.fade(this.state.beliefs[n - 1]);
+      // A merge that holds one of its insights is remembered as one; likes and dislikes stay beliefs only, as before.
+      for (const m of merges)
+        if (m.numbers.some((n) => !/^I (dis)?like /.test(this.state.beliefs[n - 1]))) this.memory.add('reflection', m.text, 7, now);
+      const kept = this.state.beliefs.flatMap((b, i) =>
+        retire.has(i + 1) ? [] : into.has(i + 1) ? [into.get(i + 1)!] : joined.has(i + 1) ? [] : [b],
+      );
       for (const i of insights) this.memory.add('reflection', i, 7, now);
       this.state.beliefs = dedupe([...kept, ...insights, ...likes, ...dislikes]).slice(-MAX_BELIEFS);
-      const letGo = retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '';
+      const letGo =
+        (retired.length ? ` (let go of ${retired.length} old belief${retired.length === 1 ? '' : 's'})` : '') +
+        (merges.length ? ` (joined ${joined.size} beliefs into ${merges.length})` : '');
       this.emit({
         type: 'thought',
         actor: 'agent',
@@ -629,6 +659,28 @@ export class Brain {
       });
     }
     this.saveState();
+  }
+
+  /**
+   * The merges it asked for that hold: two or more of its current beliefs each, none retired or merged twice, and text
+   * that may be public, as every belief is (/api/mind). Without the privacy check nothing is merged (fail closed).
+   */
+  private beliefMerges(raw: unknown, retire: ReadonlySet<number>, now: number): Array<{ numbers: number[]; text: string }> {
+    const privacy = this.privacy;
+    if (!privacy || !Array.isArray(raw)) return [];
+    const used = new Set(retire);
+    const out: Array<{ numbers: number[]; text: string }> = [];
+    for (const m of raw.slice(0, MAX_BELIEF_MERGES)) {
+      const r = m && typeof m === 'object' ? (m as Record<string, unknown>) : {};
+      const numbers = [...new Set((Array.isArray(r.numbers) ? r.numbers : []).map(Number))];
+      const text = typeof r.text === 'string' ? r.text.replace(/\s+/g, ' ').trim().slice(0, MAX_BELIEF_TEXT) : '';
+      if (numbers.length < 2 || !text) continue;
+      if (numbers.some((n) => !Number.isInteger(n) || n < 1 || n > this.state.beliefs.length || used.has(n))) continue;
+      if (NO_LINKS.test(text) || privacy.check(text, now, this.being)) continue;
+      for (const n of numbers) used.add(n);
+      out.push({ numbers, text });
+    }
+    return out;
   }
 }
 
