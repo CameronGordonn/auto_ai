@@ -25,6 +25,8 @@ export interface FeedInfo {
   name?: string;
   /** The island page that opens on this being's page (#266): `/` for Murmel, `/?being=<id>` for another. */
   home?: string;
+  /** The journal page's own address, its canonical one (the same page also answers a browser opening /feed.xml). */
+  page?: string;
 }
 
 // Characters XML 1.0 does not allow at all.
@@ -117,6 +119,8 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
     return url.pathname + url.search + url.hash;
   };
   const name = info.name ?? 'It';
+  // Its own address, so a search engine files /journal and a browser's /feed.xml under the one page.
+  const canonical = info.page ? `<link rel="canonical" href="${xml(info.page)}">\n` : '';
   const home = info.home ?? '/';
   const sorted = [...items].sort((a, b) => b.at - a.at).slice(0, limit);
   const year = (t: number) => new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone }).format(t);
@@ -215,7 +219,7 @@ export function buildFeedPage(info: FeedInfo, items: FeedItem[], limit = 50, tim
 <meta name="description" content="${xml(info.description)}">
 <meta name="theme-color" content="${night ? '#050913' : '#3f7fc4'}">
 <link rel="alternate" type="application/rss+xml" title="${xml(info.title)}" href="${xml(info.self)}">
-<link rel="preload" href="/fonts/crimson-italic.ttf" as="font" type="font/ttf" crossorigin>
+${canonical}<link rel="preload" href="/fonts/crimson-italic.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 @font-face { font-family: 'Crimson Text'; src: url('/fonts/crimson-regular.ttf') format('truetype'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Crimson Text'; src: url('/fonts/crimson-italic.ttf') format('truetype'); font-style: italic; font-weight: 400; font-display: swap; }
