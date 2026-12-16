@@ -52,6 +52,7 @@ const BY_TOOL: Record<string, Activity> = {
   propose_bundle: 'shop',
   propose_support: 'shop',
   set_price: 'shop',
+  propose_description: 'shop',
   check_shop: 'shop',
   write_journal: 'self',
   remember: 'self',

@@ -15,14 +15,16 @@ const auth = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/js
 /** A store that lists everything at once, as Gumroad does: each listing gets its own product id. */
 function store() {
   const published: string[] = [];
+  const redescribed: Array<[string, string]> = [];
   const publisher: Publisher = {
+    redescribe: async (id, description) => void redescribed.push([id, description]),
     publish: async (p) => {
       published.push(`${p.beingName}: ${p.title}`);
       const n = published.length;
       return { url: `https://shop.example/l/p${n}`, externalId: `prod-${n}`, note: '' };
     },
   };
-  return { published, publisher };
+  return { published, redescribed, publisher };
 }
 
 const apps: App[] = [];
@@ -67,6 +69,27 @@ async function island(env: Record<string, string> = {}, publisher?: Publisher) {
 const RELEASE = { channel: 'shop', title: 'Shrine Moss', description: 'Moss on the old stones.', price_usd: 4, pay_what_you_want: false };
 
 describe("Ilo's own shop (#266)", () => {
+  it("brings Ilo's new listing words to the desk side by side, and only Ilo hears the answer (#279)", async () => {
+    const shop = store();
+    const { a, base, ilo, moss, asIlo } = await island({}, shop.publisher);
+    asIlo('propose_release', { ...RELEASE, artifact_id: moss.id });
+    const [p] = ilo.gateway!.list('pending');
+    await ilo.gateway!.approve(p.id);
+    expect(
+      asIlo('propose_description', { listing_id: p.id, description: 'Moss on the shrine stones, after three days of rain.' }).result,
+    ).toMatch(/waiting/);
+    const desk = await (await fetch(`${base}/api/admin/descriptions`, { headers: auth })).json();
+    expect(desk[0]).toMatchObject({ listingId: p.id, title: 'Shrine Moss', status: 'pending', being: NEIGHBOUR, beingName: 'Ilo' });
+    expect(desk[0].before).toMatch(/^Moss on the old stones\./);
+    expect(desk[0].after).toMatch(/^Moss on the shrine stones, after three days of rain\./);
+    expect((await fetch(`${base}/api/admin/descriptions`)).status).toBe(401);
+    const r = await fetch(`${base}/api/admin/descriptions/${desk[0].id}/approve`, { method: 'POST', headers: auth, body: '{}' });
+    expect((await r.json()).status).toBe('applied');
+    expect(shop.redescribed).toEqual([['prod-1', desk[0].after]]);
+    const told = recentEvents(a.db, 10).find((e) => e.text.includes('new description for "Shrine Moss"'))!;
+    expect(told.being).toBe(NEIGHBOUR);
+  });
+
   it('proposes only its own works, into its own queue, with its own daily slots', async () => {
     const { a, ilo, moss, tide, asIlo } = await island();
     expect(asIlo('propose_release', { ...RELEASE, artifact_id: moss.id }).result).toMatch(/waiting for review by your keeper/);

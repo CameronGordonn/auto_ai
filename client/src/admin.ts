@@ -18,6 +18,19 @@ interface Proposal {
   being?: string;
   beingName?: string;
 }
+/** New words for a live listing (#279), with the words it would replace. */
+interface DescriptionChange {
+  id: number;
+  at: number;
+  listingId: number;
+  title: string;
+  before: string;
+  after: string;
+  status: string;
+  note: string;
+  being?: string;
+  beingName?: string;
+}
 /** "Ilo: " before another being's proposal; Murmel's read as before. */
 const whoseProposal = (p: Proposal) => (p.being && p.being !== 'murmel' ? `${esc(p.beingName ?? p.being)}: ` : '');
 
@@ -30,6 +43,7 @@ const STATUS_WORDS: Record<string, string> = {
   pending: 'waiting for you',
   accepted: 'accepted, to be built',
   awaiting_listing: 'approved, to be listed',
+  applied: 'live in the store',
   rejected: 'declined',
   declined: 'declined',
 };
@@ -151,8 +165,31 @@ async function card(p: Proposal, actions: string): Promise<string> {
   </div>`;
 }
 
+/** One proposed description, old and new side by side; buttons only while it waits. */
+function descriptionCard(c: DescriptionChange): string {
+  const who = c.being && c.being !== 'murmel' ? `${esc(c.beingName ?? c.being)}: ` : '';
+  const decided = c.status === 'pending' ? '' : ` ${esc(status(c.status))}.${c.note ? ` ${esc(asSentence(c.note))}` : ''}`;
+  return `<div class="item plain" data-description-id="${c.id}">
+    <div>
+      <h3>${who}${esc(c.title)}</h3>
+      <p class="meta">Listing ${c.listingId}. Proposed ${when(c.at)}, change ${c.id}.${decided}</p>
+      <div class="before-after"><div><p class="meta">Now</p><div class="desc">${esc(c.before)}</div></div><div><p class="meta">Proposed</p><div class="desc">${esc(c.after)}</div></div></div>
+      ${c.status === 'pending' ? `<div class="row"><input class="note" placeholder="Note to the being (optional)" /><button class="go" data-describe="approve">Approve and update the store</button><button data-describe="reject">Keep the old words</button></div>` : ''}
+    </div>
+  </div>`;
+}
+
 async function render() {
   const all = await api<Proposal[]>('/api/admin/proposals');
+  const descriptions = await api<DescriptionChange[]>('/api/admin/descriptions');
+  const words = descriptions.filter((c) => c.status === 'pending');
+  const decidedWords = descriptions.filter((c) => c.status !== 'pending');
+  $('descriptions-section').hidden = !descriptions.length;
+  $('descriptions').innerHTML =
+    (words.length ? words.map(descriptionCard).join('') : '<p class="meta">No new words to review.</p>') +
+    (decidedWords.length
+      ? `<details><summary>Show ${count(decidedWords.length, 'decided description', 'decided descriptions')}</summary>${decidedWords.map(descriptionCard).join('')}</details>`
+      : '');
   $('login').hidden = true;
   $('desk').hidden = false;
   const pending = all.filter((p) => p.status === 'pending');
@@ -192,6 +229,7 @@ async function render() {
   const topUpDue = await renderWallet(all);
   $('waiting').textContent = waitingLine({
     review: pending.length,
+    descriptions: words.length,
     listings: listing.length,
     abilities: open.filter((a) => a.status === 'pending').length,
     topUpDue,
@@ -213,6 +251,21 @@ async function render() {
 }
 
 document.addEventListener('click', async (e) => {
+  const describeBtn = (e.target as HTMLElement).closest('button[data-describe]') as HTMLButtonElement | null;
+  if (describeBtn) {
+    const el = describeBtn.closest('[data-description-id]') as HTMLElement;
+    describeBtn.disabled = true;
+    try {
+      await api(`/api/admin/descriptions/${el.dataset.descriptionId}/${describeBtn.dataset.describe}`, {
+        note: (el.querySelector('.note') as HTMLInputElement)?.value ?? '',
+      });
+      await render();
+    } catch (err) {
+      alert((err as Error).message);
+      describeBtn.disabled = false;
+    }
+    return;
+  }
   const abilityBtn = (e.target as HTMLElement).closest('button[data-ability]') as HTMLButtonElement | null;
   if (abilityBtn) {
     const el = abilityBtn.closest('[data-ability-id]') as HTMLElement;

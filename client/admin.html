@@ -36,6 +36,9 @@
       .text-thumb { overflow: hidden; font-size: 12px; font-style: italic; line-height: 1.2; padding: 4px; background: var(--foam); }
       .offer { font-size: 15px; padding: 8px; background: var(--foam); }
       .desc { white-space: pre-wrap; margin: 8px 0; }
+      .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .before-after .desc { padding: 8px; border: 1px solid var(--line); }
+      @media (max-width: 700px) { .before-after { grid-template-columns: 1fr; } }
       .why { font-style: italic; }
       .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
       .row input:not([type='checkbox']) { min-width: 160px; }
@@ -78,6 +81,7 @@
       <form id="login"><label class="sr-only" for="token">Admin token</label><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
         <section><h2>Waiting for review</h2><div id="pending"></div></section>
+        <section id="descriptions-section" hidden><h2>New words for live listings</h2><p class="note-line">Approving changes the listing on the store straight away. The closing note about the work being AI-made stays.</p><div id="descriptions"></div></section>
         <section><h2>Approved for the shop: finish these listings</h2><p class="note-line">Only shows works that weren't listed automatically: Gumroad isn't configured, or it saved them as drafts.</p><div id="listing"></div></section>
         <section>
           <h2>Abilities it asked for</h2>

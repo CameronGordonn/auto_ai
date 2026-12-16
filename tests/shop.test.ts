@@ -6,7 +6,7 @@ import { openDb } from '../server/src/db';
 import type { PublishInput, Publisher } from '../server/src/gateway/github';
 import { GumroadClient, GumroadPublisher } from '../server/src/gateway/gumroad';
 import { gatewayConfigFromEnv } from '../server/src/gateway/policy';
-import { Gateway, REPRICE_COOLDOWN_MS } from '../server/src/gateway/queue';
+import { DESCRIBE_COOLDOWN_MS, Gateway, REPRICE_COOLDOWN_MS } from '../server/src/gateway/queue';
 import { renderArt } from '../server/src/studio/art';
 import { Studio } from '../server/src/studio/artifacts';
 import { executeAction } from '../server/src/world/actions';
@@ -20,6 +20,12 @@ class FakeShop implements Publisher {
   published: PublishInput[] = [];
   repriced: Array<[string, number, boolean]> = [];
   failReprice = false;
+  redescribed: Array<[string, string]> = [];
+  failRedescribe = false;
+  async redescribe(id: string, description: string) {
+    if (this.failRedescribe) throw new Error('store said no');
+    this.redescribed.push([id, description]);
+  }
   async publish(p: PublishInput) {
     this.published.push(p);
     return { url: `https://shop.example/${this.published.length}`, note: 'listed', externalId: `prod-${this.published.length}` };
@@ -244,6 +250,95 @@ describe('market sense', () => {
     );
   });
 
+  it('proposes new words for a live listing; the keeper approves and the store gets them, closing note kept (#279)', async () => {
+    const { shop, listing, act, now, gateway, notices } = await liveListing();
+    const words = 'Warm light caught in a bloom, drawn on a foggy morning at the Glass Garden.';
+    expect(act('propose_description', { listing_id: 999, description: words }).result).toMatch(/not one of your live shop listings/);
+    expect(act('propose_description', { listing_id: listing.id, description: 'short' }).result).toMatch(/10 to 1000/);
+    expect(act('propose_description', { listing_id: listing.id, description: 'See more at example.com today' }).result).toMatch(/no links/);
+    expect(act('propose_description', { listing_id: listing.id, description: 'A bloom of warm light.' }).result).toMatch(
+      /already the description/,
+    );
+    const r = act('propose_description', { listing_id: listing.id, description: words });
+    expect(r.result).toMatch(/waiting for review by your keeper/);
+    expect(gateway.reviewSummary(now)).toContain(`new descriptions waiting for your keeper: listing #${listing.id} "Sun Bloom"`);
+    expect(act('propose_description', { listing_id: listing.id, description: `${words} Again.` }).result).toMatch(/already waiting/);
+    const [c] = gateway.descriptionChanges('pending');
+    expect(c.before).toBe(listing.description);
+    expect(c.after.startsWith(words)).toBe(true);
+    expect(c.after).toMatch(/AI-generated/); // the gateway's closing note stays
+    expect(shop.redescribed).toEqual([]); // nothing reaches the store before the keeper says yes
+
+    const done = await gateway.approveDescription(c.id, 'lovely', now + 1000);
+    expect(done.status).toBe('applied');
+    expect(shop.redescribed).toEqual([[listing.externalId, c.after]]);
+    expect(gateway.get(listing.id)!.description).toBe(c.after);
+    expect(notices.at(-1)).toMatch(/new description for "Sun Bloom" is live.*lovely/);
+    await expect(gateway.approveDescription(c.id)).rejects.toThrow(/not a pending/);
+    // Once a week per listing.
+    expect(act('propose_description', { listing_id: listing.id, description: `${words} Second try.` }, now + 2 * DAY).result).toMatch(
+      /give it a week/,
+    );
+    expect(
+      act('propose_description', { listing_id: listing.id, description: `${words} Second try.` }, now + 1000 + DESCRIBE_COOLDOWN_MS).ok,
+    ).toBe(true);
+  });
+
+  it('tells the being when the keeper keeps the old words, or the store refuses the new ones (#279)', async () => {
+    const { shop, listing, act, gateway, notices } = await liveListing();
+    act('propose_description', { listing_id: listing.id, description: 'A small sun drawn in one sitting, for a dark week.' });
+    const [first] = gateway.descriptionChanges('pending');
+    expect(gateway.rejectDescription(first.id, 'too plain').status).toBe('rejected');
+    expect(notices.at(-1)).toMatch(/kept the old description for "Sun Bloom": too plain/);
+    // A refusal doesn't start the week: it may try again at once.
+    act('propose_description', { listing_id: listing.id, description: 'A small sun, drawn for anyone who needs one this winter.' });
+    const [second] = gateway.descriptionChanges('pending');
+    shop.failRedescribe = true;
+    const failed = await gateway.approveDescription(second.id);
+    expect(failed.status).toBe('failed');
+    expect(failed.note).toMatch(/store said no/);
+    expect(gateway.get(listing.id)!.description).toBe(listing.description);
+    expect(notices.at(-1)).toMatch(/did not accept it/);
+  });
+
+  it('keeps gifts free of promises in new words too (#279)', async () => {
+    const { gateway, act } = setup();
+    act('propose_support', {
+      kind: 'tip_jar',
+      title: 'Keep Ilo thinking',
+      description: 'A tip keeps me thinking a little longer.',
+      price_usd: 1,
+    });
+    const [tip] = gateway.list('pending');
+    await gateway.approve(tip.id);
+    expect(act('propose_description', { listing_id: tip.id, description: 'Tip me and get exclusive rewards every month.' }).result).toMatch(
+      /support is a gift/,
+    );
+  });
+
+  it('allows only a few new descriptions waiting at once (#279)', async () => {
+    const { gateway, art, act } = setup();
+    const ids: number[] = [];
+    for (const t of ['One Bloom', 'Two Bloom', 'Three Bloom']) {
+      const a = art(t);
+      act('propose_release', {
+        artifact_id: a.id,
+        channel: 'shop',
+        title: t,
+        description: 'A bloom of warm light.',
+        price_usd: 4,
+        pay_what_you_want: false,
+      });
+      const [p] = gateway.list('pending');
+      await gateway.approve(p.id);
+      ids.push(p.id);
+    }
+    const say = (id: number) => act('propose_description', { listing_id: id, description: 'Warm light, drawn slowly on a cold morning.' });
+    expect(say(ids[0]!).ok).toBe(true);
+    expect(say(ids[1]!).ok).toBe(true);
+    expect(say(ids[2]!).result).toMatch(/at most 2 new descriptions/);
+  });
+
   it('cannot be approved twice while it is still publishing', async () => {
     const { gateway, art, act } = setup();
     const a = art('Sun Bloom');
@@ -372,6 +467,15 @@ describe('gumroad product types', () => {
     expect(put.method).toBe('PUT');
     expect(put.url).toMatch(/\/products\/prod-9$/);
     expect([params(put.body).get('price'), params(put.body).get('customizable_price')]).toEqual(['650', 'false']);
+  });
+
+  it("changes a live listing's description with PUT, as paragraphs (#279)", async () => {
+    const { calls, pub } = fake();
+    await pub.redescribe('prod-9', 'First <b>line</b>.\n\nSecond.');
+    const put = calls.at(-1)!;
+    expect(put.method).toBe('PUT');
+    expect(put.url).toMatch(/\/products\/prod-9$/);
+    expect(params(put.body).get('description')).toBe('<p>First &lt;b&gt;line&lt;/b&gt;.</p><p>Second.</p>');
   });
 });
 

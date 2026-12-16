@@ -92,6 +92,27 @@ export const shopTools: Tool[] = [
   },
   {
     def: {
+      name: 'propose_description',
+      description:
+        'Propose new words for one of your live shop listings (the title stays). It passes the same rules as a new listing and is reviewed by your keeper; once approved, the listing in your shop changes. At most one change per listing a week.',
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['listing_id', 'description'],
+        properties: {
+          listing_id: { type: 'integer', description: 'the listing number from check_shop' },
+          description: str('the new public description, in your words'),
+        },
+      },
+    },
+    run: ({ ctx, world, now, input, name }) => {
+      const r = ctx.gateway.proposeDescription(Number(input.listing_id), String(input.description ?? ''), now);
+      if (r.ok) world.emit({ type: 'action', actor: 'agent', text: `${name} rewrites the words for one of its listings.` });
+      return r;
+    },
+  },
+  {
+    def: {
       name: 'propose_bundle',
       description:
         'Propose selling several of your artworks and writings together as one collection (2 to 12 works). Works can be in other listings too. Reviewed by your keeper like any release.',

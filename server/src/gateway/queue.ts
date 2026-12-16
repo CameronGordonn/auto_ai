@@ -5,10 +5,12 @@ import type { Studio } from '../studio/artifacts.js';
 import type { Publisher } from './github.js';
 import {
   checkBundle,
+  checkDescription,
   checkProposal,
   checkReprice,
   checkSupport,
   disclosure,
+  disclosureOf,
   supportNote,
   type BundleInput,
   type Channel,
@@ -33,6 +35,26 @@ export interface ShopLine {
 
 export const REPRICE_COOLDOWN_MS = 24 * 3600_000;
 const DAY_MS = 86400_000;
+/** A listing's description changes at most once a week (#279), so the shop numbers have time to say something. */
+export const DESCRIBE_COOLDOWN_MS = 7 * DAY_MS;
+/** New descriptions waiting for the keeper at once, per being. */
+export const MAX_PENDING_DESCRIPTIONS = 2;
+
+export type DescriptionStatus = 'pending' | 'applied' | 'rejected' | 'failed';
+
+/** New words for a live listing, waiting for the keeper or decided (#279). */
+export interface DescriptionChange {
+  id: number;
+  at: number;
+  listingId: number;
+  title: string;
+  /** The listing's description when it was proposed, and the new one: both with the gateway's closing note. */
+  before: string;
+  after: string;
+  status: DescriptionStatus;
+  note: string;
+  decidedAt: number | null;
+}
 /** How far back its perception lists proposals that were published, refused or failed. */
 const SETTLED_LATELY_MS = 3 * DAY_MS;
 
@@ -109,6 +131,10 @@ export class Gateway {
     if (!cols.includes('pwyw')) db.exec('ALTER TABLE proposals ADD COLUMN pwyw INTEGER NOT NULL DEFAULT 0');
     if (!cols.includes('repriced_at')) db.exec('ALTER TABLE proposals ADD COLUMN repriced_at INTEGER');
     ownedByBeing(db, 'proposals'); // every older proposal is Murmel's
+    db.exec(`CREATE TABLE IF NOT EXISTS description_changes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, being TEXT NOT NULL, listing_id INTEGER NOT NULL,
+      description TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', decided_at INTEGER
+    )`);
     ensureStoreSales(db); // filled by the store's sales poller; created here so reports work without it
     // A restart mid-upload leaves a claim behind; it may or may not have reached the store, so a human checks.
     db.prepare(
@@ -310,6 +336,101 @@ export class Gateway {
   }
 
   /**
+   * Propose new words for one of its live listings (#279). Checked now, then waits for the keeper, like a release;
+   * on approval the store's listing is updated. The gateway's closing note stays as it was.
+   */
+  proposeDescription(listingId: number, description: string, now = Date.now()): { ok: boolean; result: string; id?: number } {
+    const p = this.get(listingId);
+    if (!p || p.channel !== 'shop' || p.status !== 'published') return { ok: false, result: 'that is not one of your live shop listings' };
+    if (!this.publishers.shop?.redescribe || !p.externalId)
+      return { ok: false, result: "your shop cannot change this listing's description automatically; ask your keeper" };
+    const errs = checkDescription(description, p.title, p.kind, this.cfg);
+    const text = String(description ?? '').trim();
+    if (text === p.description.slice(0, p.description.length - disclosureOf(p.description).length).trim())
+      errs.push('that is already the description');
+    const mine = this.descriptionChanges().filter((c) => c.listingId === listingId);
+    if (mine.some((c) => c.status === 'pending')) errs.push('a new description for this listing is already waiting for your keeper');
+    const last = mine.find((c) => c.status === 'applied');
+    if (last && now - (last.decidedAt ?? last.at) < DESCRIBE_COOLDOWN_MS)
+      errs.push(
+        `you changed this description lately; give it a week (until ${new Date((last.decidedAt ?? last.at) + DESCRIBE_COOLDOWN_MS).toISOString().slice(0, 10)})`,
+      );
+    if (this.descriptionChanges('pending').length >= MAX_PENDING_DESCRIPTIONS)
+      errs.push(`at most ${MAX_PENDING_DESCRIPTIONS} new descriptions can wait for your keeper at once`);
+    if (errs.length) return { ok: false, result: `the gateway refused: ${[...new Set(errs)].join('; ')}` };
+    const info = this.db
+      .prepare("INSERT INTO description_changes (at, being, listing_id, description, status) VALUES (?, ?, ?, ?, 'pending')")
+      .run(now, this.being, listingId, text + disclosureOf(p.description));
+    const id = Number(info.lastInsertRowid);
+    const c = this.description(id);
+    if (c) this.onPendingDescription?.(c);
+    return { ok: true, result: `the new description for "${p.title}" is waiting for review by your keeper (change ${id})`, id };
+  }
+
+  /** Told when a new description waits for the keeper's review (phone alerts). */
+  onPendingDescription?: (c: DescriptionChange) => void;
+
+  private descriptionRow(r: Record<string, unknown>): DescriptionChange {
+    const listing = this.get(r.listing_id as number);
+    return {
+      id: r.id as number,
+      at: r.at as number,
+      listingId: r.listing_id as number,
+      title: listing?.title ?? '',
+      before: listing?.description ?? '',
+      after: r.description as string,
+      status: r.status as DescriptionStatus,
+      note: r.note as string,
+      decidedAt: (r.decided_at as number | null) ?? null,
+    };
+  }
+
+  description(id: number): DescriptionChange | undefined {
+    const r = this.db.prepare(`SELECT * FROM description_changes WHERE id = ? AND ${this.mine}`).get(id) as
+      Record<string, unknown> | undefined;
+    return r ? this.descriptionRow(r) : undefined;
+  }
+
+  /** Its proposed descriptions, newest first. */
+  descriptionChanges(status?: DescriptionStatus, limit = 100): DescriptionChange[] {
+    const rows = status
+      ? this.db.prepare(`SELECT * FROM description_changes WHERE status = ? AND ${this.mine} ORDER BY id DESC LIMIT ?`).all(status, limit)
+      : this.db.prepare(`SELECT * FROM description_changes WHERE ${this.mine} ORDER BY id DESC LIMIT ?`).all(limit);
+    return (rows as Record<string, unknown>[]).map((r) => this.descriptionRow(r));
+  }
+
+  /** The keeper approves: the store's listing gets the new words, and the being hears that they are live. */
+  async approveDescription(id: number, note = '', now = Date.now()): Promise<DescriptionChange> {
+    const c = this.description(id);
+    if (!c || c.status !== 'pending') throw new Error('not a pending description');
+    const p = this.get(c.listingId);
+    const publisher = this.publishers.shop;
+    if (!p || p.status !== 'published' || !p.externalId || !publisher?.redescribe) throw new Error('that listing can no longer be changed');
+    // Claimed first, so a second click can't send it twice.
+    if (this.db.prepare("UPDATE description_changes SET status = 'failed' WHERE id = ? AND status = 'pending'").run(id).changes !== 1)
+      throw new Error('not a pending description');
+    const said = note ? ` Your keeper said: "${note}"` : '';
+    try {
+      await publisher.redescribe(p.externalId, c.after);
+      this.db.prepare('UPDATE proposals SET description = ? WHERE id = ?').run(c.after, p.id);
+      this.db.prepare("UPDATE description_changes SET status = 'applied', note = ?, decided_at = ? WHERE id = ?").run(note, now, id);
+      this.notify(`Your new description for "${p.title}" is live in your shop.${said}`, 6);
+    } catch (e) {
+      this.db.prepare('UPDATE description_changes SET note = ?, decided_at = ? WHERE id = ?').run(String(e).slice(0, 500), now, id);
+      this.notify(`Your keeper approved the new description for "${p.title}", but the shop did not accept it; it stays as it was.`, 5);
+    }
+    return this.description(id)!;
+  }
+
+  rejectDescription(id: number, note: string, now = Date.now()): DescriptionChange {
+    const c = this.description(id);
+    if (!c || c.status !== 'pending') throw new Error('not a pending description');
+    this.db.prepare("UPDATE description_changes SET status = 'rejected', note = ?, decided_at = ? WHERE id = ?").run(note, now, id);
+    this.notify(`Your keeper kept the old description for "${c.title}"${note ? `: ${note}` : '.'}`, 6);
+    return this.description(id)!;
+  }
+
+  /**
    * One line for its perception: what is really waiting on the keeper, and how many proposal slots are free.
    * Without it, a refusal it forgot or misread looks the same as a proposal still in review.
    */
@@ -318,8 +439,10 @@ export class Gateway {
       `#${p.id} "${oneLine(p.title, 60)}"${p.channel === 'shop' ? ` ($${p.priceUsd.toFixed(2)})` : ` (${p.channel})`}`;
     const pending = this.list('pending', 10).map(shown);
     const listing = this.list('awaiting_listing', 10).map(shown);
+    const words = this.descriptionChanges('pending', 10).map((c) => `listing #${c.listingId} "${oneLine(c.title, 60)}"`);
     const waiting = [
       ...(pending.length ? [`waiting for your keeper's review: ${pending.join(', ')}`] : []),
+      ...(words.length ? [`new descriptions waiting for your keeper: ${words.join(', ')}`] : []),
       ...(listing.length ? [`approved, waiting for your keeper to list: ${listing.join(', ')}`] : []),
     ];
     const max = this.cfg.maxProposalsPerDay;
