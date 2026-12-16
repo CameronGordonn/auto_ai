@@ -253,6 +253,10 @@ export class GumroadPublisher implements Publisher {
       ...(payWhatYouWant ? ([['suggested_price_cents', String(cents * 2)]] as Array<[string, string]>) : []),
     ]);
   }
+
+  async redescribe(externalId: string, description: string): Promise<void> {
+    await this.client.call('PUT', `/products/${encodeURIComponent(externalId)}`, [['description', toHtml(description)]]);
+  }
 }
 
 export interface Sale {

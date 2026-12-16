@@ -91,6 +91,7 @@ describe('its tools: in the world only (#187)', () => {
     'propose_bundle',
     'propose_support',
     'set_price',
+    'propose_description',
     'check_shop',
     'propose_ability',
     'perform_ritual',

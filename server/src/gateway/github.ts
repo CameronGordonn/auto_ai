@@ -27,6 +27,8 @@ export interface Publisher {
   publish(p: PublishInput): Promise<PublishResult>;
   /** Change a live listing's price. Stores that can't do this leave it undefined. */
   reprice?(externalId: string, priceUsd: number, payWhatYouWant: boolean): Promise<void>;
+  /** Replace a live listing's description (#279). Stores that can't do this leave it undefined. */
+  redescribe?(externalId: string, description: string): Promise<void>;
 }
 
 export class GitHubPublisher implements Publisher {

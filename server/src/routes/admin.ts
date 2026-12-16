@@ -72,6 +72,8 @@ export function adminRoutes({
   const queues = (): Gateway[] => [gateway, ...[...(others?.values() ?? [])].flatMap((o) => (o.gateway ? [o.gateway] : []))];
   /** The queue a proposal is in: proposal ids are unique across every being's. */
   const queueOf = (id: number): Gateway => queues().find((q) => q.get(id)) ?? gateway;
+  /** The queue a new description is in (#279): ids are unique across every being's, too. */
+  const describerOf = (id: number): Gateway => queues().find((q) => q.description(id)) ?? gateway;
   const nameOf = (being: BeingId) => world.body(being).identity.name || being;
   /** Every being's accounts (#266): Murmel's, then each other being's that has some. */
   const socials = (): SocialGateway[] => [social, ...[...(others?.values() ?? [])].flatMap((o) => (o.social ? [o.social] : []))];
@@ -110,6 +112,31 @@ export function adminRoutes({
             .sort((x, y) => y.id - x.id)
             .slice(0, 100),
         ),
+    },
+    {
+      // Every being's proposed listing descriptions, newest first, with the words before and after (#279).
+      method: 'GET',
+      path: '/api/admin/descriptions',
+      handle: ({ res }) =>
+        json(
+          res,
+          200,
+          queues()
+            .flatMap((q) => q.descriptionChanges(undefined, 50).map((c) => ({ ...c, being: q.being, beingName: nameOf(q.being) })))
+            .sort((x, y) => y.id - x.id)
+            .slice(0, 50),
+        ),
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/descriptions\/(\d+)\/(approve|reject)$/,
+      handle: async ({ req, res, m }) => {
+        const id = Number(m[1]);
+        const note = String((await readBody(req)).note ?? '').slice(0, 500);
+        const queue = describerOf(id);
+        if (m[2] === 'approve') return json(res, 200, await queue.approveDescription(id, note));
+        return json(res, 200, queue.rejectDescription(id, note));
+      },
     },
     {
       // Every being's requests and rituals, newest first, each with whose it is (#266).

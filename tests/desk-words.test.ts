@@ -8,6 +8,9 @@ describe("the keeper's desk in words", () => {
 
   it('names everything that is waiting, in one sentence', () => {
     expect(waitingLine({ review: 1, listings: 0, abilities: 0, topUpDue: false })).toBe('Waiting for you: one release to review.');
+    expect(waitingLine({ review: 0, descriptions: 2, listings: 0, abilities: 0, topUpDue: false })).toBe(
+      'Waiting for you: two new listing descriptions.',
+    );
     expect(waitingLine({ review: 2, listings: 1, abilities: 3, topUpDue: true })).toBe(
       'Waiting for you: two releases to review, one listing to finish, three ability requests and a monthly top-up.',
     );
