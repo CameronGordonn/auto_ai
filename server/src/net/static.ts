@@ -45,6 +45,75 @@ export interface WorkMeta {
   description: string;
   path: string;
   image: string | null;
+  /** The work itself, written into the page so search engines can read it (the Studio shows the same). */
+  page?: WorkPage;
+}
+
+export interface WorkPage {
+  /** Its own title, without the maker. */
+  name: string;
+  maker: string;
+  /** "artwork", "poem", "piece of music"… */
+  what: string;
+  madeAt: number;
+  statement: string;
+  /** A piece of writing's words. */
+  text?: string;
+  /** Other works by the same maker, newest first, so search engines find the rest. */
+  more: Array<{ id: number; title: string }>;
+}
+
+/** Writing longer than this is cut on the page; the island shows it whole. */
+export const MAX_PAGE_TEXT = 20_000;
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** "15 December 2026". The server's own date: a work's day is a day on the island. */
+const longDate = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** The work as plain HTML: what the Studio shows at the top when the island opens on it. */
+export function workArticle(meta: WorkMeta, page: WorkPage): string {
+  const paras = (t: string) =>
+    t
+      .slice(0, MAX_PAGE_TEXT)
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
+      .join('');
+  return (
+    `<article class="work-page">` +
+    `<h2>${esc(page.name)}</h2>` +
+    `<p class="meta">${esc(`A ${page.what} by ${page.maker}, made on ${longDate(page.madeAt)}.`)}</p>` +
+    (meta.image ? `<img src="${attr(meta.image)}" alt="${attr(page.statement || page.name)}" loading="eager" />` : '') +
+    (page.statement ? `<p class="statement">${esc(page.statement)}</p>` : '') +
+    (page.text ? `<div class="work-text">${paras(page.text)}</div>` : '') +
+    (page.more.length
+      ? `<p class="meta">More by ${esc(page.maker)}: ${page.more.map((w) => `<a href="/work/${w.id}">${esc(w.title)}</a>`).join(', ')}.</p>`
+      : '') +
+    `</article>`
+  );
+}
+
+/** The work's structured data for search engines. `<` is escaped so the text can never close the script. */
+export function workJsonLd(meta: WorkMeta, page: WorkPage, origin: string): string {
+  const data = {
+    '@context': 'https://schema.org',
+    '@type':
+      page.what === 'artwork' || page.what === 'photograph'
+        ? 'VisualArtwork'
+        : page.what === 'piece of music'
+          ? 'MusicComposition'
+          : 'CreativeWork',
+    name: page.name,
+    description: meta.description,
+    dateCreated: new Date(page.madeAt).toISOString().slice(0, 10),
+    ...(origin ? { url: origin + meta.path } : {}),
+    ...(meta.image && origin ? { image: origin + meta.image } : {}),
+    ...(page.text ? { text: page.text.slice(0, MAX_PAGE_TEXT) } : {}),
+    creditText: `Made by ${page.maker}, an AI. AI-generated.`,
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
 
 const attr = (s: string) =>
@@ -69,6 +138,26 @@ export function withWorkMeta(html: string, meta: WorkMeta, env: Record<string, s
     set('og:image', origin + meta.image);
     // The site's own preview size no longer applies; crawlers read the image's real size.
     html = html.replace(/\s*<meta property="og:image:(?:width|height)" content="[^"]*" \/>/g, '');
+  }
+  // Its own address, not the island's home page, or search engines would fold every work into the home page.
+  html = html.replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${attr(origin + meta.path)}" />`);
+  if (meta.page) {
+    html = html.replace('</head>', `    ${workJsonLd(meta, meta.page, origin)}\n  </head>`);
+    // The island opens on the Studio with this work at the top (client/src/panel/studio.ts): the page starts there too.
+    html = html
+      .replace('<section id="feed" class="tab active"', '<section id="feed" class="tab"')
+      .replace(
+        '<section id="studio" class="tab" role="tabpanel"></section>',
+        `<section id="studio" class="tab active" role="tabpanel">${workArticle(meta, meta.page)}</section>`,
+      )
+      .replace(
+        'aria-selected="true" aria-controls="feed" data-tab="feed" class="active"',
+        'aria-selected="false" aria-controls="feed" data-tab="feed"',
+      )
+      .replace(
+        'aria-selected="false" aria-controls="studio" data-tab="studio"',
+        'aria-selected="true" aria-controls="studio" data-tab="studio" class="active"',
+      );
   }
   return html;
 }

@@ -29,6 +29,9 @@ import type { Route } from './route.js';
 import { adoptFrom, type Waitlist } from '../world/waitlist.js';
 
 /** What the per-being routes (`?being=<id>`) read for one being (#218). */
+/** At most this many works in the sitemap (the format allows 50,000 links). */
+export const SITEMAP_MAX = 10_000;
+
 export interface BeingView {
   memory: Pick<Memory, 'journal'>;
   ledger: Pick<Ledger, 'status' | 'runway' | 'recent'>;
@@ -311,6 +314,48 @@ export function publicRoutes({
         }
         res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
         return res.end();
+      },
+    },
+    {
+      method: 'GET',
+      // Every work's own page, for search engines (#286 reach): each public being's works but the kept-private ones,
+      // and the island itself. Needs the public address: a sitemap's links must be absolute.
+      path: '/sitemap.xml',
+      handle: ({ res }) => {
+        const origin = /^https:\/\/[^\s"'<>]+$/.test(publicUrl) ? publicUrl : '';
+        if (!origin) return json(res, 404, { error: 'not found' });
+        const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+        const works = [...views().values()]
+          .flatMap((v) => v.studio.list(SITEMAP_MAX))
+          .filter((a) => a.status !== 'rejected')
+          .sort((a, b) => b.id - a.id)
+          .slice(0, SITEMAP_MAX);
+        const url = (loc: string, at?: number) => `<url><loc>${loc}</loc>${at ? `<lastmod>${day(at)}</lastmod>` : ''}</url>`;
+        const xml =
+          '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+          [url(`${origin}/`, works[0]?.at), ...works.map((a) => url(`${origin}/work/${a.id}`, a.at))].join('\n') +
+          '\n</urlset>\n';
+        res.writeHead(200, { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' });
+        return res.end(xml);
+      },
+    },
+    {
+      method: 'GET',
+      // What search engines may read: everything public; not the keeper's desk, and not the counted redirects.
+      path: '/robots.txt',
+      handle: ({ res }) => {
+        const origin = /^https:\/\/[^\s"'<>]+$/.test(publicUrl) ? publicUrl : '';
+        const text =
+          [
+            'User-agent: *',
+            'Disallow: /admin',
+            'Disallow: /api/admin/',
+            'Disallow: /go/',
+            'Allow: /',
+            ...(origin ? [`Sitemap: ${origin}/sitemap.xml`] : []),
+          ].join('\n') + '\n';
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' });
+        return res.end(text);
       },
     },
     {
