@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp, type App } from '../server/src/app';
 import { health, loopStallMs, MIN_LOOP_STALL_MS } from '../server/src/routes/public';
 import type { DB } from '../server/src/db';
@@ -43,9 +43,16 @@ describe('GET /healthz', () => {
     app.world.agent.mode = 'sleeping';
     app.world.agent.sleepUntil = Date.now() + 3600_000; // or the running world wakes it on its next tick
     expect(await (await fetch(`${base}/healthz`)).json()).toMatchObject({ ok: true, asleep: true, hibernating: false });
-    app.world.agent.mode = 'hibernating';
-    expect(await (await fetch(`${base}/healthz`)).json()).toMatchObject({ ok: true, asleep: false, hibernating: true });
-    app.world.agent.mode = mode;
+    // The running loop (a tick every 250 ms) wakes a hibernating being whose wallet can pay: keep it unable to, or a
+    // tick between here and the request wakes it.
+    const broke = vi.spyOn(app.ledger, 'canThink').mockReturnValue({ ok: false, reason: 'hibernate' });
+    try {
+      app.world.agent.mode = 'hibernating';
+      expect(await (await fetch(`${base}/healthz`)).json()).toMatchObject({ ok: true, asleep: false, hibernating: true });
+    } finally {
+      broke.mockRestore();
+      app.world.agent.mode = mode;
+    }
   });
 });
 
