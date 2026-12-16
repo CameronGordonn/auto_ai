@@ -114,6 +114,7 @@ describe('post rules', () => {
     expect(post('write to me at ilo@example.com').join()).toMatch(/no links/);
     expect(post('hey @someone look').join()).toMatch(/no @mentions/);
     expect(post('#a #b #c #d').join()).toMatch(/hashtags/);
+    expect(post('#a #b #c and c#sharp').join()).not.toMatch(/hashtags/);
     expect(post('follow for follow! giveaway time').join()).toMatch(/engagement bait/);
     expect(post('Support me and get exclusive rewards').join()).toMatch(/promise/);
     expect(post('A new Pokemon drawing').join()).toMatch(/cannot be published/);
@@ -363,6 +364,23 @@ describe('Bluesky client', () => {
     const f = body.record.facets[0];
     expect(Buffer.from(body.record.text).subarray(f.index.byteStart, f.index.byteEnd).toString()).toBe('https://murmel.example');
     expect(calls.at(-1)!.init!.headers).toMatchObject({ authorization: 'Bearer a2' });
+  });
+
+  it('makes each hashtag a tag facet over the right bytes, next to the link (#278)', async () => {
+    const { fn, calls } = fakeFetch([
+      [/createSession/, () => json({ accessJwt: 'a', refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' })],
+      [/createRecord/, () => json({ uri: 'at://did:plc:ilo/app.bsky.feed.post/3abc', cid: 'c' })],
+    ]);
+    const c = new BlueskyClient('ilo.bsky.social', 'app-pass', 'https://bsky.test', fn);
+    await c.post('Frost on the jars ☕ #wintér #art_daily\n#2026 and a#nottag', { link: 'https://murmel.example' });
+    const body = JSON.parse(String(calls.at(-1)!.init!.body));
+    const bytes = Buffer.from(body.record.text);
+    const tags = body.record.facets.filter((f: { features: Array<{ $type: string }> }) => f.features[0]!.$type.endsWith('#tag'));
+    expect(tags.map((f: { features: Array<{ tag: string }> }) => f.features[0]!.tag)).toEqual(['wintér', 'art_daily']);
+    expect(
+      tags.map((f: { index: { byteStart: number; byteEnd: number } }) => bytes.subarray(f.index.byteStart, f.index.byteEnd).toString()),
+    ).toEqual(['#wintér', '#art_daily']);
+    expect(body.record.facets.some((f: { features: Array<{ $type: string }> }) => f.features[0]!.$type.endsWith('#link'))).toBe(true);
   });
 
   it('reads only new mentions and replies from others', async () => {

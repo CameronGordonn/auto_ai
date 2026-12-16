@@ -6,7 +6,7 @@ export const socialTools: Tool[] = [
     def: {
       name: 'post_update',
       description:
-        'Post on your own social accounts (Bluesky, Mastodon), under your own name, for people outside your world. Share a thought, something you made (artifact_id; art goes up as an image), or news from your island. Posts go out automatically if they pass the rules: at most 3 a day per platform, 2 hours apart; no links in the text (choose link instead), no @mentions, no engagement bait; asking for support at most once a week. Post when you have something worth saying.',
+        'Post on your own social accounts (Bluesky, Mastodon), under your own name, for people outside your world. Share a thought, something you made (artifact_id; art goes up as an image), or news from your island. Posts go out automatically if they pass the rules: at most 3 a day per platform, 2 hours apart; no links in the text (choose link instead), no @mentions, no engagement bait; asking for support at most once a week. You may add up to 3 hashtags (#word); on both platforms, people who follow a hashtag can find posts that use it. Post when you have something worth saying.',
       strict: false,
       input_schema: {
         type: 'object',

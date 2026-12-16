@@ -8,6 +8,16 @@ export const MIN_POST_GAP_MS = 2 * 3600_000; // per platform
 export const MAX_REPLIES_PER_DAY = 10; // all platforms together
 export const ASK_COOLDOWN_MS = 7 * 86400_000; // asking for money in a post: once a week
 export const MAX_HASHTAGS = 3;
+/** A hashtag: `#` after the start or a space, then letters, digits or `_`. Bluesky tags the same ones (#278). */
+const HASHTAG_RE = /(^|\s)(#([\p{L}\p{N}_]+))/gu;
+
+/** The hashtags in a post, each with its UTF-8 byte range (the `#` included) and the tag without it. */
+export function hashtags(text: string): Array<{ tag: string; byteStart: number; byteEnd: number }> {
+  return [...text.matchAll(HASHTAG_RE)].map((m) => {
+    const byteStart = Buffer.byteLength(text.slice(0, m.index + m[1]!.length), 'utf8');
+    return { tag: m[3]!, byteStart, byteEnd: byteStart + Buffer.byteLength(m[2]!, 'utf8') };
+  });
+}
 const DAY = 86400_000;
 
 /** What a post may link to. The gateway turns this into a URL; the being never writes links itself. */
@@ -74,7 +84,7 @@ export function checkPost(p: PostCheck, h: PostHistory, blocklist: string[], now
   if (hasLinkOrContact(text)) errs.push('no links, web addresses or contact details in the text (use the link option instead)');
   if (/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_]/u.test(text))
     errs.push('no @mentions: you may only answer people who spoke to you, with reply_to_mention');
-  if ((text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) errs.push(`at most ${MAX_HASHTAGS} hashtags`);
+  if (hashtags(text).length > MAX_HASHTAGS) errs.push(`at most ${MAX_HASHTAGS} hashtags`);
   const hits = blockedTerms(text, blocklist);
   if (hits.length) errs.push(`uses words that cannot be published: ${[...new Set(hits)].join(', ')}`);
   if (variants(text).some((t) => PROMISE_RE.test(t))) errs.push('do not promise returns, rewards, perks, giveaways or exclusivity');
