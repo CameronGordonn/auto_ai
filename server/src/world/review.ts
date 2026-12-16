@@ -6,6 +6,7 @@ import type { Runway, WalletStatus } from '../economy/ledger.js';
 import type { ShopLine } from '../gateway/queue.js';
 import { breakEven, breakEvenText, feeEstimateFromEnv, type BreakEven, type FeeEstimate } from '../economy/shop-economics.js';
 import { buildDigest, dayBounds, dayOf, type Digest } from './digest.js';
+import { ADOPT_FROM, type AdoptFrom, type Waitlist } from './waitlist.js';
 import { arrivals, arrivalsText, shopArrivals, shopClicksAll, type Metrics, type ViaSource } from './metrics.js';
 import { LINK_TARGETS, type LinkTarget } from '../gateway/social/policy.js';
 import { PLATFORM_LABEL, PLATFORMS } from '../gateway/social/types.js';
@@ -25,6 +26,8 @@ export interface ReviewDeps {
   version: string;
   /** The store's fee, for what a sale leaves; Gumroad's published fee unless set. */
   fees?: FeeEstimate;
+  /** "A being of your own" (#286): the keeper's waitlist, if there is one. */
+  waitlist?: Pick<Waitlist, 'open' | 'byDay' | 'total'>;
 }
 
 export interface Review {
@@ -69,6 +72,11 @@ export interface Review {
   /** Its own posts that went out in this window (not replies), as counts only: by platform and by what they linked to. */
   posts: PostCounts;
   perDay: Record<string, Record<string, number>>;
+  /**
+   * The waitlist for a being of your own (#286, phase 0): clicks through to it from the island, by where they were,
+   * and sign-ups, this window and in all. Counts only. Not in the being's own look-back: it is the keeper's venture.
+   */
+  waitlist: { open: boolean; clicks: number; from: Partial<Record<AdoptFrom, number>>; signups: number; signupsTotal: number };
   worksMade: Record<string, number>;
   abilityRequests: ReviewDeps['requests'];
   mind: { goal: string; beliefs: readonly string[]; journal: Array<{ at: string; text: string }> };
@@ -229,6 +237,15 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     opensByKind,
     posts: { ...postCounts(d.db, from), shopClicks: shopArrivals(totals), shopClicksTotal: shopClicksAll(totals) },
     perDay: d.metrics.byDay(days),
+    waitlist: {
+      open: d.waitlist?.open ?? false,
+      clicks: totals['go:adopt'] ?? 0,
+      from: Object.fromEntries(
+        [...ADOPT_FROM, 'other' as const].filter((f) => totals[`adopt_from:${f}`]).map((f) => [f, totals[`adopt_from:${f}`]]),
+      ),
+      signups: Object.values(d.waitlist?.byDay(days) ?? {}).reduce((a, n) => a + n, 0),
+      signupsTotal: d.waitlist?.total() ?? 0,
+    },
     worksMade,
     abilityRequests: d.requests,
     mind: {

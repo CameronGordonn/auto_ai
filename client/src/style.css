@@ -263,14 +263,14 @@ kbd { font: inherit; color: var(--ink); border: 1px solid var(--edge); border-ra
 }
 .pop a.donate:hover { text-decoration: underline; }
 .pop a.donate[hidden] { display: none; }
-#follow-links { margin-top: 10px; }
+#follow-links, #adopt-link { margin-top: 10px; }
 .follow-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .follow-btn { color: var(--accent); }
 .social-post { white-space: pre-wrap; }
 a { text-underline-offset: 0.18em; }
 .social-post .post-art { display: block; max-width: 160px; margin: 6px 0 2px; }
 .social-post .post-links { font-size: 13px; margin-top: 2px; }
-.social-post .post-links a, .follow-line a { color: var(--accent); }
+.social-post .post-links a, .follow-line a, #adopt-link a { color: var(--accent); }
 .ev.social a { color: var(--accent); }
 .follow-line { font-size: 15px; }
 .digest { margin: 2px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }

@@ -26,6 +26,7 @@ import { ReplayCache, replayHours } from '../world/replay.js';
 import type { Projects } from '../world/projects.js';
 import type { World } from '../world/world.js';
 import type { Route } from './route.js';
+import { adoptFrom, type Waitlist } from '../world/waitlist.js';
 
 /** What the per-being routes (`?being=<id>`) read for one being (#218). */
 export interface BeingView {
@@ -56,6 +57,8 @@ export interface PublicDeps {
   social: SocialGateway;
   /** PUBLIC_BASE_URL, without a trailing slash ('' when unset). */
   publicUrl: string;
+  /** "A being of your own" (#286): the waitlist the island links to, if the keeper made one. */
+  waitlist?: Waitlist;
   /** The week in numbers (public-safe aggregates), shared with the being's Sunday look-back. */
   review(days?: number): unknown;
   /** The commit this server was built from (GIT_COMMIT, 12 characters), or 'unknown'. */
@@ -126,6 +129,7 @@ export function publicRoutes({
   version,
   loopStallMs: stallMs,
   beings,
+  waitlist,
 }: PublicDeps): Route[] {
   /**
    * The being a per-being route is about (#218): `?being=<id>`, or Murmel with none, so the plain route is as it was.
@@ -266,6 +270,29 @@ export function publicRoutes({
         res.writeHead(204);
         return res.end();
       },
+    },
+    {
+      method: 'GET',
+      path: /^\/go\/adopt$/,
+      handle: ({ req, res, url, ip }) => {
+        // The island's own offer of a being of your own (#286): count the click (per day and where on the island it
+        // was, never who), then on to the waitlist's store page. Only there, and only while there is one.
+        const to = waitlist?.cfg.url;
+        if (!to) return json(res, 404, { error: 'not found' });
+        if (looksLikeAPerson(req.headers) && clickLimiter.hit(ip)) {
+          metrics.bump('go:adopt');
+          metrics.bump(`adopt_from:${adoptFrom(url.searchParams.get('from'))}`);
+        }
+        res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
+        return res.end();
+      },
+    },
+    {
+      method: 'GET',
+      // Whether the island offers a being of your own yet, and on what terms (#286).
+      path: '/api/adopt',
+      handle: ({ res }) =>
+        json(res, 200, waitlist?.open ? { open: true, priceUsd: waitlist.cfg.priceUsd, slots: waitlist.cfg.slots } : { open: false }),
     },
     {
       method: 'GET',

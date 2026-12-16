@@ -13,6 +13,7 @@ import { fadeUp } from './gfx/textures';
 import { helloText } from './hello';
 import { MiniMap } from './minimap';
 import { ReplayPlayer } from './replay';
+import { showAdoptOffer } from './adopt';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
 import { islandTheme, type IslandTheme } from './theme';
@@ -1103,6 +1104,7 @@ let mapClock = 0;
 connect();
 void loadWallet();
 void loadListings();
+void showAdoptOffer();
 setInterval(loadWallet, 15_000);
 setInterval(loadListings, 5 * 60_000);
 

@@ -307,6 +307,8 @@ export class GumroadSales {
     private db: DB,
     private client: GumroadClient,
     private sink: SaleSink,
+    /** A sale of a product that isn't a being's (the waitlist, #286): handled here instead, never as income. */
+    private other?: (s: Sale, now: number) => boolean,
   ) {
     ensureStoreSales(db);
   }
@@ -333,7 +335,7 @@ export class GumroadSales {
   /** Returns true if the sale changed the ledger. */
   handle(s: Sale, now: number): boolean {
     const title = this.sink.productTitle(s.product_id);
-    if (!title) return false; // not one of the being's products
+    if (!title) return this.other?.(s, now) ?? false; // not one of the being's products
     const reversed = s.refunded === true || s.chargedback === true;
     const known = this.db.prepare('SELECT net_usd, reversed FROM store_sales WHERE id = ?').get(s.id) as
       { net_usd: number; reversed: number } | undefined;
