@@ -146,21 +146,21 @@ describe('on the island', () => {
     a.world.agent.mode = 'awake';
     a.world.agent.identity.selfDescription = 'A glass <crystal> that drifts.';
     const home = await (await fetch(`${base}/`)).text();
-    expect(home).toContain('<h1 id="name">Murmel</h1>');
+    expect(home).toContain('<h1 id="name" data-being="murmel">Murmel</h1>');
     expect(home).toContain('<p id="self">A glass &lt;crystal&gt; that drifts.</p>');
     expect(home).toContain('<body>');
     const poem = a.studio.create({ kind: 'writing', title: 'Tide', statement: 'x', content: 'water', source: 'poem' });
     const page = await (await fetch(`${base}/work/${poem.id}`)).text();
     expect(page).toContain('<body class="sheet-tall">');
     expect(page).toContain('aria-label="Make the panel shorter" aria-expanded="true"');
-    expect(page).toContain('<h1 id="name">Murmel</h1>');
+    expect(page).toContain('<h1 id="name" data-being="murmel">Murmel</h1>');
 
     // Another being's page and works open on its own panel; an unknown or hidden one on Murmel's, as the island does.
     const ilo = a.world.body(NEIGHBOUR);
     ilo.mode = 'awake';
     ilo.identity = { ...ilo.identity, selfDescription: 'Moss on a stone.' };
     const iloHome = await (await fetch(`${base}/?being=${NEIGHBOUR}`)).text();
-    expect(iloHome).toContain('<h1 id="name">Ilo</h1>');
+    expect(iloHome).toContain('<h1 id="name" data-being="neighbour">Ilo</h1>');
     expect(iloHome).toContain('<p id="self">Moss on a stone.</p>');
     // Its own page to search engines and link previews, not a copy of Murmel's home (#266).
     expect(iloHome).toContain('<title>Ilo, a being that lives on its own</title>');
@@ -170,9 +170,9 @@ describe('on the island', () => {
     expect(iloHome).toMatch(/<meta property="og:url" content="[^"]*\/\?being=neighbour" \/>/);
     expect(iloHome).toContain('content="Moss on a stone. Ilo is an AI that lives on a small island on the internet');
     const moss = a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
-    expect(await (await fetch(`${base}/work/${moss.id}`)).text()).toContain('<h1 id="name">Ilo</h1>');
+    expect(await (await fetch(`${base}/work/${moss.id}`)).text()).toContain('<h1 id="name" data-being="neighbour">Ilo</h1>');
     const nobody = await (await fetch(`${base}/?being=nobody`)).text();
-    expect(nobody).toContain('<h1 id="name">Murmel</h1>');
+    expect(nobody).toContain('<h1 id="name" data-being="murmel">Murmel</h1>');
     expect(nobody).toMatch(/<link rel="canonical" href="[^"?]*\/" \/>/);
     expect(home).toContain('<title>Murmel, a being that lives on its own</title>');
     ilo.identity = { ...ilo.identity, selfDescription: 'A "quiet" <thing>' };
@@ -180,7 +180,7 @@ describe('on the island', () => {
     const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
     hidden.a.world.agent.mode = 'awake';
     hidden.a.world.body(NEIGHBOUR).mode = 'awake';
-    expect(await (await fetch(`${hidden.base}/?being=${NEIGHBOUR}`)).text()).toContain('<h1 id="name">Murmel</h1>');
+    expect(await (await fetch(`${hidden.base}/?being=${NEIGHBOUR}`)).text()).toContain('<h1 id="name" data-being="murmel">Murmel</h1>');
   });
 
   it('lists at most HOME_WORKS, and leaves the page alone with none', () => {
