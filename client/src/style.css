@@ -417,3 +417,6 @@ body:not(.flying) #down-btn { display: none; }
   font-family: 'Crimson Text', Georgia, serif; font-size: 13px; font-style: italic; max-width: 160px; text-align: center;
   color: #fff; text-shadow: 0 0 3px #0f1724, 0 1px 6px #0f1724cc;
 }
+/* A work's own page (/work/<id>), written into the Studio by the server until the island fills it. */
+.work-page img { display: block; max-width: 100%; height: auto; margin: 8px 0; }
+.work-page .statement { font-style: italic; }

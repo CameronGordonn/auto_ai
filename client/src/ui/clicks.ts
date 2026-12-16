@@ -1,5 +1,5 @@
 // Anonymous counting: a click, or an arrival by a tagged link, is reported per day, never who.
-import { isViaSource } from '../../../shared/via';
+import { isSearchReferrer, isViaSource } from '../../../shared/via';
 
 /** This browser has signed in to the keeper's desk: its visits and clicks aren't counted. */
 export const KEEPER_DEVICE = (() => {
@@ -34,5 +34,15 @@ document.addEventListener('click', (e) => {
     params.delete('via');
     const rest = params.toString();
     history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  } else if (isSearchReferrer(document.referrer)) {
+    // Came from a search engine's results: counted once per visit (a reload keeps the same referrer).
+    try {
+      if (!sessionStorage.getItem('via-search')) {
+        sessionStorage.setItem('via-search', '1');
+        report('via:search');
+      }
+    } catch {
+      /* storage blocked: not counted rather than counted twice */
+    }
   }
 }

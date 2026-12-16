@@ -97,7 +97,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         (b === MURMEL ? studio : others.get(b)!.studio).get(id),
       );
       if (!maker) return null;
-      const a = (maker === MURMEL ? studio : others.get(maker)!.studio).get(id)!;
+      const own = maker === MURMEL ? studio : others.get(maker)!.studio;
+      const a = own.get(id)!;
       if (a.status === 'rejected') return null;
       const name = world.body(maker).identity.name || 'an AI';
       const what = isPhotograph(a)
@@ -121,6 +122,20 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
             : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft'
               ? `/api/artifacts/${a.id}/cover.png`
               : null,
+        // The work itself, for search engines and for anyone whose browser can't show the island (#286 reach).
+        page: {
+          name: a.title,
+          maker: name,
+          what,
+          madeAt: a.at,
+          statement: a.statement.trim(),
+          ...(a.kind === 'writing' ? { text: a.content } : {}),
+          more: own
+            .list(7)
+            .filter((w) => w.id !== a.id && w.status !== 'rejected')
+            .slice(0, 6)
+            .map((w) => ({ id: w.id, title: w.title })),
+        },
       };
     },
   );
