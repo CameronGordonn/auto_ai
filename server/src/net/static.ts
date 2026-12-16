@@ -2,6 +2,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { MURMEL } from '../../../shared/beings.js';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -102,6 +103,8 @@ export function workArticle(meta: WorkMeta, page: WorkPage): string {
 
 /** The being whose page the island opens on, as the panel's header first shows it. */
 export interface BeingHeader {
+  /** Whose it is: the page's own being, or Murmel when that is unknown or hidden. */
+  id: string;
   name: string;
   self: string;
 }
@@ -115,6 +118,21 @@ export function withBeingHeader(html: string, b: BeingHeader | null): string {
   return html
     .replace('<h1 id="name">…</h1>', `<h1 id="name">${esc(b.name)}</h1>`)
     .replace('<p id="self"></p>', `<p id="self">${esc(b.self)}</p>`);
+}
+
+/** Another being's island page (`/?being=<id>`) under its own title, description and address. */
+export function withBeingMeta(html: string, b: BeingHeader, env: Record<string, string | undefined> = process.env): string {
+  const own = b.self.trim() ? `${b.self.trim().replace(/[.!?]?$/, (p) => p || '.')} ` : '';
+  return withWorkMeta(
+    html,
+    {
+      title: `${b.name}, a being that lives on its own`,
+      description: `${own}${b.name} is an AI that lives on a small island on the internet, and thinks and makes things for itself. Come visit.`,
+      path: `/?being=${encodeURIComponent(b.id)}`,
+      image: null,
+    },
+    env,
+  );
 }
 
 /** One of the works, as the home page lists it. */
@@ -280,7 +298,11 @@ export function staticFiles(
       if (pathname === '/') {
         if (recentWorks) html = withRecentWorks(html, recentWorks());
         const being = new URL(req.url ?? '/', 'http://island').searchParams.get('being');
-        html = withBeingHeader(html, header?.(being) ?? null);
+        const h = header?.(being) ?? null;
+        html = withBeingHeader(html, h);
+        // Another being's page (#266) is its own page, not Murmel's: its own title, words and address for search
+        // engines and link previews, or they would fold it into the home page.
+        if (h && h.id !== MURMEL) html = withBeingMeta(html, h);
       }
       const body = Buffer.from(html);
       res.writeHead(200, {
