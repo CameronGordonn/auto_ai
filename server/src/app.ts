@@ -163,6 +163,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
         )
         .sort((x, y) => y.id - x.id)
         .slice(0, HOME_WORKS),
+    // Murmel's, as the island first draws it (main.ts), once it is born.
+    () => (world.agent.mode === 'unborn' ? null : { name: world.agent.identity.name, self: world.agent.identity.selfDescription }),
   );
   /** The island's own share picture (og.jpg), read once; null if the site isn't built here. */
   let siteImage: Buffer | null | undefined;

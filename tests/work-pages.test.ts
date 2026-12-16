@@ -139,6 +139,23 @@ describe('on the island', () => {
     expect(await (await fetch(`${hidden.base}/`)).text()).not.toContain(`/work/${secret.id}"`);
   });
 
+  it("opens with Murmel's name and words already in the panel, and a work page with a phone's panel already tall", async () => {
+    const { a, base } = await island();
+    const unborn = await (await fetch(`${base}/`)).text();
+    expect(unborn).toContain('<h1 id="name">…</h1>');
+    a.world.agent.mode = 'awake';
+    a.world.agent.identity.selfDescription = 'A glass <crystal> that drifts.';
+    const home = await (await fetch(`${base}/`)).text();
+    expect(home).toContain('<h1 id="name">Murmel</h1>');
+    expect(home).toContain('<p id="self">A glass &lt;crystal&gt; that drifts.</p>');
+    expect(home).toContain('<body>');
+    const poem = a.studio.create({ kind: 'writing', title: 'Tide', statement: 'x', content: 'water', source: 'poem' });
+    const page = await (await fetch(`${base}/work/${poem.id}`)).text();
+    expect(page).toContain('<body class="sheet-tall">');
+    expect(page).toContain('aria-label="Make the panel shorter" aria-expanded="true"');
+    expect(page).toContain('<h1 id="name">Murmel</h1>');
+  });
+
   it('lists at most HOME_WORKS, and leaves the page alone with none', () => {
     expect(withRecentWorks(INDEX, [])).toBe(INDEX);
     const many = Array.from({ length: HOME_WORKS + 5 }, (_, i) => ({ id: i + 1, title: `W${i}`, maker: 'Murmel', what: 'poem' }));

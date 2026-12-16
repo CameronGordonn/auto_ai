@@ -98,6 +98,23 @@ export function workArticle(meta: WorkMeta, page: WorkPage): string {
   );
 }
 
+/** The being whose page the island opens on, as the panel's header first shows it. */
+export interface BeingHeader {
+  name: string;
+  self: string;
+}
+
+/**
+ * The panel's header as the island will first draw it: the being's name (the page's heading) and its own words, so
+ * the panel doesn't jump when they arrive, and the page's heading says whose island it is.
+ */
+export function withBeingHeader(html: string, b: BeingHeader | null): string {
+  if (!b?.name) return html;
+  return html
+    .replace('<h1 id="name">…</h1>', `<h1 id="name">${esc(b.name)}</h1>`)
+    .replace('<p id="self"></p>', `<p id="self">${esc(b.self)}</p>`);
+}
+
 /** One of the works, as the home page lists it. */
 export interface WorkLink {
   id: number;
@@ -176,8 +193,11 @@ export function withWorkMeta(html: string, meta: WorkMeta, env: Record<string, s
   html = html.replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${attr(origin + meta.path)}" />`);
   if (meta.page) {
     html = html.replace('</head>', `    ${workJsonLd(meta, meta.page, origin)}\n  </head>`);
-    // The island opens on the Studio with this work at the top (client/src/panel/studio.ts): the page starts there too.
+    // The island opens on the Studio with this work at the top (client/src/panel/studio.ts): the page starts there too,
+    // with a phone's panel already pulled tall as the island will pull it, so nothing jumps when it does.
     html = html
+      .replace('<body>', '<body class="sheet-tall">')
+      .replace('aria-label="Make the panel taller" aria-expanded="false"', 'aria-label="Make the panel shorter" aria-expanded="true"')
       .replace('<section id="feed" class="tab active"', '<section id="feed" class="tab"')
       .replace(
         '<section id="studio" class="tab" role="tabpanel"></section>',
@@ -207,6 +227,8 @@ export function staticFiles(
   workMeta?: (id: number) => WorkMeta | null,
   /** The newest works, for the home page's links. */
   recentWorks?: () => WorkLink[],
+  /** The being the island opens on, for the panel's header. */
+  header?: () => BeingHeader | null,
 ): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
@@ -220,6 +242,7 @@ export function staticFiles(
       const meta = workMeta?.(Number(work[1])) ?? null;
       let html = fillPlaceholders(readFileSync(join(root, 'index.html'), 'utf8'), process.env, meLinks?.() ?? []);
       if (meta) html = withWorkMeta(html, meta);
+      html = withBeingHeader(html, header?.() ?? null);
       const body = Buffer.from(html);
       res.writeHead(meta ? 200 : 404, {
         'content-type': TYPES['.html'],
@@ -252,7 +275,7 @@ export function staticFiles(
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
     if (ext === '.html') {
       let html = fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []);
-      if (pathname === '/' && recentWorks) html = withRecentWorks(html, recentWorks());
+      if (pathname === '/') html = withBeingHeader(recentWorks ? withRecentWorks(html, recentWorks()) : html, header?.() ?? null);
       const body = Buffer.from(html);
       res.writeHead(200, {
         'content-type': TYPES[ext],
