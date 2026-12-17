@@ -13,7 +13,6 @@ import {
   listingList,
   proposalCard,
   reviewList,
-  waitingSentence,
 } from '../client/src/desk/cards';
 import { esc, status, when, whoseLine, whoseName } from '../client/src/desk/format';
 import { momentCard, momentsList } from '../client/src/desk/moments';
@@ -318,36 +317,6 @@ describe('history', () => {
   it('says so when nothing is decided', () => {
     expect(historyList([])).toBe('<p class="meta">Nothing decided yet.</p>');
     expect(historyList([proposal()])).toBe('<p class="meta">Nothing decided yet.</p>');
-  });
-});
-
-describe('the line at the top of the desk', () => {
-  it('says nothing waits on an empty desk', () => {
-    expect(waitingSentence([], [], [], false)).toBe('Nothing is waiting for you.');
-  });
-
-  it('counts each thing that waits and names them in one sentence', () => {
-    const all = [
-      proposal({ id: 1 }),
-      proposal({ id: 2 }),
-      proposal({ id: 3, status: 'awaiting_listing' }),
-      proposal({ id: 4, status: 'applied' }),
-    ];
-    const words = [change({ id: 1 }), change({ id: 2, status: 'applied' })];
-    const abilities = [ability({ id: 1 }), ability({ id: 2, status: 'accepted' }), ability({ id: 3, status: 'active' })];
-    expect(waitingSentence(all, words, abilities, true)).toBe(
-      'Waiting for you: two releases to review, one new shop description, one listing to finish, one thing it asked for and a monthly top-up.',
-    );
-  });
-
-  it('does not count accepted abilities, decided releases or decided words', () => {
-    expect(
-      waitingSentence([proposal({ status: 'rejected' })], [change({ status: 'rejected' })], [ability({ status: 'accepted' })], false),
-    ).toBe('Nothing is waiting for you.');
-  });
-
-  it('can be only the top-up', () => {
-    expect(waitingSentence([], [], [], true)).toBe('Waiting for you: a monthly top-up.');
   });
 });
 

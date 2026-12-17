@@ -11,7 +11,8 @@ import { giftPreview } from '../client/src/desk/previews';
 import { accountsLine, chatsList, mentionsList, mutedLine, pauseButton, postsList } from '../client/src/desk/social';
 import type { Ability, Chat, DescriptionChange, MentionRow, Moment, Proposal, SocialInfo, WalletInfo } from '../client/src/desk/types';
 import { alertsLine, tipJarLine, walletLine } from '../client/src/desk/wallet';
-import { doneLine, failureLine, momentsLine, waitingLine } from '../client/src/desk-words';
+import { buildNeeds, needsHeadline, needsHtml } from '../client/src/desk/needs';
+import { doneLine, failureLine, momentsLine } from '../client/src/desk-words';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
@@ -110,8 +111,12 @@ function everything(): string {
     abilitiesList([]),
     historyList(all),
     historyList([]),
-    waitingLine({ review: 2, descriptions: 1, listings: 1, abilities: 1, topUpDue: true }),
-    waitingLine({ review: 0, listings: 0, abilities: 0, topUpDue: false }),
+    needsHtml(
+      buildNeeds({ proposals: all, descriptions: [change()], abilities: [ability(), ability({ status: 'accepted' })], topUpDue: true }),
+      NOW,
+    ),
+    needsHtml([], NOW),
+    needsHeadline([]),
     walletLine(wallet(null), NOW),
     walletLine(wallet({ at: NOW, amount: 5 }), NOW),
     tipJarLine(undefined),

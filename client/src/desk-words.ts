@@ -18,18 +18,6 @@ export const count = (n: number, one: string, many: string) => `${NUMBER_WORDS[n
 /** "a, b and c" */
 export const listing = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
-/** The desk's opening line: what is waiting for the keeper. */
-export function waitingLine(w: { review: number; descriptions?: number; listings: number; abilities: number; topUpDue: boolean }): string {
-  const parts = [
-    w.review ? count(w.review, 'release to review', 'releases to review') : '',
-    w.descriptions ? count(w.descriptions, 'new shop description', 'new shop descriptions') : '',
-    w.listings ? count(w.listings, 'listing to finish', 'listings to finish') : '',
-    w.abilities ? count(w.abilities, 'thing it asked for', 'things it asked for') : '',
-    w.topUpDue ? 'a monthly top-up' : '',
-  ].filter(Boolean);
-  return parts.length ? `Waiting for you: ${listing(parts)}.` : 'Nothing is waiting for you.';
-}
-
 /** What is being offered, in a sentence. The work's number is not in it: see `refLine`. */
 export function offerLine(p: Offer): string {
   const what =

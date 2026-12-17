@@ -1,32 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  asSentence,
-  doneLine,
-  failureLine,
-  listing,
-  momentsLine,
-  offerLine,
-  platformName,
-  refLine,
-  waitingLine,
-} from '../client/src/desk-words';
+import { asSentence, doneLine, failureLine, listing, momentsLine, offerLine, platformName, refLine } from '../client/src/desk-words';
 
 describe("the keeper's desk in words", () => {
-  it('says plainly when nothing is waiting', () => {
-    expect(waitingLine({ review: 0, listings: 0, abilities: 0, topUpDue: false })).toBe('Nothing is waiting for you.');
-  });
-
-  it('names everything that is waiting, in one sentence', () => {
-    expect(waitingLine({ review: 1, listings: 0, abilities: 0, topUpDue: false })).toBe('Waiting for you: one release to review.');
-    expect(waitingLine({ review: 0, descriptions: 2, listings: 0, abilities: 0, topUpDue: false })).toBe(
-      'Waiting for you: two new shop descriptions.',
-    );
-    expect(waitingLine({ review: 2, listings: 1, abilities: 3, topUpDue: true })).toBe(
-      'Waiting for you: two releases to review, one listing to finish, three things it asked for and a monthly top-up.',
-    );
-    expect(waitingLine({ review: 12, listings: 0, abilities: 0, topUpDue: false })).toBe('Waiting for you: 12 releases to review.');
-  });
-
   it('joins lists without middle dots', () => {
     expect(listing([])).toBe('');
     expect(listing(['a'])).toBe('a');
