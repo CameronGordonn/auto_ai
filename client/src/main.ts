@@ -275,6 +275,7 @@ setPanelOpen(pref.get('panel') !== 'closed');
 // ---------- popovers (support, settings) and the welcome card ----------
 const pops: Array<[button: string, pop: string]> = [
   ['support', 'support-pop'],
+  ['follow', 'follow-pop'],
   ['menu', 'menu-pop'],
 ];
 function togglePop(popId: string, open?: boolean) {
@@ -287,10 +288,11 @@ function togglePop(popId: string, open?: boolean) {
 for (const [b, p] of pops) $(b).addEventListener('click', (e) => (e.stopPropagation(), togglePop(p)));
 document.addEventListener('pointerdown', (e) => {
   const t = e.target as HTMLElement;
-  if (!t.closest('.pop, #nav-buttons, #support, #welcome-support')) togglePop('', false);
+  if (!t.closest('.pop, #nav-buttons, #support, #follow, #welcome-support')) togglePop('', false);
   if (!t.closest('#map-slot')) minimap.setExpanded(false);
 });
-const overlayOpen = () => !$('welcome').hidden || !$('support-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
+const overlayOpen = () =>
+  !$('welcome').hidden || !$('support-pop').hidden || !$('follow-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
 function closeOverlays() {
   togglePop('', false);
   showWelcome(false);
@@ -303,7 +305,7 @@ function showWelcome(show: boolean, more = false) {
   if (show) {
     if (!was) welcomeOpener = document.activeElement as HTMLElement | null;
     ($('welcome-more') as HTMLDetailsElement).open = more;
-    $('welcome-go').focus();
+    $('welcome-studio').focus();
   } else {
     pref.set('welcomed', '1');
     if (was) welcomeOpener?.focus?.();
@@ -344,10 +346,7 @@ $('sheet-handle').addEventListener('click', () => setSheetTall(!document.body.cl
     if (Math.abs(dy) > 30) setSheetTall(dy < 0);
   });
 }
-$('welcome-go').addEventListener('click', () => {
-  showWelcome(false);
-  nav.findBeing(near(0.9));
-});
+$('welcome-look').addEventListener('click', () => showWelcome(false));
 $('welcome-studio').addEventListener('click', () => {
   showWelcome(false);
   openStudio();
@@ -667,7 +666,6 @@ function renderAgent(a: AgentState) {
   tagEl.hidden = a.mode === 'unborn';
   document.querySelectorAll('.being-name').forEach((el) => (el.textContent = name));
   if (shownBeing() === MURMEL) document.querySelectorAll('.shop-name').forEach((el) => (el.textContent = name));
-  $('welcome-self').textContent = a.identity.selfDescription ? `In its own words: “${a.identity.selfDescription}”` : '';
   minimap.setAgent(a);
   // Offerings default to wherever it is now, until you pick a place yourself.
   if (!offerWhereTouched && !a.travel) ($('offer-where') as HTMLSelectElement).value = a.locationId;

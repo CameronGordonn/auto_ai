@@ -149,10 +149,21 @@ export async function loadFollowLinks() {
   $('follow-links').hidden = false;
   $('follow-links').innerHTML =
     `Follow it ${links.length ? `on ${anchors()}, or ` : ''}by <a href="${rss}" target="_blank" rel="noopener">RSS</a>.`;
+  // The Follow button in the panel header: its accounts and the feed. With no accounts it stays away (the feed is
+  // still in the Support popover and the Posts tab).
+  $('follow').hidden = !links.length;
+  $('follow-list').innerHTML =
+    links
+      .map(
+        (a) =>
+          `<li><a href="${esc(safeUrl(a.url)!)}" target="_blank" rel="noopener me">${esc(a.platform)}<small>@${esc(a.handle)}</small></a></li>`,
+      )
+      .join('') + `<li><a href="${rss}" target="_blank" rel="noopener">RSS<small>journal, works and posts</small></a></li>`;
   // The welcome card is the island's, and speaks of Murmel.
   if (id === MURMEL) {
-    $('welcome-follow').hidden = !links.length;
-    $('welcome-follow').innerHTML = links.length ? `It has its own accounts too: ${anchors()}` : '';
+    $('welcome-follow').hidden = false;
+    $('welcome-follow').innerHTML =
+      `Follow ${esc(name)}: ${links.length ? `${anchors()}, or ` : ''}<a href="${rss}" target="_blank" rel="noopener">RSS</a>`;
   }
   const when = (at: number) => `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
   $('posts').innerHTML =

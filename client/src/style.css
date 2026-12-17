@@ -87,11 +87,11 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 .who-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #who h1 { margin: 0; font-size: 1.75rem; font-weight: 400; line-height: 1.1; }
 /* One plain button for the panel's controls and the dock: square-cornered, labelled in words. */
-#panel-close, #support, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button, .tag-hello {
+#panel-close, #support, #follow, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button, .tag-hello {
   font: inherit; font-size: 15px; line-height: 1.2; padding: 4px 10px; flex: none; cursor: pointer; white-space: nowrap;
   border-radius: 4px; border: 1px solid var(--edge); background: var(--panel); color: var(--ink);
 }
-#panel-close:hover, #support:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
+#panel-close:hover, #support:hover, #follow:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
 #panel-close { color: var(--muted); }
 #panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
 #self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
@@ -239,7 +239,7 @@ body.replaying .being-tag.other { visibility: hidden; }
 #minimap:hover, #minimap:focus-visible, #minimap.expanded { opacity: 1; }
 #map-close { position: absolute; top: 0; right: 0; font-size: 13px; padding: 2px 8px; }
 #nav-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
-#find[aria-pressed='true'], #support[aria-expanded='true'], #menu[aria-expanded='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
+#find[aria-pressed='true'], #support[aria-expanded='true'], #follow[aria-expanded='true'], #menu[aria-expanded='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
 #who h1 { flex: 1; min-width: 0; }
 
 /* Popovers: the menu under the dock, Support beside the panel. */
@@ -285,7 +285,12 @@ a { text-underline-offset: 0.18em; }
 .project summary b { font-weight: 400; }
 .project ol { margin: 4px 0 6px; padding-left: 22px; color: var(--muted); }
 .project li.done { text-decoration: line-through; }
-#support-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
+#support-pop, #follow-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
+#follow-pop { max-width: 260px; }
+#follow-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+#follow-list a { display: block; padding: 6px 0; }
+#follow-list small { color: var(--muted); font-size: 13px; margin-left: 6px; }
+#follow[hidden] { display: none; }
 body.map-open #menu-pop { top: 284px; }
 #menu-pop button { display: block; width: 100%; margin: 0 0 6px; text-align: left; white-space: normal; background: transparent; }
 .buy { display: inline-block; margin-top: 2px; font-size: 13px; }
@@ -293,22 +298,32 @@ body.map-open #menu-pop { top: 284px; }
 /* First visit: what this is and how to get around. */
 #welcome {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-  background: #0f172499; padding: 16px;
+  background: #0f172433; padding: 16px; /* light: the island shows through */
 }
 #welcome .card {
-  max-width: 460px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto;
+  max-width: 420px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: 0 6px 28px #0006;
   background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
   padding: 22px 24px; font-size: 17px; line-height: 1.45;
 }
 #welcome h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.1; }
-#welcome-self { font-style: italic; color: var(--muted); margin: 0 0 10px; }
+#welcome .lede { margin: 0 0 12px; }
+/* Today on the island: its newest work. The row keeps its height while the Studio loads, so nothing jumps. */
+#welcome .today { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 0 12px; padding: 0; font-size: 15px; }
+#welcome .today[hidden] { display: none; }
+#welcome .today .thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--bg, #fff); }
+#welcome .today small { display: block; color: var(--muted); font-size: 13px; }
+#welcome .today b { font-style: italic; }
 #welcome p { margin: 0 0 10px; }
 #welcome p.how { font-size: 15px; margin: 0 0 6px; }
 #welcome ul.how { margin: 6px 0 0; padding-left: 18px; font-size: 15px; }
 #welcome ul.how li { margin-bottom: 4px; }
-body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
-#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -22px; margin: 14px -24px -22px; padding: 12px 24px 18px; background: var(--panel); border-top: 1px solid var(--line); }
-#welcome .actions button { padding: 6px 14px; }
+body.touch #welcome .desk, body:not(.touch) #welcome .touch, body.touch #menu-pop .desk, body:not(.touch) #menu-pop .touch { display: none; }
+#move-help { margin: 8px 0 0; font-size: 14px; }
+#move-help summary { cursor: pointer; color: var(--accent); }
+#move-help p { margin: 6px 0; color: var(--muted); }
+#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: sticky; bottom: -22px; margin: 14px -24px -22px; padding: 12px 24px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+#welcome .actions button { padding: 8px 16px; min-height: 40px; }
+#welcome .actions .quiet { margin-left: auto; border-color: transparent; background: transparent; color: var(--muted); text-decoration: underline; }
 #welcome .actions .primary { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
 
 /* Walking on touch screens. */
@@ -352,7 +367,7 @@ body:not(.flying) #down-btn { display: none; }
 @media (max-width: 720px) {
   #nav { top: 8px; left: 8px; gap: 6px; }
   #nav-buttons button { padding: 6px 9px; }
-  .pop, #support-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
+  .pop, #support-pop, #follow-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
   body.map-open #menu-pop { top: 246px; }
   .toast { top: auto; bottom: calc(46vh + 16px); left: 8px; transform: none; }
   body.panel-closed .toast { bottom: 24px; }

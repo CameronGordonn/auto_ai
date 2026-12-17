@@ -158,12 +158,28 @@ describe("the panel's pages for another being", () => {
     expect(html).toContain('made on the island');
     expect(html).toContain('class="share"');
     expect(hung).toEqual([]);
+    expect(els.get('welcome-today')).toBeUndefined(); // the welcome card is the island's: not the neighbour's work
     showBeing(MURMEL);
     asked.length = 0;
     await loadStudio();
     expect(asked).toEqual(['/api/artifacts']);
+    // ... and Murmel's newest work goes on it, with a picture of the reserved size.
+    expect(els.get('welcome-today')!.innerHTML).toContain('Shell Wall');
+    expect(els.get('welcome-today')!.innerHTML).toContain('width="56" height="56"');
     expect(els.get('studio')!.innerHTML).toContain('class="share"');
     expect(hung).toEqual([]); // the gallery is hung from its own route, whoever's page is shown
+  });
+
+  it('describes the newest work, and says nothing when there is none (#336)', async () => {
+    const { todayLine } = await import('../client/src/panel/studio');
+    const work = { id: 5, kind: 'art', title: 'Tide <1>', statement: '', status: 'draft', exhibitSlot: null } as const;
+    expect(todayLine([work, { ...work, id: 4 }])).toBe(
+      '<img class="thumb" width="56" height="56" alt="" src="/api/artifacts/5/art.svg" /><span><small>Newest on the island</small>A drawing: <b>Tide &lt;1&gt;</b></span>',
+    );
+    expect(todayLine([{ ...work, kind: 'writing', source: 'poem' }])).toBe(
+      '<span><small>Newest on the island</small>A poem: <b>Tide &lt;1&gt;</b></span>',
+    );
+    expect(todayLine([])).toBe('');
   });
 
   it("shows the shown being's own shop: Ilo's tip jar on Ilo's page, and Support only once it has something (#266)", async () => {
@@ -202,6 +218,21 @@ describe("the panel's pages for another being", () => {
     // The welcome card is the island's and speaks of Murmel: another being's accounts stay off it.
     expect(els.get('welcome-follow')?.innerHTML ?? '').toBe('');
     expect(hasTab('posts', MURMEL)).toBe(true);
+    // The Follow button (#337) lists the shown being's accounts and its feed.
+    expect(els.get('follow')!.hidden).toBe(false);
+    expect(els.get('follow-list')!.innerHTML).toContain('href="https://bsky.app/profile/ilo.bsky.social"');
+    expect(els.get('follow-list')!.innerHTML).toContain('href="/feed.xml?being=neighbour"');
+  });
+
+  it('keeps the Follow button away until there is an account, and still offers the feed on the welcome card (#337)', async () => {
+    const pages = await import('../client/src/panel/pages');
+    const { host } = await import('../client/src/panel/host');
+    host.beingName = () => 'Murmel';
+    await pages.loadFollowLinks(); // the stub has no accounts for Murmel
+    expect(els.get('follow')!.hidden).toBe(true);
+    expect(els.get('follow-list')!.innerHTML).toContain('href="/feed.xml"'); // the feed is always in the list
+    expect(els.get('welcome-follow')!.hidden).toBe(false);
+    expect(els.get('welcome-follow')!.innerHTML).toBe('Follow Murmel: <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>');
   });
 
   it("names the maker of a shared work in a class of its own, which Murmel's updates leave alone (#266)", async () => {
