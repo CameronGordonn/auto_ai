@@ -246,7 +246,7 @@ describe('the page', () => {
   const code = readFileSync(new URL('../client/src/admin.ts', import.meta.url), 'utf8');
 
   it('has the list, the Updated line with a Refresh button, and the lists the links go to', () => {
-    for (const id of ['needs', 'updated', 'refresh', 'pending', 'listing', 'abilities', 'descriptions', 'credit', 'amount'])
+    for (const id of ['desk-needs', 'updated', 'refresh', 'pending', 'listing', 'abilities', 'descriptions', 'credit', 'amount'])
       expect(page).toContain(`id="${id}"`);
   });
 

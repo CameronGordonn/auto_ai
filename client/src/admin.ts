@@ -165,7 +165,7 @@ async function draw() {
   updatedAt = Date.now();
   const needs = buildNeeds({ proposals: all, descriptions, abilities, topUpDue: due });
   $('waiting').textContent = needsHeadline(needs);
-  paint('needs', needsHtml(needs, updatedAt));
+  paint('desk-needs', needsHtml(needs, updatedAt));
   $('needs-wrap').hidden = false;
   $('updated').textContent = updatedText(updatedAt);
   document.title = needsTitle(needs);
