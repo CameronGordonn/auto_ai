@@ -116,7 +116,7 @@ export interface BeingHeader {
 export function withBeingHeader(html: string, b: BeingHeader | null): string {
   if (!b?.name) return html;
   return html
-    .replace('<h1 id="name">…</h1>', `<h1 id="name">${esc(b.name)}</h1>`)
+    .replace('<h1 id="name">…</h1>', `<h1 id="name" data-being="${esc(b.id)}">${esc(b.name)}</h1>`)
     .replace('<p id="self"></p>', `<p id="self">${esc(b.self)}</p>`);
 }
 

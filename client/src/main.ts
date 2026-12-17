@@ -518,7 +518,7 @@ function syncOthers(list: BeingBody[]) {
  * A being's page to open once it is on the island (#266): `?being=<id>` in the address (its journal page and feed link
  * there), or the maker of the work a share link opened.
  */
-let wanted: string | null = new URLSearchParams(location.search).get('being');
+let wanted: string | null = new URLSearchParams(location.search).get('being') ?? $('name').dataset.being ?? null;
 if (sharedWork !== null)
   void fetch(`/api/artifacts/${sharedWork}`)
     .then((r) => (r.ok ? (r.json() as Promise<{ being?: string }>) : null))
@@ -926,7 +926,15 @@ let lastFull: Extract<ServerMessage, { type: 'agent' }> | null = null;
  */
 function firstSnapshot(s: WorldSnapshot) {
   for (const l of s.locations) snapshotLocations.set(l.id, l);
-  agent = castOf(s).main;
+  const cast = castOf(s);
+  agent = cast.main;
+  // The page's own being (#266), when the address or the server named another: its panel from the first paint, as the
+  // server drew it, rather than Murmel's first and then a switch.
+  const own = cast.others.find((b) => b.id === wanted && b.mode !== 'unborn' && b.identity.name);
+  if (own) {
+    showBeing(own.id);
+    renderPanel(own);
+  }
   renderAgent(agent);
   takeBacklog(s.recentEvents);
   document.body.classList.add('waking');
