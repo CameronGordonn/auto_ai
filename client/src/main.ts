@@ -275,6 +275,7 @@ setPanelOpen(pref.get('panel') !== 'closed');
 // ---------- popovers (support, settings) and the welcome card ----------
 const pops: Array<[button: string, pop: string]> = [
   ['support', 'support-pop'],
+  ['follow', 'follow-pop'],
   ['menu', 'menu-pop'],
 ];
 function togglePop(popId: string, open?: boolean) {
@@ -287,10 +288,11 @@ function togglePop(popId: string, open?: boolean) {
 for (const [b, p] of pops) $(b).addEventListener('click', (e) => (e.stopPropagation(), togglePop(p)));
 document.addEventListener('pointerdown', (e) => {
   const t = e.target as HTMLElement;
-  if (!t.closest('.pop, #nav-buttons, #support, #welcome-support')) togglePop('', false);
+  if (!t.closest('.pop, #nav-buttons, #support, #follow, #welcome-support')) togglePop('', false);
   if (!t.closest('#map-slot')) minimap.setExpanded(false);
 });
-const overlayOpen = () => !$('welcome').hidden || !$('support-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
+const overlayOpen = () =>
+  !$('welcome').hidden || !$('support-pop').hidden || !$('follow-pop').hidden || !$('menu-pop').hidden || minimap.expanded;
 function closeOverlays() {
   togglePop('', false);
   showWelcome(false);

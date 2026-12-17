@@ -48,6 +48,11 @@
       <p id="adopt-link" class="pop-note" hidden></p>
     </div>
 
+    <div id="follow-pop" class="pop" role="group" aria-labelledby="follow-title" hidden>
+      <h2 id="follow-title">Follow <span class="being-name">it</span></h2>
+      <ul id="follow-list"></ul>
+    </div>
+
     <div id="menu-pop" class="pop" hidden>
       <button id="help" type="button">What is this place?</button>
       <button id="quality" type="button" title="Switch graphics quality (reloads the page)">Graphics: High</button>
@@ -104,6 +109,7 @@
         <nav id="beings" role="tablist" aria-label="Whose page" hidden></nav>
         <div class="who-top">
           <h1 id="name">…</h1>
+          <button id="follow" type="button" title="Follow it on Bluesky, Mastodon or by RSS" aria-expanded="false" aria-controls="follow-pop" hidden>Follow</button>
           <button id="support" type="button" title="Buy something it made, or help keep it going" aria-expanded="false" aria-controls="support-pop">Support</button>
           <button id="panel-close" type="button" title="Hide this panel (M)">Hide</button>
         </div>

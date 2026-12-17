@@ -98,6 +98,13 @@ export function startPlain(why: 'no_webgl' | 'island_failed') {
     support.setAttribute('aria-expanded', String(!pop.hidden));
   });
 
+  const follow = $('follow');
+  follow.addEventListener('click', () => {
+    const pop = $('follow-pop');
+    pop.hidden = !pop.hidden;
+    follow.setAttribute('aria-expanded', String(!pop.hidden));
+  });
+
   $('chat').addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('chat-text') as HTMLInputElement;
