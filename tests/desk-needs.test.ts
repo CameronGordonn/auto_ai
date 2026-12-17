@@ -245,9 +245,11 @@ describe('the page', () => {
   const page = readFileSync(new URL('../client/admin.html', import.meta.url), 'utf8');
   const code = readFileSync(new URL('../client/src/admin.ts', import.meta.url), 'utf8');
 
-  it('has the list, the Updated line with a Refresh button, and the lists the links go to', () => {
-    for (const id of ['desk-needs', 'updated', 'refresh', 'pending', 'listing', 'abilities', 'descriptions', 'credit', 'amount'])
+  it('has the list, an Updated line with a Refresh button on every tab, and the lists the links go to', () => {
+    for (const id of ['desk-needs', 'pending', 'listing', 'abilities', 'descriptions', 'credit', 'amount'])
       expect(page).toContain(`id="${id}"`);
+    expect(page.match(/<span class="updated">/g)).toHaveLength(5);
+    expect(page.match(/<button type="button" data-refresh>Refresh<\/button>/g)).toHaveLength(5);
   });
 
   it('draws every list through the change check, never straight into the page', () => {

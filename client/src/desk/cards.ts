@@ -6,7 +6,10 @@ import type { Ability, DescriptionChange, Proposal } from './types';
 
 /** An input with a real, visible label (a placeholder is not one). */
 export const field = (label: string, input: string) => `<label class="field"><span>${label}</span>${input}</label>`;
-const NOTE_ROW = field('Note to the being (optional)', '<input class="note" />');
+/** The note to the being stays out of sight behind a link until the keeper wants it. */
+const NOTE_ROW = `<details class="add-note"><summary>Add a note</summary>${field('Note to the being (optional)', '<input class="note" />')}</details>`;
+/** The card's buttons: the main one first, the quiet ones after it. Side by side on a desktop, stacked on a phone. */
+const actionsBlock = (buttons: string) => `<div class="actions">${buttons}</div>${NOTE_ROW}`;
 
 /** One release card: its preview on the left, its words and `actions` on the right. */
 export function proposalCard(p: Proposal, previewHtml: string, actions: string): string {
@@ -23,7 +26,7 @@ export function proposalCard(p: Proposal, previewHtml: string, actions: string):
 
 /** Buttons for a release that waits for review. */
 export const reviewActions = () =>
-  `<div class="row">${NOTE_ROW}<button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button></div>`;
+  actionsBlock('<button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button>');
 
 /** What to do with an approved release the shop didn't list by itself: download it, then record where it went. */
 export function listingActions(p: Proposal): string {
@@ -62,7 +65,7 @@ export function descriptionCard(c: DescriptionChange): string {
       <h3>${whoseName(c)}${esc(c.title)}</h3>
       <p class="meta">Proposed ${when(c.at)}.${decided} <small class="ref">Listing ${c.listingId}, change ${c.id}</small></p>
       <div class="before-after"><div><p class="meta">Now</p><div class="desc">${esc(c.before)}</div></div><div><p class="meta">Proposed</p><div class="desc">${esc(c.after)}</div></div></div>
-      ${c.status === 'pending' ? `<div class="row">${NOTE_ROW}<button class="go" data-describe="approve">Approve and update the store</button><button data-describe="reject">Keep the old words</button></div>` : ''}
+      ${c.status === 'pending' ? actionsBlock('<button class="go" data-describe="approve">Approve and update the store</button><button data-describe="reject">Keep the old words</button>') : ''}
     </div>
   </div>`;
 }
@@ -108,7 +111,7 @@ export function abilityCard(a: Ability): string {
       <p class="meta">${KIND_WORDS[a.kind]}, ${esc(status(a.status))}${uses}. Asked ${when(a.at)}. <small class="ref">Ability ${a.id}</small></p>
       <div class="desc">${esc(a.description)}\n<span class="why">Why: ${esc(a.why)}</span>${a.note ? `\nYour note: ${esc(a.note)}` : ''}</div>
       ${steps}
-      ${buttons ? `<div class="row">${NOTE_ROW}${buttons}</div>` : ''}
+      ${buttons ? actionsBlock(buttons) : ''}
     </div>
   </div>`;
 }
@@ -127,6 +130,16 @@ export function abilitiesList(abilities: Ability[]): string {
       : '')
   );
 }
+
+/** What is live in the shop: the published releases, one line each. */
+export const shopList = (all: Proposal[]) =>
+  all
+    .filter((p) => p.status === 'published')
+    .map(
+      (p) =>
+        `<p>${whoseName(p)}${esc(p.title)}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''} <small class="ref">${refLine(p)}</small></p>`,
+    )
+    .join('') || '<p class="meta">Nothing is live in the shop yet.</p>';
 
 /** Decided releases, one line each. */
 export const historyList = (all: Proposal[]) =>
