@@ -37,7 +37,7 @@ It began from Pino, an AI bird in a Three.js town, but makes different choices:
 You need Node 20 or newer. Running it this way costs nothing: with no API key it uses a free mock brain.
 
 ```bash
-git clone <this repository> && cd <the folder>
+git clone https://github.com/CameronGordonn/auto_ai.git && cd auto_ai
 npm install
 npm run setup                 # creates .env with a random ADMIN_TOKEN; never touches an existing .env
 npm run dev                   # server on :8787, client on http://localhost:5173
