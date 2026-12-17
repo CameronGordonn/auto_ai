@@ -32,6 +32,13 @@ export function svgToPng(svg: string, width = 3000): Buffer {
   );
 }
 
+/** A link-preview card (1200x630, the large-summary ratio): the artwork fitted to the height on the site's night blue. */
+export function cardPng(svg: string): Buffer {
+  const art = svgToPng(svg, 630).toString('base64');
+  const frame = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#0f1724"/><image x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,${art}"/></svg>`;
+  return Buffer.from(new Resvg(frame, { fitTo: { mode: 'width', value: 1200 } }).render().asPng());
+}
+
 export function writingMarkdown(a: Artifact, disclosure = ''): string {
   return `# ${a.title}\n\n${a.content}\n\n---\n\n${a.statement}${disclosure ? `\n\n${disclosure.trim()}` : ''}\n`;
 }

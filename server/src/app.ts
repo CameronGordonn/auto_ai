@@ -128,9 +128,10 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       description: `${sentence((a.statement || `${aWork(what, true)} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
       path: `/work/${a.id}`,
       // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
+      imageSize: a.kind === 'art' ? ([1200, 630] as [number, number]) : undefined,
       image:
         a.kind === 'art'
-          ? `/api/artifacts/${a.id}/art.png`
+          ? `/api/artifacts/${a.id}/card.png`
           : (a.kind === 'writing' || a.kind === 'music') && a.status !== 'draft'
             ? `/api/artifacts/${a.id}/cover.png`
             : null,
@@ -612,7 +613,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     try {
       if (path.startsWith('/api/') && !apiLimiter.hit(ip)) return json(res, 429, { error: 'slow down' });
       // ----- public, read-only (routes/public.ts) -----
-      const pub = findRoute(publicTable, req.method, path);
+      // HEAD (feed readers, link checkers) is answered like GET, which Node sends without the body; not the counted /go/ links.
+      const pub = findRoute(publicTable, req.method === 'HEAD' && !path.startsWith('/go/') ? 'GET' : req.method, path);
       if (pub) return await pub.route.handle({ req, res, url, path, ip, m: pub.m });
 
       // ----- keeper (routes/admin.ts): every route under /api/admin/ needs the token -----

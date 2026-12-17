@@ -17,7 +17,7 @@ import { sendJson as json } from '../net/http.js';
 import { RateLimiter } from '../net/limits.js';
 import { GALLERY_SLOTS, type Artifact, type Studio } from '../studio/artifacts.js';
 import { coverPng } from '../studio/cover.js';
-import { svgToPng } from '../studio/export.js';
+import { cardPng, svgToPng } from '../studio/export.js';
 import { fontBytes } from '../studio/fonts.js';
 import { thankYouCardPng } from '../studio/thankyou.js';
 import { buildDigest, dayBounds, dayOf } from '../world/digest.js';
@@ -598,6 +598,25 @@ export function publicRoutes({
           if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
           png = svgToPng(a.content, 1200);
           pngCache.set(a.id, png);
+          if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
+        }
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(png);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/artifacts\/(\d+)\/card\.png$/,
+      handle: ({ res, ip, m }) => {
+        // The artwork as a 1200x630 link preview (the large-summary ratio, so no site crops it).
+        const a = workById(Number(m[1]))?.a;
+        if (!a || a.kind !== 'art') return json(res, 404, { error: 'not found' });
+        const key = -(a.id + 1_000_000_000); // its own negative keys in the shared cache
+        let png = pngCache.get(key);
+        if (!png) {
+          if (!renderLimiter.hit(ip) || !renderGlobal.hit('all')) return json(res, 429, { error: 'busy, try again in a minute' });
+          png = cardPng(a.content);
+          pngCache.set(key, png);
           if (pngCache.size > 40) pngCache.delete(pngCache.keys().next().value!);
         }
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });

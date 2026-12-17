@@ -47,6 +47,8 @@ export interface WorkMeta {
   description: string;
   path: string;
   image: string | null;
+  /** The image's width and height when known (the preview card), for og:image:width/height. */
+  imageSize?: [number, number];
   /** The work itself, written into the page so search engines can read it (the Studio shows the same). */
   page?: WorkPage;
   /** Which being made it (#266): the page opens on that being's panel. */
@@ -236,7 +238,10 @@ export function withWorkMeta(html: string, meta: WorkMeta, env: Record<string, s
   if (meta.image) {
     set('og:image', origin + meta.image);
     // The site's own preview size no longer applies; crawlers read the image's real size.
-    html = html.replace(/\s*<meta property="og:image:(?:width|height)" content="[^"]*" \/>/g, '');
+    if (meta.imageSize) {
+      set('og:image:width', String(meta.imageSize[0]));
+      set('og:image:height', String(meta.imageSize[1]));
+    } else html = html.replace(/\s*<meta property="og:image:(?:width|height)" content="[^"]*" \/>/g, '');
   }
   // Its own address, not the island's home page, or search engines would fold every work into the home page.
   html = html.replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${attr(origin + meta.path)}" />`);

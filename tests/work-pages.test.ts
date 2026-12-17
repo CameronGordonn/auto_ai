@@ -22,6 +22,7 @@ import {
 const INDEX = readFileSync('client/index.html', 'utf8');
 const dir = mkdtempSync(join(tmpdir(), 'work-pages-'));
 writeFileSync(join(dir, 'index.html'), INDEX);
+writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"x"}');
 const BASE = { ADMIN_TOKEN: 'a-long-enough-keeper-token', BRAIN_ALL: 'mock', STATIC_DIR: dir, DB_PATH: ':memory:' };
 
 const apps: App[] = [];
@@ -286,5 +287,46 @@ describe('journal pages for search engines', () => {
 
     const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
     expect(await (await fetch(`${hidden.base}/sitemap.xml`)).text()).not.toContain('being=neighbour');
+  });
+});
+
+describe('preview cards and HEAD (#371)', () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#c33"/></svg>';
+  it('serves a 1200x630 PNG card for art, 404 for other works, and the work page points to it', async () => {
+    const { a, base } = await island();
+    const art = a.studio.create({ kind: 'art', title: 'Disc', statement: 'x', content: SVG, source: '{}' });
+    const poem = a.studio.create({ kind: 'writing', title: 'P', statement: 'x', content: 'water', source: 'poem' });
+    const r = await fetch(`${base}/api/artifacts/${art.id}/card.png`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toBe('image/png');
+    const png = Buffer.from(await r.arrayBuffer());
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect((await fetch(`${base}/api/artifacts/${poem.id}/card.png`)).status).toBe(404);
+    expect((await fetch(`${base}/api/artifacts/9999/card.png`)).status).toBe(404);
+    const page = await (await fetch(`${base}/work/${art.id}`)).text();
+    expect(page).toContain(`og:image" content="/api/artifacts/${art.id}/card.png"`);
+    expect(page).toMatch(/og:image:width" content="1200"/);
+    expect(page).toMatch(/og:image:height" content="630"/);
+  });
+
+  it('answers HEAD like GET, without a body', async () => {
+    const { a, base } = await island();
+    a.memory.addJournal('The tide came in.');
+    const art = a.studio.create({ kind: 'art', title: 'Disc', statement: 'x', content: SVG, source: '{}' });
+    const cases: Array<[string, string]> = [
+      ['/feed.xml', 'application/rss+xml'],
+      ['/feed.xml?being=neighbour', 'application/rss+xml'],
+      ['/sitemap.xml', 'application/xml'],
+      ['/robots.txt', 'text/plain'],
+      ['/manifest.webmanifest', 'application/manifest+json'],
+      [`/api/artifacts/${art.id}/art.png`, 'image/png'],
+    ];
+    for (const [path, type] of cases) {
+      const r = await fetch(base + path, { method: 'HEAD' });
+      expect(r.status, path).toBe(200);
+      expect(r.headers.get('content-type'), path).toContain(type);
+      expect((await r.arrayBuffer()).byteLength, path).toBe(0);
+    }
   });
 });
