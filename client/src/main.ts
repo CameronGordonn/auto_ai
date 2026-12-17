@@ -16,7 +16,7 @@ import { ReplayPlayer } from './replay';
 import { showAdoptOffer } from './adopt';
 import { CameraNav } from './nav';
 import { buildWorld, type Quality, type WorldView } from './scene';
-import { islandTheme, type IslandTheme } from './theme';
+import { islandTheme, nightAt, type IslandTheme } from './theme';
 import { touchJoystick } from './touch';
 import { eyeHeight, WALK, Walker, type Circle, type WalkInput, type WalkWorld } from './walk';
 import { climbAt, HANDOFF_S, handoff, IslandClock, type LandmarkUse, USE_S, usePose, wanderPose } from './wander';
@@ -894,6 +894,7 @@ function showIsland() {
   if (islandShown) return;
   islandShown = true;
   $('loading').classList.add('done');
+  endFirstPaint();
   // Back to covering the whole screen only once it has faded out, so it never fades over the welcome card.
   setTimeout(() => {
     $('loading').hidden = true;
@@ -926,6 +927,9 @@ function firstSnapshot(s: WorldSnapshot) {
   for (const l of s.locations) snapshotLocations.set(l.id, l);
   const cast = castOf(s);
   agent = cast.main;
+  // The panel and card start in the island's colours, day or night, not the device's: no change once the island stands.
+  shownTheme = null;
+  syncTheme(nightAt(s.dayPhase));
   // The page's own being (#266), when the address or the server named another: its panel from the first paint, as the
   // server drew it, rather than Murmel's first and then a switch.
   const own = cast.others.find((b) => b.id === wanted && b.mode !== 'unborn' && b.identity.name);
@@ -1121,6 +1125,12 @@ let themeClock = -1;
 function syncTheme(night: number | null) {
   const next = islandTheme(night, shownTheme, matchMedia('(prefers-color-scheme: dark)').matches);
   if (next !== shownTheme) document.documentElement.dataset.island = shownTheme = next;
+  // The first time the sky sets the colours they change at once; only later dusks and dawns ease (style.css).
+  if (night !== null && document.documentElement.classList.contains('no-transition')) endFirstPaint();
+}
+/** Colours ease again, from the frame after the first ones were set. */
+function endFirstPaint() {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('no-transition')));
 }
 syncTheme(null);
 
