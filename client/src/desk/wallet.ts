@@ -1,5 +1,6 @@
 // The wallet, the tip jar and the phone-alerts line. Pure: data in, HTML out.
 import { usd } from '../desk-words';
+import { SETUP_LINK } from './setup';
 import { esc, status } from './format';
 import type { Proposal, WalletInfo } from './types';
 
@@ -29,5 +30,4 @@ export const tipJarLine = (open: Proposal | undefined): string =>
     ? `Its tip jar, “${esc(open.title)}”, is ${esc(status(open.status))}.${open.url ? ` <a href="${esc(open.url)}" target="_blank" rel="noopener">Open it</a>.` : ''} Visitors see a Leave a tip button.`
     : 'No tip jar yet. Opening one creates a pay-what-you-want product on Gumroad, with a thank-you card from the island, and shows visitors a Leave a tip button.';
 
-export const alertsLine = (enabled: boolean) =>
-  enabled ? 'Phone alerts: on (ntfy).' : 'Phone alerts: off. Set NTFY_TOPIC in the server .env.';
+export const alertsLine = (enabled: boolean) => (enabled ? 'Phone alerts are on.' : `Phone alerts are off. ${SETUP_LINK}`);

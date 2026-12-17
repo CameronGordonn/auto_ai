@@ -1,5 +1,6 @@
 // Social accounts, posts, mentions and visitors' chat. Pure: data in, HTML out.
 import { asSentence, listing, platformName } from '../desk-words';
+import { SETUP_LINK } from './setup';
 import { esc, status, when, whoseLine } from './format';
 import type { Account, Chat, MentionRow, SocialInfo } from './types';
 
@@ -12,9 +13,7 @@ const accountsText = (accounts: Account[]) =>
   );
 
 export const accountsLine = (s: SocialInfo) =>
-  (s.accounts.length
-    ? `Posting as ${accountsText(s.accounts)}.`
-    : 'No accounts configured. Add BLUESKY_HANDLE + BLUESKY_APP_PASSWORD and/or MASTODON_URL + MASTODON_TOKEN to the server .env, then restart.') +
+  (s.accounts.length ? `Posting as ${accountsText(s.accounts)}.` : `No accounts connected yet. ${SETUP_LINK}`) +
   (s.others ?? []).map((o) => ` ${esc(o.name)} posts as ${accountsText(o.accounts)}${o.paused ? ' (paused)' : ''}.`).join('');
 
 /** Murmel's switch pauses every being's posting (#266). */
@@ -30,7 +29,7 @@ export const postsList = (posts: SocialInfo['posts']) =>
         .map(
           (p) =>
             `<div class="post" data-post="${p.id}"><p class="meta">${whoseLine(p)}A ${p.kind} on ${esc(platformName(p.platform))}, ${esc(status(p.status))}, ${when(p.at)}.</p><p class="text">${esc(p.text)}</p>${p.note ? `<p class="meta">${esc(asSentence(p.note))}</p>` : ''}` +
-            `${p.url || p.status === 'posted' ? `<div class="row">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">View it</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete</button>' : ''}</div>` : ''}</div>`,
+            `${p.url || p.status === 'posted' ? `<div class="row">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">View it</a>` : ''}${p.status === 'posted' ? '<button data-delete-post>Delete this post</button>' : ''}</div>` : ''}</div>`,
         )
         .join('')
     : '<p class="meta">Nothing posted yet.</p>';

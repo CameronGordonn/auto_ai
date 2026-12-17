@@ -22,19 +22,19 @@ export const listing = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '')
 export function waitingLine(w: { review: number; descriptions?: number; listings: number; abilities: number; topUpDue: boolean }): string {
   const parts = [
     w.review ? count(w.review, 'release to review', 'releases to review') : '',
-    w.descriptions ? count(w.descriptions, 'new listing description', 'new listing descriptions') : '',
+    w.descriptions ? count(w.descriptions, 'new shop description', 'new shop descriptions') : '',
     w.listings ? count(w.listings, 'listing to finish', 'listings to finish') : '',
-    w.abilities ? count(w.abilities, 'ability request', 'ability requests') : '',
+    w.abilities ? count(w.abilities, 'thing it asked for', 'things it asked for') : '',
     w.topUpDue ? 'a monthly top-up' : '',
   ].filter(Boolean);
   return parts.length ? `Waiting for you: ${listing(parts)}.` : 'Nothing is waiting for you.';
 }
 
-/** What is being offered, in a sentence. */
+/** What is being offered, in a sentence. The work's number is not in it: see `refLine`. */
 export function offerLine(p: Offer): string {
   const what =
     p.kind === 'work'
-      ? `Work ${p.artifactId}`
+      ? 'A work'
       : p.kind === 'bundle'
         ? `A collection of ${count(p.artifactIds.length, 'work', 'works')}`
         : p.kind === 'membership'
@@ -50,6 +50,32 @@ export function offerLine(p: Offer): string {
   return `${what} for the shop, ${price}.`;
 }
 
+/** The numbers behind a release, for the small print under it: "Work 7, release 41". */
+export function refLine(p: Offer & { id: number }): string {
+  const release = `release ${p.id}`;
+  return p.kind === 'work'
+    ? `Work ${p.artifactId}, ${release}`
+    : p.kind === 'bundle'
+      ? `Works ${p.artifactIds.join(', ')}, ${release}`
+      : `Release ${p.id}`;
+}
+
+/** What the keeper is told once an action went through. */
+export function doneLine(what: 'release' | 'description' | 'ability', act: string): string {
+  const words: Record<string, string> = {
+    approve: 'Approved.',
+    reject: what === 'description' ? 'Kept the old words.' : 'Declined.',
+    decline: 'Declined.',
+    listed: 'Marked as listed.',
+    built: 'Marked as built.',
+    retire: 'Switched off.',
+  };
+  return words[act] ?? 'Done.';
+}
+
+/** What went wrong, for the message bar. */
+export const failureLine = (err: unknown) => `That didn't work: ${err instanceof Error ? err.message : String(err)}`;
+
 /** A platform's proper name: bluesky → Bluesky. */
 export const platformName = (p: string) =>
   ({ bluesky: 'Bluesky', mastodon: 'Mastodon', pinterest: 'Pinterest', github: 'GitHub', gumroad: 'Gumroad' })[p.toLowerCase()] ??
@@ -61,7 +87,7 @@ export const asSentence = (s: string) => {
   return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '';
 };
 
-/** The last 24 hours of moments, for the top of the desk's Moments section. */
+/** The last 24 hours of what it did, for the top of the desk's "What it has been doing" section. */
 export function momentsLine(s: {
   moments: number;
   calls: number;
@@ -69,10 +95,10 @@ export function momentsLine(s: {
   topFailing: { name: string; failures: number } | null;
   costUsd: number;
 }): string {
-  if (!s.moments) return 'No moments in the last 24 hours.';
+  if (!s.moments) return 'It did nothing in the last 24 hours.';
   const failed = s.failedCalls
     ? `${s.failedCalls} failed (${Math.round((100 * s.failedCalls) / Math.max(1, s.calls))}%)` +
       (s.topFailing ? `, most often ${s.topFailing.name} (${s.topFailing.failures === 1 ? 'once' : `${s.topFailing.failures} times`})` : '')
     : 'none failed';
-  return `In the last 24 hours: ${count(s.moments, 'moment', 'moments')} and ${count(s.calls, 'tool call', 'tool calls')}, ${failed}. Thinking cost ${smallUsd(s.costUsd)}.`;
+  return `In the last 24 hours it woke ${count(s.moments, 'time', 'times')} and took ${count(s.calls, 'action', 'actions')}, ${failed}. Thinking cost ${smallUsd(s.costUsd)}.`;
 }

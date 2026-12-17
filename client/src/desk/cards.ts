@@ -1,10 +1,12 @@
 // The cards on the desk that wait for the keeper: releases, new listing words, listings to finish and ability requests,
 // plus the history of decided releases. Every function is pure: data in, HTML out.
-import { asSentence, count, offerLine, waitingLine } from '../desk-words';
+import { asSentence, count, offerLine, refLine, waitingLine } from '../desk-words';
 import { esc, status, when, whoseName } from './format';
 import type { Ability, DescriptionChange, Proposal } from './types';
 
-const NOTE_ROW = '<input class="note" placeholder="Note to the being (optional)" />';
+/** An input with a real, visible label (a placeholder is not one). */
+export const field = (label: string, input: string) => `<label class="field"><span>${label}</span>${input}</label>`;
+const NOTE_ROW = field('Note to the being (optional)', '<input class="note" />');
 
 /** One release card: its preview on the left, its words and `actions` on the right. */
 export function proposalCard(p: Proposal, previewHtml: string, actions: string): string {
@@ -12,7 +14,7 @@ export function proposalCard(p: Proposal, previewHtml: string, actions: string):
     <div>${previewHtml}</div>
     <div>
       <h3>${whoseName(p)}${esc(p.title)}</h3>
-      <p class="meta">${offerLine(p)} Proposed ${when(p.at)}, proposal ${p.id}.</p>
+      <p class="meta">${offerLine(p)} Proposed ${when(p.at)}. <small class="ref">${refLine(p)}</small></p>
       <div class="desc">${esc(p.description)}</div>
       ${actions}
     </div>
@@ -24,16 +26,33 @@ export const reviewActions = () =>
   `<div class="row">${NOTE_ROW}<button class="go" data-act="approve">Approve</button><button data-act="reject">Decline</button></div>`;
 
 /** What to do with an approved release the shop didn't list by itself: download it, then record where it went. */
-export const listingActions = (p: Proposal) =>
-  `<p class="meta">${esc(asSentence(p.note))}</p><div class="row">${(p.kind === 'work' ? [p.artifactId] : p.kind === 'bundle' ? p.artifactIds : []).map((id) => `<a href="/api/artifacts/${id}/art.png" download="work-${id}.png">Picture of work ${id}</a> <a href="/api/artifacts/${id}/text" target="_blank" rel="noopener">Text of work ${id}</a>`).join(' ')}<input class="url" placeholder="https://… listing URL" /><input class="product" placeholder="Gumroad product id (to match sales)" /><button class="go" data-act="listed">Mark listed</button></div>`;
+export function listingActions(p: Proposal): string {
+  const ids = p.kind === 'work' ? [p.artifactId] : p.kind === 'bundle' ? p.artifactIds : [];
+  const files = ids
+    .map((id, i) => {
+      const n = ids.length > 1 ? ` ${i + 1}` : '';
+      return `<a href="/api/artifacts/${id}/art.png" download="work-${id}.png">Download ${n ? `picture${n}` : 'the picture'}</a> <a href="/api/artifacts/${id}/text" target="_blank" rel="noopener">Read the text${n}</a>`;
+    })
+    .join(' ');
+  return (
+    `<p class="meta">${esc(asSentence(p.note))}</p><div class="row">${files}` +
+    field('Listing address (the web address of the Gumroad page)', '<input class="url" placeholder="https://…" />') +
+    field('Gumroad product id (so its sales can be matched)', '<input class="product" />') +
+    '<button class="go" data-act="listed">I\'ve listed it</button></div>'
+  );
+}
 
 /** Releases waiting for review; `previews[i]` belongs to `pending[i]`. */
 export const reviewList = (pending: Proposal[], previews: string[]) =>
-  pending.length ? pending.map((p, i) => proposalCard(p, previews[i], reviewActions())).join('') : '<p class="meta">Nothing to review.</p>';
+  pending.length
+    ? pending.map((p, i) => proposalCard(p, previews[i], reviewActions())).join('')
+    : '<p class="meta">No releases are waiting for review.</p>';
 
 /** Approved releases still to be listed by hand; `previews[i]` belongs to `listing[i]`. */
 export const listingList = (listing: Proposal[], previews: string[]) =>
-  listing.length ? listing.map((p, i) => proposalCard(p, previews[i], listingActions(p))).join('') : '<p class="meta">Nothing to list.</p>';
+  listing.length
+    ? listing.map((p, i) => proposalCard(p, previews[i], listingActions(p))).join('')
+    : '<p class="meta">No listings to finish.</p>';
 
 /** One proposed description, old and new side by side; buttons only while it waits. */
 export function descriptionCard(c: DescriptionChange): string {
@@ -41,7 +60,7 @@ export function descriptionCard(c: DescriptionChange): string {
   return `<div class="item plain" data-description-id="${c.id}">
     <div>
       <h3>${whoseName(c)}${esc(c.title)}</h3>
-      <p class="meta">Listing ${c.listingId}. Proposed ${when(c.at)}, change ${c.id}.${decided}</p>
+      <p class="meta">Proposed ${when(c.at)}.${decided} <small class="ref">Listing ${c.listingId}, change ${c.id}</small></p>
       <div class="before-after"><div><p class="meta">Now</p><div class="desc">${esc(c.before)}</div></div><div><p class="meta">Proposed</p><div class="desc">${esc(c.after)}</div></div></div>
       ${c.status === 'pending' ? `<div class="row">${NOTE_ROW}<button class="go" data-describe="approve">Approve and update the store</button><button data-describe="reject">Keep the old words</button></div>` : ''}
     </div>
@@ -53,7 +72,7 @@ export function descriptionsList(descriptions: DescriptionChange[]): string {
   const words = descriptions.filter((c) => c.status === 'pending');
   const decided = descriptions.filter((c) => c.status !== 'pending');
   return (
-    (words.length ? words.map(descriptionCard).join('') : '<p class="meta">No new words to review.</p>') +
+    (words.length ? words.map(descriptionCard).join('') : '<p class="meta">No new descriptions to review.</p>') +
     (decided.length
       ? `<details><summary>Show ${count(decided.length, 'decided description', 'decided descriptions')}</summary>${decided.map(descriptionCard).join('')}</details>`
       : '')
@@ -63,23 +82,30 @@ export function descriptionsList(descriptions: DescriptionChange[]): string {
 /** Buttons for an ability, by where it is in its life. */
 export function abilityButtons(a: Pick<Ability, 'kind' | 'status'>): string {
   return a.status === 'pending'
-    ? `<button class="go" data-ability="approve">${a.kind === 'ritual' ? 'Approve' : 'Accept (will build)'}</button><button data-ability="decline">Decline</button>`
+    ? `<button class="go" data-ability="approve">${a.kind === 'ritual' ? 'Approve' : 'Accept: a developer will build it'}</button><button data-ability="decline">Decline</button>`
     : a.status === 'accepted'
-      ? `<button class="go" data-ability="built">Mark built</button><button data-ability="decline">Decline</button>`
+      ? `<button class="go" data-ability="built">Mark as built</button><button data-ability="decline">Decline</button>`
       : a.status === 'active'
-        ? `<button data-ability="retire">Retire</button>`
+        ? `<button data-ability="retire">Switch it off</button>`
         : '';
 }
+
+const KIND_WORDS: Record<Ability['kind'], string> = {
+  ritual: 'A routine it made from things it can already do',
+  request: 'Something new it wants, which a developer would have to build',
+};
 
 export function abilityCard(a: Ability): string {
   const buttons = abilityButtons(a);
   const steps =
-    a.kind === 'ritual' ? `<pre>${a.steps.map((s, i) => `${i + 1}. ${esc(s.tool)} ${esc(JSON.stringify(s.input))}`).join('\n')}</pre>` : '';
+    a.kind === 'ritual'
+      ? `<details><summary>Its steps</summary><pre>${a.steps.map((s, i) => `${i + 1}. ${esc(s.tool)} ${esc(JSON.stringify(s.input))}`).join('\n')}</pre></details>`
+      : '';
   const uses = a.kind === 'ritual' ? `, used ${a.uses === 1 ? 'once' : `${a.uses} times`}` : '';
   return `<div class="item plain" data-ability-id="${a.id}">
     <div>
       <h3>${whoseName(a)}${esc(a.name)}</h3>
-      <p class="meta">A ${a.kind}, ${esc(status(a.status))}${uses}. Asked ${when(a.at)}.</p>
+      <p class="meta">${KIND_WORDS[a.kind]}, ${esc(status(a.status))}${uses}. Asked ${when(a.at)}. <small class="ref">Ability ${a.id}</small></p>
       <div class="desc">${esc(a.description)}\n<span class="why">Why: ${esc(a.why)}</span>${a.note ? `\nYour note: ${esc(a.note)}` : ''}</div>
       ${steps}
       ${buttons ? `<div class="row">${NOTE_ROW}${buttons}</div>` : ''}
@@ -95,7 +121,7 @@ export function abilitiesList(abilities: Ability[]): string {
   const open = abilities.filter(isOpenAbility);
   const rest = abilities.filter((a) => !isOpenAbility(a));
   return (
-    (open.length ? open.map(abilityCard).join('') : '<p class="meta">No requests waiting.</p>') +
+    (open.length ? open.map(abilityCard).join('') : '<p class="meta">It has asked for nothing new right now.</p>') +
     (rest.length
       ? `<details><summary>Show ${count(rest.length, 'decided ability', 'decided abilities')}</summary>${rest.map(abilityCard).join('')}</details>`
       : '')
@@ -108,7 +134,7 @@ export const historyList = (all: Proposal[]) =>
     .filter((p) => !['pending', 'awaiting_listing'].includes(p.status))
     .map(
       (p) =>
-        `<p>${whoseName(p)}${esc(p.title)}, proposal ${p.id}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''}</p>`,
+        `<p>${whoseName(p)}${esc(p.title)}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''} <small class="ref">${refLine(p)}</small></p>`,
     )
     .join('') || '<p class="meta">Nothing decided yet.</p>';
 
