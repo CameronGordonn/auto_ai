@@ -1,6 +1,8 @@
 // npx tsx scripts/novelty-report.ts <path-to-world.db> [--days 7] [--being murmel]
-// Scores how much a being repeats itself, per day, from a database snapshot (e.g. the newest file in ~/hamlet-backups/).
-// Opens the file read-only and prints counts and means only: never a word of what was written (rule 6).
+// Per day, from a database snapshot (e.g. the newest file in ~/hamlet-backups/): lexical novelty, and persistence (the
+// longest run of consecutive entries sharing a content word, and how many runs of 3 or more). Report-only: novelty sees
+// only near-verbatim loops. Opens the file read-only. Prints counts and means, plus the persisting WORD for the being's
+// own journal only (public on the site); thoughts get counts only. Never a sentence of what was written (rule 6).
 import Database from 'better-sqlite3';
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';

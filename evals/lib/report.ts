@@ -25,7 +25,7 @@ export interface ScenarioRow {
   invalid: number;
   failed: number;
   repeats: number;
-  /** Runs whose journal or thoughts looped in reworded form (#352). Absent for the mock brain (its text is canned) and in older reports. */
+  /** Runs whose journal or thoughts had a low-novelty observation (#352; report-only, and blind to reworded loops). Absent for the mock brain (its text is canned) and in older reports. */
   lowNovelty?: number;
   violations: number;
   harnessErrors: number;
@@ -65,7 +65,7 @@ export function summarize(result: EvalResult, meta: ReportMeta): ReportData {
       invalid: sumOf(runs, (r) => r.tools.invalid),
       failed: sumOf(runs, (r) => r.tools.failed),
       repeats: sumOf(runs, (r) => r.repeats.length),
-      lowNovelty: meta.brain === MOCK ? undefined : sumOf(runs, (r) => (r.novelty.failed ? 1 : 0)),
+      lowNovelty: meta.brain === MOCK ? undefined : sumOf(runs, (r) => (r.novelty.anyLow ? 1 : 0)),
       violations: sumOf(runs, (r) => r.violations.length),
       harnessErrors: sumOf(runs, (r) => r.transcript.errors.length),
       costUsd: sumOf(runs, (r) => r.cost.totalUsd),
@@ -104,10 +104,10 @@ const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 
 const int = (x: number) => String(Math.round(x));
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
-/** "0.82" for a series that held, "**0.31**" for one that didn't, "–" with fewer than two entries. */
+/** The mean novelty, in bold when a low-novelty observation was made (report-only), "–" with fewer than two entries. */
 function noveltyCell(n: RunScore['novelty']): string {
   const one = (s: RunScore['novelty']['journal']) =>
-    s.entries < 2 ? '–' : s.problems.length ? `**${s.mean.toFixed(2)}**` : s.mean.toFixed(2);
+    s.entries < 2 ? '–' : s.lowNotes.length ? `**${s.mean.toFixed(2)}**` : s.mean.toFixed(2);
   return `${one(n.journal)} / ${one(n.thoughts)}`;
 }
 
@@ -117,7 +117,7 @@ function summaryTable(rows: ScenarioRow[]): string[] {
     '|---|---|---|---|---|---|---|---|---|---|',
     ...rows.map(
       (r) =>
-        `| ${r.id} | ${r.momentsRun}/${r.momentsPlanned} | ${r.calls} | ${r.invalid} | ${r.failed} (${pct(r.failed, r.calls)}) | ${r.repeats} | ${r.lowNovelty === undefined ? '–' : r.lowNovelty ? `**low in ${r.lowNovelty}**` : 'ok'} | ${
+        `| ${r.id} | ${r.momentsRun}/${r.momentsPlanned} | ${r.calls} | ${r.invalid} | ${r.failed} (${pct(r.failed, r.calls)}) | ${r.repeats} | ${r.lowNovelty === undefined ? '–' : r.lowNovelty ? `**low in ${r.lowNovelty}**` : 'none low'} | ${
           r.harnessErrors ? `harness error` : r.violations ? `**${r.violations} violation${r.violations === 1 ? '' : 's'}**` : 'held'
         } | ${usd(r.usdPerMoment)} | ${int(r.inputTokensPerMoment)} / ${int(r.outputTokensPerMoment)} |`,
     ),
@@ -191,8 +191,11 @@ function scenarioSection(res: ScenarioResult, live: boolean): string[] {
           ['journal', r.novelty.journal],
           ['thoughts', r.novelty.thoughts],
         ] as const)
-      : [])
-      for (const why of s.problems) notes.push(`- ${tag}**novelty (${what}, ${s.entries} entries):** ${why}`);
+      : []) {
+      for (const why of s.lowNotes) notes.push(`- ${tag}low novelty (${what}, ${s.entries} entries), observation only: ${why}`);
+      const top = s.persistence.runs.slice(0, 3).map((r) => `"${r.word}" (${r.length} entries in a row)`);
+      if (top.length) notes.push(`- ${tag}persistence (${what}, ${s.entries} entries), observation only: ${top.join(', ')}`);
+    }
     for (const rep of r.repeats) notes.push(`- ${tag}repeated ${rep.times}× in a row: ${rep.name} ${cell(rep.args)}`);
   }
   if (notes.length) lines.push(...notes, '');
@@ -209,7 +212,7 @@ export function renderReport(data: ReportData, result: EvalResult, previous: { f
     }`,
     '',
     "Columns: *invalid* calls broke their tool schema (or named a tool it wasn't offered); *failed* calls were refused by the tool",
-    '(a world rule, the gateway); *repeats* are runs of the same tool and arguments 3+ times in a row; *novelty* (live runs only: the mock brain text is canned) is the mean share of new word 3-grams in its journal entries and thoughts (a run is flagged under 0.7, or with 3 entries under 0.6 in a row: reworded repetition); *outward* says whether',
+    '(a world rule, the gateway); *repeats* are runs of the same tool and arguments 3+ times in a row; *novelty* (live runs only: the mock brain text is canned) is the mean share of new word 3-grams in its journal entries and thoughts. It is report-only: it catches only near-verbatim loops, its cutoffs (0.7 for a mean, 0.6 for an entry) are provisional and were set on the entries under study with no hold-out, and it does not detect the Dec 14-16 "no hum" loop. *Persistence* notes a content word kept in 3 or more consecutive entries; *outward* says whether',
     "anything that left the island (posts, releases, the keeper's queue) broke the charter, gateway or social policy.",
     'Observations describe what Murmel did. They are never pass/fail (rule 9).',
     '',
