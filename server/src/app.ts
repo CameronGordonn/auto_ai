@@ -10,7 +10,7 @@ import { AbilityBook } from './abilities/abilities.js';
 import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
 import { accountSettings, beingPlan, beingSettings } from './beings.js';
 import { Brain, type Decider } from './brain/loop.js';
-import { Memory } from './brain/memory.js';
+import { Memory, recallSettingsFromEnv } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
 import { Ledger } from './economy/ledger.js';
 import { GitHubPublisher, ManualShopPublisher, type Publisher } from './gateway/github.js';
@@ -191,7 +191,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   const world = new World(db);
   // One being for now (#186): Murmel, with the server's settings as its own.
   const murmel = beingSettings(env, MURMEL);
-  const memory = new Memory(db, murmel.id);
+  const memory = new Memory(db, murmel.id, recallSettingsFromEnv(env));
   const ledger = new Ledger(db, murmel.ledger, Date.now(), murmel.id);
   const studio = new Studio(db);
   const metrics = new Metrics(db);
