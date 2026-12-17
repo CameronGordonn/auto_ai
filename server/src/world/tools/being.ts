@@ -124,7 +124,7 @@ export const beingTools: Tool[] = [
       if (NO_LINKS.test(text)) return fail('no links or addresses in the world');
       a.lastSaid = { text, at: now };
       world.agentChanged();
-      world.emit({ type: 'said', actor: 'agent', text });
+      world.emit({ type: 'said', actor: 'agent', text, at: now });
       // Another being near it hears it too (#188), as untrusted words of its own; apart, nothing more happens.
       const { heard, capped } = hear(world, being, text, now);
       const who = (ids: string[]) => ids.map((id) => nameOf(world, id, being)).join(' and ');
@@ -182,7 +182,7 @@ export const beingTools: Tool[] = [
       if (!text) return fail('empty entry');
       if (NO_LINKS.test(text)) return fail('no links or addresses in your journal; visitors read it');
       memory.addJournal(text, now);
-      world.emit({ type: 'journal', actor: 'agent', text });
+      world.emit({ type: 'journal', actor: 'agent', text, at: now });
       return okr('written');
     },
   },
