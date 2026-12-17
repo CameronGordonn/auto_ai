@@ -97,6 +97,7 @@ describe('how to follow the maker', () => {
       followLinks(MURMEL, [
         'https://bsky.app/profile/m.example',
         'https://mastodon.social/@murmel',
+        'https://www.pinterest.com/murmel/',
         'http://x.example/@a',
         'https://a.example/"><b>',
         'nonsense',
@@ -104,6 +105,7 @@ describe('how to follow the maker', () => {
     ).toEqual([
       { label: 'Bluesky', href: 'https://bsky.app/profile/m.example' },
       { label: 'Mastodon', href: 'https://mastodon.social/@murmel' },
+      { label: 'Pinterest', href: 'https://www.pinterest.com/murmel/' },
       { label: 'RSS', href: '/feed.xml' },
     ]);
   });

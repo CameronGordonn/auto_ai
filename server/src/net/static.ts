@@ -68,7 +68,7 @@ export interface WorkPage {
   follow?: Array<{ label: string; href: string }>;
 }
 
-/** The ways to follow a being: Murmel's https profiles (bsky.app is Bluesky, any other host Mastodon), then its feed. Another being has no profiles. */
+/** The ways to follow a being: Murmel's https profiles (bsky.app is Bluesky, pinterest.com Pinterest, any other host Mastodon), then its feed. Another being has no profiles. */
 export function followLinks(being: string | undefined, profiles: string[]): Array<{ label: string; href: string }> {
   const id = being ?? MURMEL;
   const out: Array<{ label: string; href: string }> = [];
@@ -76,7 +76,8 @@ export function followLinks(being: string | undefined, profiles: string[]): Arra
     for (const u of profiles) {
       if (!/^https:\/\/[^\s"'<>&]+$/.test(u)) continue;
       try {
-        out.push({ label: new URL(u).hostname === 'bsky.app' ? 'Bluesky' : 'Mastodon', href: u });
+        const host = new URL(u).hostname;
+        out.push({ label: host === 'bsky.app' ? 'Bluesky' : /(^|\.)pinterest\.com$/.test(host) ? 'Pinterest' : 'Mastodon', href: u });
       } catch {
         // not a real address: left out
       }
