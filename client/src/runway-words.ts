@@ -38,7 +38,9 @@ export function walletHtml(w: WalletView, r: PublicRunway | undefined, name: str
     : '';
   const held =
     `<p title="Real money. Every thought costs a little.">Its wallet holds ${usd(w.balance)}${w.hibernating ? ', not enough to think, so it is hibernating' : ''}. ` +
-    `It spent ${usd(w.spentToday)} today and earned ${usd(w.incomeLast7d)} this week.</p>`;
+    `It spent ${usd(w.spentToday)} today and earned ${usd(w.incomeLast7d)} this week.` +
+    (w.incomeLast7d <= 0 && !r?.selfSufficient ? ' Nothing has sold this week; for now the keeper tops it up.' : '') +
+    `</p>`;
   let line = '';
   if (w.hibernating) {
     line = support ? `A gift of $3 would let ${who} think again.${support}` : '';
