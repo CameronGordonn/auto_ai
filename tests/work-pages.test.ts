@@ -162,9 +162,24 @@ describe('on the island', () => {
     const iloHome = await (await fetch(`${base}/?being=${NEIGHBOUR}`)).text();
     expect(iloHome).toContain('<h1 id="name">Ilo</h1>');
     expect(iloHome).toContain('<p id="self">Moss on a stone.</p>');
+    // Its own page to search engines and link previews, not a copy of Murmel's home (#266).
+    expect(iloHome).toContain('<title>Ilo, a being that lives on its own</title>');
+    expect(iloHome).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="Ilo&#39;s journal and works" href="/feed.xml?being=neighbour" />',
+    );
+    expect(iloHome).toContain('<meta property="og:title" content="Ilo, a being that lives on its own" />');
+    // (The address's origin is the server's own PUBLIC_BASE_URL, unset in tests.)
+    expect(iloHome).toMatch(/<link rel="canonical" href="[^"]*\/\?being=neighbour" \/>/);
+    expect(iloHome).toMatch(/<meta property="og:url" content="[^"]*\/\?being=neighbour" \/>/);
+    expect(iloHome).toContain('content="Moss on a stone. Ilo is an AI that lives on a small island on the internet');
     const moss = a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
     expect(await (await fetch(`${base}/work/${moss.id}`)).text()).toContain('<h1 id="name">Ilo</h1>');
-    expect(await (await fetch(`${base}/?being=nobody`)).text()).toContain('<h1 id="name">Murmel</h1>');
+    const nobody = await (await fetch(`${base}/?being=nobody`)).text();
+    expect(nobody).toContain('<h1 id="name">Murmel</h1>');
+    expect(nobody).toMatch(/<link rel="canonical" href="[^"?]*\/" \/>/);
+    expect(home).toContain('<title>Murmel, a being that lives on its own</title>');
+    ilo.identity = { ...ilo.identity, selfDescription: 'A "quiet" <thing>' };
+    expect(await (await fetch(`${base}/?being=${NEIGHBOUR}`)).text()).toContain('content="A &quot;quiet&quot; &lt;thing&gt;. Ilo is an AI');
     const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
     hidden.a.world.agent.mode = 'awake';
     hidden.a.world.body(NEIGHBOUR).mode = 'awake';

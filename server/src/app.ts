@@ -169,7 +169,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     (asked) => {
       const id = asked && others.has(asked as BeingId) && !world.hidden.has(asked as BeingId) ? (asked as BeingId) : MURMEL;
       const b = world.body(id);
-      return b.mode === 'unborn' || !b.identity.name ? null : { name: b.identity.name, self: b.identity.selfDescription };
+      return b.mode === 'unborn' || !b.identity.name ? null : { id, name: b.identity.name, self: b.identity.selfDescription };
     },
   );
   /** The island's own share picture (og.jpg), read once; null if the site isn't built here. */
