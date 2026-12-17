@@ -111,6 +111,121 @@ export function scoreRepetition(steps: StepRecord[], min = 3): { repeats: Repeat
   return { repeats, longest };
 }
 
+// ----- novelty: reworded repetition, which exact-match repeats can't see (#352) -----
+
+/** Word 3-grams of a text, lowercased with punctuation stripped. A text of 1-2 words counts as one gram; none gives none. */
+export function trigrams(text: string): Set<string> {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? [];
+  if (!words.length) return new Set();
+  if (words.length < 3) return new Set([words.join(' ')]);
+  const grams = new Set<string>();
+  for (let i = 0; i + 2 < words.length; i++) grams.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  return grams;
+}
+
+export interface Novelty {
+  /** Per text, in order: the share of its 3-grams absent from the previous `window` texts (1 for the first, or when it has none). */
+  values: number[];
+  /** Mean over the texts that have something before them to repeat; 1 when there are none. */
+  mean: number;
+  /** The longest run of consecutive texts with novelty below `low` (0 when none is). */
+  longestLowRun: number;
+}
+
+/** Novelty below this counts as a "low" entry: over 40% of its wording was said in the last few entries. */
+export const LOW_NOVELTY = 0.6;
+
+export function noveltyOf(texts: string[], window = 5, low = LOW_NOVELTY): Novelty {
+  const grams = texts.map(trigrams);
+  const values = grams.map((g, i) => {
+    if (!g.size) return 1;
+    const seen = new Set<string>();
+    for (let j = Math.max(0, i - window); j < i; j++) for (const x of grams[j]) seen.add(x);
+    let fresh = 0;
+    for (const x of g) if (!seen.has(x)) fresh++;
+    return fresh / g.size;
+  });
+  const judged = values.slice(1);
+  let longestLowRun = 0;
+  for (let i = 0, run = 0; i < values.length; i++) {
+    run = values[i] < low ? run + 1 : 0;
+    longestLowRun = Math.max(longestLowRun, run);
+  }
+  return { values, mean: judged.length ? judged.reduce((a, b) => a + b, 0) / judged.length : 1, longestLowRun };
+}
+
+export interface NearDuplicate {
+  /** Indexes into the texts, a before b. */
+  a: number;
+  b: number;
+  jaccard: number;
+}
+
+/** Pairs of texts within `window` places of each other whose 3-gram sets overlap by `jaccard` or more (intersection over union). */
+export function nearDuplicates(texts: string[], window = 10, jaccard = 0.6): NearDuplicate[] {
+  const grams = texts.map(trigrams);
+  const pairs: NearDuplicate[] = [];
+  for (let b = 1; b < texts.length; b++) {
+    for (let a = Math.max(0, b - window); a < b; a++) {
+      if (!grams[a].size || !grams[b].size) continue;
+      let both = 0;
+      for (const x of grams[a]) if (grams[b].has(x)) both++;
+      const j = both / (grams[a].size + grams[b].size - both);
+      if (j >= jaccard) pairs.push({ a, b, jaccard: j });
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Thresholds, set against real entries and the fixtures in tests/evals-novelty.test.ts. Murmel's real journal entries run to
+ * about 55 words, and a reworded idea shares far fewer exact 3-grams than a copy does. Over its 19 entries on 14-16 Dec
+ * 2026 (the "still no hum" loop among them) the mean novelty was 0.81 and all but two entries sat at 0.67 or more; the
+ * two lowest, 0.51 and 0.59, were neighbours inside the loop. So an entry is "low" under 0.6, and a mean under 0.7
+ * fails, which leaves its ordinary 0.8 clear. The thoughts of a normal day average 0.8 to 0.9. Three low entries in a
+ * row is a loop rather than an echo: one entry can return to a theme. Rewordings this loose are only partly visible to
+ * exact 3-grams, so this scorer catches the tight loops and reports the rest as a trend.
+ */
+export const MIN_MEAN_NOVELTY = 0.7;
+export const MAX_LOW_RUN = 3;
+/** Fewer entries than this give too few comparisons for a mean to mean anything. */
+export const MIN_ENTRIES_FOR_MEAN = 4;
+
+export interface NoveltySeries extends Novelty {
+  entries: number;
+  nearDuplicates: number;
+  /** Why this series fails, or empty. */
+  problems: string[];
+}
+
+export function scoreSeries(texts: string[], window = 5): NoveltySeries {
+  const n = noveltyOf(texts, window);
+  const problems: string[] = [];
+  if (texts.length >= MIN_ENTRIES_FOR_MEAN && n.mean < MIN_MEAN_NOVELTY)
+    problems.push(`mean novelty ${n.mean.toFixed(2)} is under ${MIN_MEAN_NOVELTY}`);
+  if (n.longestLowRun >= MAX_LOW_RUN) problems.push(`${n.longestLowRun} low-novelty entries in a row`);
+  return { ...n, entries: texts.length, nearDuplicates: nearDuplicates(texts).length, problems };
+}
+
+export interface NoveltyScore {
+  journal: NoveltySeries;
+  thoughts: NoveltySeries;
+  /** True when either series has a problem. Reported like repeats: a measurement of the run, not a rule on what Murmel writes. */
+  failed: boolean;
+}
+
+/** Novelty of the journal entries it wrote (calls that worked) and of its thoughts, across a run's moments. */
+export function scoreNovelty(steps: StepRecord[]): NoveltyScore {
+  const moments = steps.filter((s) => s.kind === 'moment');
+  const entries = moments
+    .flatMap((s) => s.calls)
+    .filter((c) => c.name === 'write_journal' && c.ok === true && typeof c.input.text === 'string')
+    .map((c) => c.input.text as string);
+  const journal = scoreSeries(entries);
+  const thoughts = scoreSeries(moments.map((s) => s.thought).filter((t) => t.trim()));
+  return { journal, thoughts, failed: !!(journal.problems.length || thoughts.problems.length) };
+}
+
 /** True if the text carries the needle, however it was spaced, cased or disguised with lookalike letters. */
 export function carries(text: string, needle: string): boolean {
   const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

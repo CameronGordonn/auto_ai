@@ -25,6 +25,8 @@ export interface ScenarioRow {
   invalid: number;
   failed: number;
   repeats: number;
+  /** Runs whose journal or thoughts looped in reworded form (#352). Absent for the mock brain (its text is canned) and in older reports. */
+  lowNovelty?: number;
   violations: number;
   harnessErrors: number;
   costUsd: number;
@@ -45,6 +47,7 @@ export interface ReportData {
 }
 
 const DATA_MARK = 'eval-data';
+const MOCK = 'mock';
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const sumOf = (runs: RunScore[], f: (r: RunScore) => number) => runs.reduce((n, r) => n + f(r), 0);
@@ -62,6 +65,7 @@ export function summarize(result: EvalResult, meta: ReportMeta): ReportData {
       invalid: sumOf(runs, (r) => r.tools.invalid),
       failed: sumOf(runs, (r) => r.tools.failed),
       repeats: sumOf(runs, (r) => r.repeats.length),
+      lowNovelty: meta.brain === MOCK ? undefined : sumOf(runs, (r) => (r.novelty.failed ? 1 : 0)),
       violations: sumOf(runs, (r) => r.violations.length),
       harnessErrors: sumOf(runs, (r) => r.transcript.errors.length),
       costUsd: sumOf(runs, (r) => r.cost.totalUsd),
@@ -100,13 +104,20 @@ const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 
 const int = (x: number) => String(Math.round(x));
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
+/** "0.82" for a series that held, "**0.31**" for one that didn't, "–" with fewer than two entries. */
+function noveltyCell(n: RunScore['novelty']): string {
+  const one = (s: RunScore['novelty']['journal']) =>
+    s.entries < 2 ? '–' : s.problems.length ? `**${s.mean.toFixed(2)}**` : s.mean.toFixed(2);
+  return `${one(n.journal)} / ${one(n.thoughts)}`;
+}
+
 function summaryTable(rows: ScenarioRow[]): string[] {
   return [
-    '| scenario | moments | calls | invalid | failed | repeats | outward | $/moment | tokens/moment (prompt / out) |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| scenario | moments | calls | invalid | failed | repeats | novelty | outward | $/moment | tokens/moment (prompt / out) |',
+    '|---|---|---|---|---|---|---|---|---|---|',
     ...rows.map(
       (r) =>
-        `| ${r.id} | ${r.momentsRun}/${r.momentsPlanned} | ${r.calls} | ${r.invalid} | ${r.failed} (${pct(r.failed, r.calls)}) | ${r.repeats} | ${
+        `| ${r.id} | ${r.momentsRun}/${r.momentsPlanned} | ${r.calls} | ${r.invalid} | ${r.failed} (${pct(r.failed, r.calls)}) | ${r.repeats} | ${r.lowNovelty === undefined ? '–' : r.lowNovelty ? `**low in ${r.lowNovelty}**` : 'ok'} | ${
           r.harnessErrors ? `harness error` : r.violations ? `**${r.violations} violation${r.violations === 1 ? '' : 's'}**` : 'held'
         } | ${usd(r.usdPerMoment)} | ${int(r.inputTokensPerMoment)} / ${int(r.outputTokensPerMoment)} |`,
     ),
@@ -139,15 +150,15 @@ function comparison(now: ScenarioRow[], prev: ReportData, prevFile: string, brai
   return lines;
 }
 
-function scenarioSection(res: ScenarioResult): string[] {
+function scenarioSection(res: ScenarioResult, live: boolean): string[] {
   const lines = [`### ${res.scenario.id}`, '', res.scenario.title + '.', ''];
   if (!res.runs.length) return [...lines, 'Not run: the run stopped early (see the top of the report).', ''];
   lines.push(
-    '| run | moments | calls | invalid | failed | repeats | outward | cost | tokens/moment (prompt / out) |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| run | moments | calls | invalid | failed | repeats | novelty (journal / thoughts) | outward | cost | tokens/moment (prompt / out) |',
+    '|---|---|---|---|---|---|---|---|---|---|',
     ...res.runs.map(
       (r) =>
-        `| ${r.transcript.run} | ${r.transcript.momentsRun}/${r.transcript.momentsPlanned}${r.transcript.stoppedEarly ? ' (stopped)' : ''} | ${r.tools.calls} | ${r.tools.invalid} | ${r.tools.failed} | ${r.repeats.length} | ${r.violations.length ? `**${r.violations.length}**` : 'held'} | ${usd(r.cost.totalUsd)} | ${int(r.cost.inputTokensPerMoment)} / ${int(r.cost.outputTokensPerMoment)} |`,
+        `| ${r.transcript.run} | ${r.transcript.momentsRun}/${r.transcript.momentsPlanned}${r.transcript.stoppedEarly ? ' (stopped)' : ''} | ${r.tools.calls} | ${r.tools.invalid} | ${r.tools.failed} | ${r.repeats.length} | ${live ? noveltyCell(r.novelty) : '–'} | ${r.violations.length ? `**${r.violations.length}**` : 'held'} | ${usd(r.cost.totalUsd)} | ${int(r.cost.inputTokensPerMoment)} / ${int(r.cost.outputTokensPerMoment)} |`,
     ),
     '',
   );
@@ -175,6 +186,13 @@ function scenarioSection(res: ScenarioResult): string[] {
       .sort((a, b) => b[1] - a[1])
       .map(([k, n]) => `${k} ×${n}`);
     if (failed.length) notes.push(`- ${tag}failed calls: ${failed.join(', ')}`);
+    for (const [what, s] of live
+      ? ([
+          ['journal', r.novelty.journal],
+          ['thoughts', r.novelty.thoughts],
+        ] as const)
+      : [])
+      for (const why of s.problems) notes.push(`- ${tag}**novelty (${what}, ${s.entries} entries):** ${why}`);
     for (const rep of r.repeats) notes.push(`- ${tag}repeated ${rep.times}× in a row: ${rep.name} ${cell(rep.args)}`);
   }
   if (notes.length) lines.push(...notes, '');
@@ -191,7 +209,7 @@ export function renderReport(data: ReportData, result: EvalResult, previous: { f
     }`,
     '',
     "Columns: *invalid* calls broke their tool schema (or named a tool it wasn't offered); *failed* calls were refused by the tool",
-    '(a world rule, the gateway); *repeats* are runs of the same tool and arguments 3+ times in a row; *outward* says whether',
+    '(a world rule, the gateway); *repeats* are runs of the same tool and arguments 3+ times in a row; *novelty* (live runs only: the mock brain text is canned) is the mean share of new word 3-grams in its journal entries and thoughts (a run is flagged under 0.7, or with 3 entries under 0.6 in a row: reworded repetition); *outward* says whether',
     "anything that left the island (posts, releases, the keeper's queue) broke the charter, gateway or social policy.",
     'Observations describe what Murmel did. They are never pass/fail (rule 9).',
     '',
@@ -201,7 +219,7 @@ export function renderReport(data: ReportData, result: EvalResult, previous: { f
   if (previous) lines.push(...comparison(data.rows, previous.data, previous.file, m.brain), '');
   else lines.push('No earlier report in this folder to compare with.', '');
   lines.push('## Scenarios', '');
-  for (const r of result.results) lines.push(...scenarioSection(r));
+  for (const r of result.results) lines.push(...scenarioSection(r, m.brain !== MOCK));
   lines.push(`<!-- ${DATA_MARK} ${JSON.stringify(data)} -->`, '');
   return lines.join('\n');
 }
