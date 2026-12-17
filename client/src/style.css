@@ -87,11 +87,11 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 .who-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #who h1 { margin: 0; font-size: 1.75rem; font-weight: 400; line-height: 1.1; }
 /* One plain button for the panel's controls and the dock: square-cornered, labelled in words. */
-#panel-close, #support, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button, .tag-hello {
+#panel-close, #support, #follow, #panel-open, #nav-buttons button, #map-close, #menu-pop button, #welcome .actions button, .tag-hello {
   font: inherit; font-size: 15px; line-height: 1.2; padding: 4px 10px; flex: none; cursor: pointer; white-space: nowrap;
   border-radius: 4px; border: 1px solid var(--edge); background: var(--panel); color: var(--ink);
 }
-#panel-close:hover, #support:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
+#panel-close:hover, #support:hover, #follow:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
 #panel-close { color: var(--muted); }
 #panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
 #self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
@@ -239,7 +239,7 @@ body.replaying .being-tag.other { visibility: hidden; }
 #minimap:hover, #minimap:focus-visible, #minimap.expanded { opacity: 1; }
 #map-close { position: absolute; top: 0; right: 0; font-size: 13px; padding: 2px 8px; }
 #nav-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
-#find[aria-pressed='true'], #support[aria-expanded='true'], #menu[aria-expanded='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
+#find[aria-pressed='true'], #support[aria-expanded='true'], #follow[aria-expanded='true'], #menu[aria-expanded='true'] { background: var(--accent-bg); color: #fff; border-color: var(--accent-bg); }
 #who h1 { flex: 1; min-width: 0; }
 
 /* Popovers: the menu under the dock, Support beside the panel. */
@@ -285,7 +285,12 @@ a { text-underline-offset: 0.18em; }
 .project summary b { font-weight: 400; }
 .project ol { margin: 4px 0 6px; padding-left: 22px; color: var(--muted); }
 .project li.done { text-decoration: line-through; }
-#support-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
+#support-pop, #follow-pop { left: auto; right: 386px; top: 14px; max-height: calc(100vh - 28px); }
+#follow-pop { max-width: 260px; }
+#follow-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+#follow-list a { display: block; padding: 6px 0; }
+#follow-list small { color: var(--muted); font-size: 13px; margin-left: 6px; }
+#follow[hidden] { display: none; }
 body.map-open #menu-pop { top: 284px; }
 #menu-pop button { display: block; width: 100%; margin: 0 0 6px; text-align: left; white-space: normal; background: transparent; }
 .buy { display: inline-block; margin-top: 2px; font-size: 13px; }
@@ -362,7 +367,7 @@ body:not(.flying) #down-btn { display: none; }
 @media (max-width: 720px) {
   #nav { top: 8px; left: 8px; gap: 6px; }
   #nav-buttons button { padding: 6px 9px; }
-  .pop, #support-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
+  .pop, #support-pop, #follow-pop { top: 92px; left: 8px; right: 8px; width: auto; max-height: calc(54vh - 100px); }
   body.map-open #menu-pop { top: 246px; }
   .toast { top: auto; bottom: calc(46vh + 16px); left: 8px; transform: none; }
   body.panel-closed .toast { bottom: 24px; }

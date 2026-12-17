@@ -218,6 +218,21 @@ describe("the panel's pages for another being", () => {
     // The welcome card is the island's and speaks of Murmel: another being's accounts stay off it.
     expect(els.get('welcome-follow')?.innerHTML ?? '').toBe('');
     expect(hasTab('posts', MURMEL)).toBe(true);
+    // The Follow button (#337) lists the shown being's accounts and its feed.
+    expect(els.get('follow')!.hidden).toBe(false);
+    expect(els.get('follow-list')!.innerHTML).toContain('href="https://bsky.app/profile/ilo.bsky.social"');
+    expect(els.get('follow-list')!.innerHTML).toContain('href="/feed.xml?being=neighbour"');
+  });
+
+  it('keeps the Follow button away until there is an account, and still offers the feed on the welcome card (#337)', async () => {
+    const pages = await import('../client/src/panel/pages');
+    const { host } = await import('../client/src/panel/host');
+    host.beingName = () => 'Murmel';
+    await pages.loadFollowLinks(); // the stub has no accounts for Murmel
+    expect(els.get('follow')!.hidden).toBe(true);
+    expect(els.get('follow-list')!.innerHTML).toContain('href="/feed.xml"'); // the feed is always in the list
+    expect(els.get('welcome-follow')!.hidden).toBe(false);
+    expect(els.get('welcome-follow')!.innerHTML).toBe('Follow Murmel: <a href="/feed.xml" target="_blank" rel="noopener">RSS</a>');
   });
 
   it("names the maker of a shared work in a class of its own, which Murmel's updates leave alone (#266)", async () => {

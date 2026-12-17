@@ -85,3 +85,18 @@ describe('while the island is first built', () => {
     expect(scene.match(/await pause\(\);/g)?.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+// #337: Follow stays in the panel header once the welcome card is closed.
+describe('the Follow button', () => {
+  const html = read('client/index.html');
+  const main = read('client/src/main.ts');
+
+  it('sits next to Support in the panel header and opens a labelled menu, hidden until there are accounts', () => {
+    expect(html).toMatch(
+      /<button id="follow" type="button"[^>]*aria-expanded="false" aria-controls="follow-pop" hidden>Follow<\/button>\s*<button id="support"/,
+    );
+    expect(html).toMatch(/<div id="follow-pop" class="pop" role="group" aria-labelledby="follow-title" hidden>/);
+    expect(main).toContain("['follow', 'follow-pop']"); // toggles, closes on Esc and on a click elsewhere like the other menus
+    expect(main).toMatch(/#support, #follow, #welcome-support/);
+  });
+});
