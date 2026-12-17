@@ -39,7 +39,15 @@ function openProject({ world, being, input }: Turn): Project | string {
       .replace(/^#/, ''),
   );
   const p = Number.isInteger(id) ? world.projectsOf(being).get(id) : undefined;
-  if (!p) return `you have no project #${String(input.project_id ?? '')}`;
+  if (!p) {
+    // Say what there is, so a wrong or missing number can be put right on the next try (#325).
+    const open = world.projectsOf(being).open();
+    const asked = String(input.project_id ?? '').trim();
+    const which = asked ? `no project #${asked.replace(/^#/, '')}` : 'not said which project';
+    return open.length
+      ? `you have ${which}; your open projects are ${open.map((q) => `#${q.id} "${q.title}"`).join(', ')}`
+      : `you have ${which}; you have no open projects (start_project begins one)`;
+  }
   if (p.status !== 'open') return `"${p.title}" is already ${p.status === 'finished' ? 'finished' : 'set aside'}`;
   return p;
 }
