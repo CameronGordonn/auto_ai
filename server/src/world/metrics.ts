@@ -139,3 +139,22 @@ export class RecallOverlap {
     return j;
   }
 }
+
+/**
+ * The keys of the recall trial's per-day record (#367), per being, counts only: never text, never a memory.
+ * - `recall_mode:<being>:<mode>`: moments recalled under that mode that day, so the analysis never has to trust the calendar;
+ * - `goal_changes:<being>`: times its goal's text changed;
+ * - `moves:<being>`: trips it set off on to another place;
+ * - `place_moments:<being>:<placeId>`: moments spent at a place (a public location id), so a day's distinct places are the
+ *   keys of that being with a count above 0.
+ */
+export const recallModeKey = (being: string, mode: string) => `recall_mode:${being}:${mode}`;
+export const goalChangesKey = (being: string) => `goal_changes:${being}`;
+export const movesKey = (being: string) => `moves:${being}`;
+export const placeMomentsKey = (being: string, placeId: string) => `place_moments:${being}:${placeId}`;
+
+/** How many different places a being spent moments in on a day, from its metric counts. */
+export function distinctPlaces(day: Record<string, number>, being: string): number {
+  const prefix = `place_moments:${being}:`;
+  return Object.entries(day).filter(([k, n]) => k.startsWith(prefix) && n > 0).length;
+}

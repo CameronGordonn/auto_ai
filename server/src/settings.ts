@@ -1,4 +1,5 @@
 import { MURMEL, NEIGHBOUR, beingPrefix, isBeingId, otherBeingIds, parseFeatures } from '../../shared/beings.js';
+import { trialProblem } from './brain/recall-trial.js';
 
 // Numeric settings from the environment, checked before the server starts.
 // `Number('3usd')` is NaN, and every comparison with NaN is false: a typo in DAILY_CAP_USD would make
@@ -56,6 +57,9 @@ export class SettingsError extends Error {}
  * How recall counts recency (#353's follow-up): `today` (the default) as it always has, refreshed by each recall;
  * `frozen` never refreshes it (the control); `penalty` as today, but a memory recalled in the last
  * RECALL_PENALTY_WINDOW recalls is held back by RECALL_PENALTY.
+ *
+ * RECALL_TRIAL=<YYYY-MM-DD start>:<days>:<seed> (#367) runs a trial in which each day's mode is `penalty` or `today` by a
+ * seeded, balanced calendar (brain/recall-trial.ts). Inside its window it wins over RECALL_MODE; outside, RECALL_MODE applies.
  */
 export const RECALL_MODES = ['today', 'frozen', 'penalty'] as const;
 export type RecallMode = (typeof RECALL_MODES)[number];
@@ -163,6 +167,8 @@ export function settingsProblems(env: Env): string[] {
   const mode = env.RECALL_MODE?.trim();
   if (mode && !(RECALL_MODES as readonly string[]).includes(mode))
     out.push(`RECALL_MODE=${JSON.stringify(mode)} must be one of ${RECALL_MODES.join(', ')}`);
+  const trial = trialProblem(env.RECALL_TRIAL);
+  if (trial) out.push(trial);
   if (!out.length) {
     const lo = envNumber(env, 'MIN_PRICE_USD', 1);
     const hi = envNumber(env, 'MAX_PRICE_USD', 50);

@@ -6,7 +6,7 @@ import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
-import type { Metrics, RecallOverlap } from '../world/metrics.js';
+import { goalChangesKey, movesKey, placeMomentsKey, recallModeKey, type Metrics, type RecallOverlap } from '../world/metrics.js';
 import type { PrivateWords } from '../world/privacy.js';
 import { projectsLine } from '../world/projects.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
@@ -395,6 +395,10 @@ export class Brain {
       memories.map((m) => m.id),
       now,
     );
+    // The recall trial's per-day record (#367): which mode this moment's recall ran under (only while a trial is set), and
+    // where the moment was spent. Counts only.
+    if (this.memory.recallSettings.trial) this.metrics?.bump(recallModeKey(this.being, this.memory.modeAt(now)), now);
+    this.metrics?.bump(placeMomentsKey(this.being, a.locationId), now);
 
     const mode: ThinkingMode = a.thinkingMode;
     const d = await this.call(
@@ -443,6 +447,7 @@ export class Brain {
       d.calls.slice(0, this.opts.maxActionsPerMoment).map((c) => c.name),
     );
     for (const call of d.calls.slice(0, this.opts.maxActionsPerMoment)) {
+      const goalBefore = a.goal;
       const r = executeAction(
         {
           world: this.world,
@@ -459,6 +464,8 @@ export class Brain {
         },
         call,
       );
+      if (r.ok && call.name === 'move_to') this.metrics?.bump(movesKey(this.being), now); // it refuses a move to where it is
+      if (call.name === 'set_goal' && a.goal !== goalBefore) this.metrics?.bump(goalChangesKey(this.being), now);
       this.lastResults.push(`${call.name}: ${r.ok ? '' : 'failed: '}${r.result}`);
       traced.push(traceCall(call.name, call.input, r.ok, r.result));
       countDone(tally, call.name, r.ok);

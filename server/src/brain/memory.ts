@@ -3,6 +3,8 @@
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { indexMemories, memoryIndex, ofBeing, type DB } from '../db.js';
 import { envNumber, RECALL_MODES, SettingsError, type RecallMode } from '../settings.js';
+import { dayOf } from '../world/digest.js';
+import { makeTrial, parseTrial, trialModeOn, type RecallTrial } from './recall-trial.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
 
@@ -112,20 +114,32 @@ export interface RecallSettings {
   penalty: number;
   /** How many recalls back the penalty looks (penalty mode only). */
   window: number;
+  /**
+   * A pre-registered trial (RECALL_TRIAL, #367): inside its window each day's mode comes from its randomised calendar
+   * (penalty days use the penalty and window above), and `mode` applies outside it. Unset: no trial.
+   */
+  trial?: RecallTrial;
 }
 
 /** Today's recall, unchanged. */
 export const DEFAULT_RECALL: RecallSettings = { mode: 'today', penalty: 0.5, window: 5 };
 
-/** RECALL_MODE, RECALL_PENALTY and RECALL_PENALTY_WINDOW; unset, today's recall. */
+/** RECALL_MODE, RECALL_PENALTY, RECALL_PENALTY_WINDOW and RECALL_TRIAL; unset, today's recall. */
 export function recallSettingsFromEnv(env: Record<string, string | undefined>): RecallSettings {
   const mode = env.RECALL_MODE?.trim() || DEFAULT_RECALL.mode;
   if (!(RECALL_MODES as readonly string[]).includes(mode))
     throw new SettingsError(`RECALL_MODE=${JSON.stringify(mode)} must be one of ${RECALL_MODES.join(', ')}`);
+  let plan;
+  try {
+    plan = parseTrial(env.RECALL_TRIAL);
+  } catch (e) {
+    throw new SettingsError((e as Error).message);
+  }
   return {
     mode: mode as RecallMode,
     penalty: envNumber(env, 'RECALL_PENALTY', DEFAULT_RECALL.penalty),
     window: envNumber(env, 'RECALL_PENALTY_WINDOW', DEFAULT_RECALL.window),
+    ...(plan ? { trial: makeTrial(plan) } : {}),
   };
 }
 
@@ -219,15 +233,26 @@ export class Memory {
       .run(now, why, id);
   }
 
+  /**
+   * The mode recall runs under at a time: inside a trial's window the mode its calendar gives that local day (so it
+   * switches at midnight, with no restart), otherwise RECALL_MODE.
+   */
+  modeAt(now = Date.now()): RecallMode {
+    const { trial, mode } = this.recallSettings;
+    return (trial && trialModeOn(trial, dayOf(now))) || mode;
+  }
+
   /** Top-k memories for a query; marks them as accessed (unless recall is frozen). */
   recall(query: string, k: number, now = Date.now()): MemoryRow[] {
     const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${candidate(this.mine)}`).all() as MemoryRow[];
-    const { mode, penalty, window } = this.recallSettings;
+    const { penalty, window } = this.recallSettings;
+    const mode = this.modeAt(now);
     const top =
       mode === 'penalty'
         ? chooseRecall(rows, this.relevance(query), now, k, { recent: new Set(this.recentRecalls.flat()), penalty })
         : chooseRecall(rows, this.relevance(query), now, k);
-    if (mode === 'penalty') this.recentRecalls = [...this.recentRecalls, top.map((m) => m.id)].slice(-window);
+    // Outside penalty mode nothing is held back, and a penalty day starts with a clean slate.
+    this.recentRecalls = mode === 'penalty' ? [...this.recentRecalls, top.map((m) => m.id)].slice(-window) : [];
     if (mode !== 'frozen') {
       const touch = this.db.prepare(`UPDATE memories SET last_accessed = ? WHERE id = ? AND ${this.mine}`);
       for (const m of top) touch.run(now, m.id);
