@@ -14,6 +14,8 @@ const STATUS_WORDS: Record<string, string> = {
   applied: 'live in the store',
   rejected: 'declined',
   declined: 'declined',
+  active: 'in use',
+  retired: 'switched off',
 };
 /** A stored status in plain words. */
 export const status = (s: string) => STATUS_WORDS[s] ?? s.replace(/_/g, ' ');

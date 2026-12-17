@@ -4,7 +4,7 @@ import { esc, when } from './format';
 import type { Moment } from './types';
 
 const MOMENT_LABEL: Record<Moment['kind'], string> = {
-  moment: 'A moment',
+  moment: 'It woke and acted',
   reflection: 'A reflection',
   tidy: 'Its nightly tidy of its memory',
 };
@@ -19,12 +19,12 @@ export function momentCard(m: Moment): string {
     .map((c) => `<p class="fail-line">${esc(c.name)} failed: ${esc(c.result)}</p>`)
     .join('');
   const detail = m.calls.length
-    ? `<details><summary>Arguments and results</summary><pre>${m.calls.map((c) => `${esc(c.name)} ${esc(c.args)}\n  → ${c.ok ? '' : 'failed: '}${esc(c.result)}`).join('\n')}</pre></details>`
+    ? `<details><summary>Details</summary><pre>${m.calls.map((c) => `${esc(c.name)} ${esc(c.args)}\n  → ${c.ok ? '' : 'failed: '}${esc(c.result)}`).join('\n')}</pre></details>`
     : '';
   return (
-    `<div class="post"><p class="meta">${MOMENT_LABEL[m.kind] ?? 'A moment'}, ${when(m.at)}, ${esc(m.mode)} on ${esc(m.model)}, ${smallUsd(m.costUsd)}.</p>` +
+    `<div class="post"><p class="meta">${MOMENT_LABEL[m.kind] ?? MOMENT_LABEL.moment}, ${when(m.at)}, ${smallUsd(m.costUsd)}. <small class="ref">${esc(m.mode)} on ${esc(m.model)}</small></p>` +
     (m.thought ? `<p class="text">${esc(m.thought)}</p>` : '') +
-    (chips ? `<div class="row">${chips}</div>` : '<p class="meta">No tool calls.</p>') +
+    (chips ? `<div class="row">${chips}</div>` : '<p class="meta">It took no actions.</p>') +
     failures +
     detail +
     '</div>'
@@ -34,4 +34,4 @@ export function momentCard(m: Moment): string {
 export const momentsList = (moments: Moment[], failedOnly: boolean) =>
   moments.length
     ? moments.map(momentCard).join('')
-    : `<p class="meta">${failedOnly ? 'No failed calls in the last 14 days.' : 'No moments recorded yet.'}</p>`;
+    : `<p class="meta">${failedOnly ? 'Nothing it tried failed in the last 14 days.' : 'Nothing recorded yet.'}</p>`;

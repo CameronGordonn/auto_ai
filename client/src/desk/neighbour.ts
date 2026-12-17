@@ -8,7 +8,7 @@ export function neighbourLine(n: NeighbourInfo): string {
   const who = n.body?.identity.name || 'The neighbour';
   const where = n.public ? 'visible on the island' : 'shown only to you';
   return !n.born
-    ? `${n.enabled ? 'Not born yet: it chooses its name and body in its first moment.' : 'Switched off and never born.'}`
+    ? `${n.enabled ? 'It has not arrived yet: it will choose its own name and look the first time it wakes.' : 'Switched off, and it has never arrived.'}`
     : `${esc(who)} is ${esc(n.body?.mode ?? '')} at ${esc(n.body?.locationId ?? '')}, ${where}${n.enabled ? '' : ' (switched off)'}. ` +
         (n.wallet
           ? `Its wallet holds ${usd(n.wallet.balance)}; today ${usd(n.wallet.spentToday)} of its ${usd(n.wallet.dailyCap)} limit. `

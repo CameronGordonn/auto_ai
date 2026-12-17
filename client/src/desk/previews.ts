@@ -6,7 +6,7 @@ import type { Proposal } from './types';
 
 /** A membership or tip jar has no files, so its preview is a sentence. */
 export const giftPreview = (p: Pick<Proposal, 'kind' | 'priceUsd'>) =>
-  `<p class="offer">${p.kind === 'membership' ? `A monthly gift of ${usd(p.priceUsd)}` : `A one-off gift, from ${usd(p.priceUsd)}`}. No files: supporters get only thanks, and the gateway adds a note that it is not an investment.</p>`;
+  `<p class="offer">${p.kind === 'membership' ? `A monthly gift of ${usd(p.priceUsd)}` : `A one-off gift, from ${usd(p.priceUsd)}`}. No files: supporters get only thanks, and a note is added saying it is not an investment.</p>`;
 
 export const textThumb = (title: string) => `<div class="text-thumb">${esc(title)}</div>`;
 export const imageThumb = (id: number) => `<img src="/api/artifacts/${id}/art.svg" alt="" />`;

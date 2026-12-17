@@ -126,7 +126,9 @@ describe('release cards', () => {
     expect(html).toContain('<p>PREVIEW</p>');
     expect(html).toContain('<p>ACTIONS</p>');
     expect(html).toContain('Tower Light');
-    expect(html).toContain(`Proposed ${when(NOW)}, proposal 41.`);
+    expect(html).toContain(`Proposed ${when(NOW)}.`);
+    expect(html).toContain('<small class="ref">Work 7, release 41</small>');
+    expect(html).not.toContain('proposal 41');
   });
 
   it('offer Approve and Decline while a release waits, and a note to the being', () => {
@@ -141,15 +143,21 @@ describe('release cards', () => {
     const work = listingActions(proposal({ status: 'awaiting_listing', note: 'saved as a draft' }));
     expect(work).toContain('Saved as a draft');
     expect(work).toContain('href="/api/artifacts/7/art.png" download="work-7.png"');
-    expect(work).toContain('Text of work 7');
+    expect(work).toContain('>Read the text</a>');
+    expect(work).toContain('>Download the picture</a>');
+    expect(work).toContain('<label class="field"><span>Listing address');
+    expect(work).toContain('<label class="field"><span>Gumroad product id');
+    expect(work).toContain("I've listed it</button>");
+    expect(work).not.toContain('placeholder="Gumroad');
     expect(work).toContain('class="url"');
     expect(work).toContain('class="product"');
     expect(work).toContain('data-act="listed"');
     expect(work).not.toContain('data-act="approve"');
     const bundle = listingActions(proposal({ kind: 'bundle', artifactIds: [4, 5] }));
-    expect(bundle).toContain('Picture of work 4');
-    expect(bundle).toContain('Picture of work 5');
-    expect(listingActions(proposal({ kind: 'membership' }))).not.toContain('Picture of work');
+    expect(bundle).toContain('>Download picture 1</a>');
+    expect(bundle).toContain('>Download picture 2</a>');
+    expect(bundle).toContain('/api/artifacts/5/text');
+    expect(listingActions(proposal({ kind: 'membership' }))).not.toContain('Download');
   });
 
   it('escape the saved note that explains why a listing is still open', () => {
@@ -157,8 +165,8 @@ describe('release cards', () => {
   });
 
   it('say so when nothing waits', () => {
-    expect(reviewList([], [])).toBe('<p class="meta">Nothing to review.</p>');
-    expect(listingList([], [])).toBe('<p class="meta">Nothing to list.</p>');
+    expect(reviewList([], [])).toBe('<p class="meta">No releases are waiting for review.</p>');
+    expect(listingList([], [])).toBe('<p class="meta">No listings to finish.</p>');
   });
 
   it('pair each card with its own preview', () => {
@@ -223,8 +231,8 @@ describe('new words for live listings', () => {
   });
 
   it('say so when none waits, and fold nothing when none is decided', () => {
-    expect(descriptionsList([change({ status: 'applied' })])).toContain('No new words to review.');
-    expect(descriptionsList([])).toBe('<p class="meta">No new words to review.</p>');
+    expect(descriptionsList([change({ status: 'applied' })])).toContain('No new descriptions to review.');
+    expect(descriptionsList([])).toBe('<p class="meta">No new descriptions to review.</p>');
     expect(descriptionsList([change()])).not.toContain('<details>');
   });
 });
@@ -240,20 +248,20 @@ describe('ability cards', () => {
     shows(abilityCard(ability({ being: 'neighbour', beingName: EVIL })));
   });
 
-  it('offer Approve for a ritual and "Accept (will build)" for a request while pending', () => {
+  it('offer Approve for a routine and "Accept: a developer will build it" for a request while pending', () => {
     expect(abilityButtons({ kind: 'ritual', status: 'pending' })).toBe(
       '<button class="go" data-ability="approve">Approve</button><button data-ability="decline">Decline</button>',
     );
     expect(abilityButtons({ kind: 'request', status: 'pending' })).toBe(
-      '<button class="go" data-ability="approve">Accept (will build)</button><button data-ability="decline">Decline</button>',
+      '<button class="go" data-ability="approve">Accept: a developer will build it</button><button data-ability="decline">Decline</button>',
     );
   });
 
-  it('offer Mark built once accepted, Retire once active, and nothing after', () => {
+  it('offer Mark as built once accepted, Switch it off once in use, and nothing after', () => {
     expect(abilityButtons({ kind: 'request', status: 'accepted' })).toBe(
-      '<button class="go" data-ability="built">Mark built</button><button data-ability="decline">Decline</button>',
+      '<button class="go" data-ability="built">Mark as built</button><button data-ability="decline">Decline</button>',
     );
-    expect(abilityButtons({ kind: 'ritual', status: 'active' })).toBe('<button data-ability="retire">Retire</button>');
+    expect(abilityButtons({ kind: 'ritual', status: 'active' })).toBe('<button data-ability="retire">Switch it off</button>');
     for (const s of ['declined', 'retired', 'built', 'whatever']) expect(abilityButtons({ kind: 'ritual', status: s })).toBe('');
     expect(abilityCard(ability({ status: 'declined' }))).not.toContain('class="note"');
     expect(abilityCard(ability({ status: 'active' }))).toContain('class="note"');
@@ -262,6 +270,10 @@ describe('ability cards', () => {
   it('show the steps and use count of a ritual only', () => {
     const ritual = abilityCard(ability({ uses: 3 }));
     expect(ritual).toContain('1. move_to');
+    expect(ritual).toContain('<details><summary>Its steps</summary><pre>1. move_to');
+    expect(ritual).toContain('A routine it made from things it can already do');
+    expect(abilityCard(ability({ kind: 'request' }))).toContain('which a developer would have to build');
+    expect(ritual).toContain('<small class="ref">Ability 3</small>');
     expect(ritual).toContain('used 3 times');
     expect(abilityCard(ability({ uses: 1 }))).toContain('used once');
     const request = abilityCard(ability({ kind: 'request' }));
@@ -276,14 +288,14 @@ describe('ability cards', () => {
       ability({ id: 3, status: 'active' }),
       ability({ id: 4, status: 'declined' }),
     ]);
-    expect(html.indexOf('data-ability-id="2"')).toBeLessThan(html.indexOf('<details>'));
-    expect(html.indexOf('<details>')).toBeLessThan(html.indexOf('data-ability-id="3"'));
+    expect(html.indexOf('data-ability-id="2"')).toBeLessThan(html.indexOf('<summary>Show'));
+    expect(html.indexOf('<summary>Show')).toBeLessThan(html.indexOf('data-ability-id="3"'));
     expect(html).toContain('<summary>Show two decided abilities</summary>');
   });
 
   it('say so when no request waits', () => {
-    expect(abilitiesList([])).toBe('<p class="meta">No requests waiting.</p>');
-    expect(abilitiesList([ability({ status: 'active' })])).toContain('No requests waiting.');
+    expect(abilitiesList([])).toBe('<p class="meta">It has asked for nothing new right now.</p>');
+    expect(abilitiesList([ability({ status: 'active' })])).toContain('asked for nothing new');
   });
 });
 
@@ -296,7 +308,7 @@ describe('history', () => {
     ]);
     expect(html).not.toContain('WAITING');
     expect(html).not.toContain('TOLIST');
-    expect(html).toContain('Gone, proposal 3: declined. Not now.');
+    expect(html).toContain('Gone: declined. Not now.');
     expect(html).toContain('<a href="https://x.test/a?b=1&amp;c=2" rel="noopener" target="_blank">See the listing</a>');
     shows(historyList([proposal({ status: 'applied', title: EVIL })]));
     shows(historyList([proposal({ status: 'applied', note: EVIL })]));
@@ -324,7 +336,7 @@ describe('the line at the top of the desk', () => {
     const words = [change({ id: 1 }), change({ id: 2, status: 'applied' })];
     const abilities = [ability({ id: 1 }), ability({ id: 2, status: 'accepted' }), ability({ id: 3, status: 'active' })];
     expect(waitingSentence(all, words, abilities, true)).toBe(
-      'Waiting for you: two releases to review, one new listing description, one listing to finish, one ability request and a monthly top-up.',
+      'Waiting for you: two releases to review, one new shop description, one listing to finish, one thing it asked for and a monthly top-up.',
     );
   });
 
@@ -375,8 +387,8 @@ describe('wallet and tip jar', () => {
   });
 
   it('says whether phone alerts are on', () => {
-    expect(alertsLine(true)).toBe('Phone alerts: on (ntfy).');
-    expect(alertsLine(false)).toMatch(/^Phone alerts: off\./);
+    expect(alertsLine(true)).toBe('Phone alerts are on.');
+    expect(alertsLine(false)).toMatch(/^Phone alerts are off\. <a href="#setup" data-open-setup>/);
   });
 });
 
@@ -391,8 +403,8 @@ describe('the neighbour', () => {
   };
 
   it('says whether it is unborn, switched off or alive', () => {
-    expect(neighbourLine({ born: false, enabled: false })).toBe('Switched off and never born.');
-    expect(neighbourLine({ born: false, enabled: true })).toMatch(/^Not born yet/);
+    expect(neighbourLine({ born: false, enabled: false })).toBe('Switched off, and it has never arrived.');
+    expect(neighbourLine({ born: false, enabled: true })).toMatch(/^It has not arrived yet/);
     expect(neighbourLine(born)).toBe(
       'Ilo is awake at hill, visible on the island. Its wallet holds $2.00; today $0.10 of its $1.00 limit. 1 works in its studio, latest “Moss”.',
     );
@@ -463,7 +475,7 @@ describe('social', () => {
         }),
       ),
     ).toBe('Posting as @a on Bluesky, with 2 followers and @… on Mastodon. Ilo posts as @ilo on Bluesky, with 0 followers (paused).');
-    expect(accountsLine(info({ accounts: [] }))).toMatch(/^No accounts configured\./);
+    expect(accountsLine(info({ accounts: [] }))).toMatch(/^No accounts connected yet\. <a href="#setup" data-open-setup>/);
   });
 
   it('escapes handles and being names', () => {
@@ -489,7 +501,7 @@ describe('social', () => {
     const up = postsList([post({ url: 'https://b.test/1' })]);
     expect(up).toContain('data-post="5"');
     expect(up).toContain('<a href="https://b.test/1" target="_blank" rel="noopener">View it</a>');
-    expect(up).toContain('<button data-delete-post>Delete</button>');
+    expect(up).toContain('<button data-delete-post>Delete this post</button>');
     const upNoLink = postsList([post()]);
     expect(upNoLink).toContain('data-delete-post');
     expect(upNoLink).not.toContain('View it');
@@ -598,7 +610,7 @@ describe('moments', () => {
     expect(html).toContain('<span class="chip" title="ok!">look</span>');
     expect(html).toContain('<span class="chip fail" title="rate limited">post</span>');
     expect(html).toContain('<p class="fail-line">post failed: rate limited</p>');
-    expect(html).toContain('<details><summary>Arguments and results</summary>');
+    expect(html).toContain('<details><summary>Details</summary>');
     expect(html).toContain('post {&quot;a&quot;:1}\n  → failed: rate limited');
     expect(html).not.toContain('<p class="fail-line">look');
   });
@@ -618,19 +630,19 @@ describe('moments', () => {
 
   it('say so when there were no calls or no thought, and label each kind', () => {
     const html = momentCard(moment({ thought: '' }));
-    expect(html).toContain('No tool calls.');
+    expect(html).toContain('It took no actions.');
     expect(html).not.toContain('class="text"');
     expect(html).not.toContain('<details>');
-    expect(html).toContain('A moment, ');
+    expect(html).toContain('It woke and acted, ');
     expect(momentCard(moment({ kind: 'reflection' }))).toContain('A reflection, ');
     expect(momentCard(moment({ kind: 'tidy' }))).toContain('Its nightly tidy of its memory, ');
-    expect(momentCard(moment({ kind: 'strange' as Moment['kind'] }))).toContain('A moment, ');
+    expect(momentCard(moment({ kind: 'strange' as Moment['kind'] }))).toContain('It woke and acted, ');
     expect(momentCard(moment({ costUsd: 0.0234 }))).toContain('$0.023.');
   });
 
   it('say so when nothing was recorded, differently when only failures were asked for', () => {
-    expect(momentsList([], false)).toBe('<p class="meta">No moments recorded yet.</p>');
-    expect(momentsList([], true)).toBe('<p class="meta">No failed calls in the last 14 days.</p>');
+    expect(momentsList([], false)).toBe('<p class="meta">Nothing recorded yet.</p>');
+    expect(momentsList([], true)).toBe('<p class="meta">Nothing it tried failed in the last 14 days.</p>');
     expect(momentsList([moment({ id: 1 }), moment({ id: 2 })], false).match(/class="post"/g)).toHaveLength(2);
   });
 });

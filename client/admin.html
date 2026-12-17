@@ -66,6 +66,23 @@
       :root { --warn: #9c2f1f; }
       @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --warn: #f2a08c; } }
       :root[data-theme='dark'] { --warn: #f2a08c; }
+      /* A labelled input: the label sits above it. */
+      .field { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--muted); }
+      .field input, .field select { font-size: 16px; }
+      .field.grow { flex: 1; min-width: 260px; }
+      small.ref { color: var(--muted); font-size: 12px; }
+      /* The message bar: results and errors, in place of browser pop-ups. It stays in view while the page scrolls. */
+      .bar { position: sticky; top: 0; z-index: 5; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--foam); color: var(--ink); }
+      .bar:empty { display: block; margin: 0; padding: 0; border: 0; height: 0; overflow: hidden; }
+      .bar.bar-error { border-color: var(--warn); border-width: 2px; color: var(--warn); font-weight: 600; }
+      .bar button { margin-left: 8px; font-size: 14px; }
+      /* "Are you sure?" and the delete form, in the place of the button they replace. */
+      .sure { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .sure-form { align-items: flex-end; }
+      /* The one box for server settings: collapsed, at the very bottom. */
+      #setup { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
+      #setup code { font-size: 13px; }
+      #setup li { margin: 4px 0; }
       @media (max-width: 600px) {
         main { padding-top: 22px; }
         .lede { font-size: 28px; }
@@ -76,61 +93,62 @@
   <body>
     <main>
       <h1>Keeper's desk</h1>
-      <p id="waiting" class="lede">Unlock the desk to see what is waiting for you.</p>
+      <h2 id="waiting" class="lede">Unlock the desk to see what is waiting for you.</h2>
+      <div id="bar" class="bar" role="status" aria-live="polite"></div>
       <p class="sub">Shop releases wait here for your approval. Social posts go out on their own within fixed rules; you can pause them or take any down. The being can't move money or see any password.</p>
       <form id="login"><label class="sr-only" for="token">Admin token</label><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
         <section><h2>Waiting for review</h2><div id="pending"></div></section>
-        <section id="descriptions-section" hidden><h2>New words for live listings</h2><p class="note-line">Approving changes the listing on the store straight away. The closing note about the work being AI-made stays.</p><div id="descriptions"></div></section>
-        <section><h2>Approved for the shop: finish these listings</h2><p class="note-line">Only shows works that weren't listed automatically: Gumroad isn't configured, or it saved them as drafts.</p><div id="listing"></div></section>
+        <section id="descriptions-section" hidden><h2>New descriptions for items in the shop</h2><p class="note-line">Approving changes the item on the store straight away. The closing note about the work being AI-made stays.</p><div id="descriptions"></div></section>
+        <section><h2>Approved: now list these on Gumroad yourself</h2><p class="note-line">These were approved but could not be listed automatically (Gumroad isn't connected yet, or it saved them as drafts). For each one: make the product on Gumroad by hand, using the picture and text offered below, then paste its web address and its Gumroad product id and press “I've listed it”.</p><div id="listing"></div></section>
         <section>
-          <h2>Abilities it asked for</h2>
-          <p class="note-line">Rituals combine actions it already has. Requests ask for something new: if you accept one, a developer builds it, then you mark it built.</p>
+          <h2>Things it asked to be able to do</h2>
+          <p class="note-line">A routine is a new sequence it made from things it can already do: approve it and it can use it. A request is for something new it cannot do yet: if you accept one, a developer builds it, then you mark it as built here.</p>
           <div id="abilities"></div>
         </section>
         <section>
           <h2>Talk to it</h2>
           <form id="tell" class="row">
-            <input id="tell-text" maxlength="600" style="flex:1;min-width:260px" placeholder="A message from you, its keeper. It hears it like anything else, and decides what to do." />
+            <label class="field grow" for="tell-text"><span>A message from you, its keeper. It hears it like anything else, and decides what to do.</span><input id="tell-text" maxlength="600" /></label>
             <label class="check"><input id="tell-wake" type="checkbox" /> Wake it if it's asleep</label>
             <button class="go">Send</button>
           </form>
         </section>
         <section>
           <h2>Visitors' chat</h2>
-          <p class="note-line">What visitors said on the island, newest first. Every visitor sees these lines in the stream. Hide one (a troll, a slur, spam) and it leaves every open page and the backlog new visitors get. The being has still heard it.</p>
+          <p class="note-line">What visitors said on the island, newest first. Every visitor sees these lines on the island. Hide one (a troll, a slur, spam) and it disappears for everyone, including people who arrive later. The being has still heard it.</p>
           <div id="chats"></div>
         </section>
         <section>
           <h2>Wallet</h2>
           <p id="wallet-line"></p>
-          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send a test alert</button></p>
+          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send a test alert to my phone</button></p>
           <form id="credit" class="row">
-            <select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select>
-            <input id="amount" type="number" min="0.01" max="500" step="0.01" placeholder="Amount (USD)" />
-            <input id="note" placeholder="Note (optional)" />
+            <label class="field" for="credit-kind"><span>What kind</span><select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select></label>
+            <label class="field" for="amount"><span>Amount (USD)</span><input id="amount" type="number" min="0.01" max="500" step="0.01" /></label>
+            <label class="field" for="note"><span>Note (optional)</span><input id="note" /></label>
             <button class="go">Add to wallet</button>
           </form>
           <p class="note-line">Top-ups count toward its balance but not toward what it has earned. Match them with the remaining credit in the Anthropic console.</p>
-          <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button><span id="poll-result" class="meta"></span></div>
+          <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button></div>
         </section>
         <section id="neighbour-section" hidden>
           <h2>The neighbour</h2>
           <p id="neighbour-line"></p>
           <div id="neighbour-journal" class="meta"></div>
           <form id="neighbour-credit" class="row">
-            <input id="neighbour-amount" type="number" min="0.01" max="500" step="0.01" placeholder="Top-up (USD)" />
+            <label class="field" for="neighbour-amount"><span>Top-up (USD)</span><input id="neighbour-amount" type="number" min="0.01" max="500" step="0.01" /></label>
             <button class="go">Add to its wallet</button>
           </form>
-          <p class="note-line">Its own wallet and daily cap, under the island's. Its shop listings wait under Proposals; its own social accounts, once you add BEING_NEIGHBOUR_BLUESKY_HANDLE + BEING_NEIGHBOUR_BLUESKY_APP_PASSWORD and/or BEING_NEIGHBOUR_MASTODON_URL + BEING_NEIGHBOUR_MASTODON_TOKEN to .env, post under Social. ENABLE_NEIGHBOUR and NEIGHBOUR_PUBLIC switch it off or off the public site.</p>
+          <p class="note-line">Its own wallet and daily limit, under the island's. Its shop releases wait under “Waiting for review”, and its posts, once it has its own accounts, appear under “Social”. <a href="#setup" data-open-setup>How to connect its accounts or switch it off</a>.</p>
         </section>
         <section>
           <h2>Tip jar</h2>
           <p id="tipjar-state"></p>
           <form id="tipjar" class="row" hidden>
-            <input id="tj-title" maxlength="80" value="Keep Murmel thinking" placeholder="Title" />
-            <input id="tj-desc" maxlength="1000" style="flex:1;min-width:260px" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." placeholder="Description" />
-            <input id="tj-min" type="number" min="1" max="10" step="1" value="1" style="width:70px" title="Minimum tip (USD)" />
+            <label class="field" for="tj-title"><span>Title</span><input id="tj-title" maxlength="80" value="Keep Murmel thinking" /></label>
+            <label class="field grow" for="tj-desc"><span>Description</span><input id="tj-desc" maxlength="1000" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." /></label>
+            <label class="field" for="tj-min"><span>Smallest tip (USD)</span><input id="tj-min" type="number" min="1" max="10" step="1" value="1" style="width:90px" /></label>
             <button class="go">Open tip jar</button>
           </form>
         </section>
@@ -145,13 +163,25 @@
           <div id="social-mentions"></div>
         </section>
         <section>
-          <h2>Moments</h2>
-          <p class="note-line">What it thought and which tools it called, newest first, kept for 14 days. Only you see this: it can quote visitors and mentions.</p>
+          <h2>What it has been doing</h2>
+          <p class="note-line">What it thought and did each time it woke, newest first, kept for 14 days. Only you see this: it can quote visitors and mentions.</p>
           <p id="moments-summary" class="meta"></p>
-          <label class="check"><input id="moments-failed" type="checkbox" /> Only moments where a tool call failed</label>
+          <label class="check"><input id="moments-failed" type="checkbox" /> Only times when something it tried failed</label>
           <div id="moments"></div>
         </section>
         <section><h2>History</h2><div id="history"></div></section>
+        <details id="setup">
+          <summary>Setting up</summary>
+          <p class="note-line">Connecting an account or a service is done once, by whoever looks after the server, in the server's <code>.env</code> settings file. Restart the server afterwards. The desk never shows or changes these values.</p>
+          <ul class="note-line">
+            <li>Bluesky posting: <code>BLUESKY_HANDLE</code> and <code>BLUESKY_APP_PASSWORD</code>.</li>
+            <li>Mastodon posting: <code>MASTODON_URL</code> and <code>MASTODON_TOKEN</code>.</li>
+            <li>Gumroad shop and sales: <code>GUMROAD_TOKEN</code>.</li>
+            <li>Phone alerts: <code>NTFY_TOPIC</code>.</li>
+            <li>The neighbour's own accounts: <code>BEING_NEIGHBOUR_BLUESKY_HANDLE</code> with <code>BEING_NEIGHBOUR_BLUESKY_APP_PASSWORD</code>, and/or <code>BEING_NEIGHBOUR_MASTODON_URL</code> with <code>BEING_NEIGHBOUR_MASTODON_TOKEN</code>.</li>
+            <li>Switch the neighbour off: <code>ENABLE_NEIGHBOUR</code>. Keep it off the public site: <code>NEIGHBOUR_PUBLIC</code>.</li>
+          </ul>
+        </details>
       </div>
     </main>
     <script type="module" src="/src/admin.ts"></script>

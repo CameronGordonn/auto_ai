@@ -1,5 +1,6 @@
 // The keeper's desk: login, fetching and wiring events. The HTML itself is built by the pure modules in desk/.
-import { momentsLine } from './desk-words';
+import { count, doneLine, momentsLine } from './desk-words';
+import { status } from './desk/format';
 import { $, api, hasToken, markKeeperDevice, setToken } from './desk/api';
 import { abilitiesList, descriptionsList, historyList, listingList, reviewList, waitingSentence } from './desk/cards';
 import { momentsList } from './desk/moments';
@@ -7,7 +8,20 @@ import { neighbourJournal, neighbourLine } from './desk/neighbour';
 import { preview } from './desk/previews';
 import { accountsLine, chatsList, mentionsList, mutedLine, pauseButton, postsList } from './desk/social';
 import type { Ability, Chat, DescriptionChange, MentionRow, Moment, NeighbourInfo, Proposal, SocialInfo, WalletInfo } from './desk/types';
+import { deletePostHtml, questions } from './desk/confirm';
+import { askInPlace, askWithForm, openSetup, say, sayError } from './desk/ui';
 import { alertsLine, openTipJar, tipJarLine, topUpDue as walletTopUpDue, walletLine } from './desk/wallet';
+
+/** Run an action; say what it did (or what went wrong). A button that started it is free again if it failed. */
+async function attempt(run: () => Promise<string | void>, btn?: HTMLButtonElement) {
+  try {
+    const done = await run();
+    if (done) say(done);
+  } catch (err) {
+    sayError(err);
+    if (btn) btn.disabled = false;
+  }
+}
 
 async function render() {
   const all = await api<Proposal[]>('/api/admin/proposals');
@@ -38,30 +52,26 @@ document.addEventListener('click', async (e) => {
   if (describeBtn) {
     const el = describeBtn.closest('[data-description-id]') as HTMLElement;
     describeBtn.disabled = true;
-    try {
+    await attempt(async () => {
       await api(`/api/admin/descriptions/${el.dataset.descriptionId}/${describeBtn.dataset.describe}`, {
         note: (el.querySelector('.note') as HTMLInputElement)?.value ?? '',
       });
+      say(doneLine('description', describeBtn.dataset.describe!));
       await render();
-    } catch (err) {
-      alert((err as Error).message);
-      describeBtn.disabled = false;
-    }
+    }, describeBtn);
     return;
   }
   const abilityBtn = (e.target as HTMLElement).closest('button[data-ability]') as HTMLButtonElement | null;
   if (abilityBtn) {
     const el = abilityBtn.closest('[data-ability-id]') as HTMLElement;
     abilityBtn.disabled = true;
-    try {
+    await attempt(async () => {
       await api(`/api/admin/abilities/${el.dataset.abilityId}/${abilityBtn.dataset.ability}`, {
         note: (el.querySelector('.note') as HTMLInputElement)?.value ?? '',
       });
+      say(doneLine('ability', abilityBtn.dataset.ability!));
       await render();
-    } catch (err) {
-      alert((err as Error).message);
-      abilityBtn.disabled = false;
-    }
+    }, abilityBtn);
     return;
   }
   const btn = (e.target as HTMLElement).closest('button[data-act]') as HTMLButtonElement | null;
@@ -70,18 +80,16 @@ document.addEventListener('click', async (e) => {
   const id = cardEl.dataset.id;
   const act = btn.dataset.act!;
   btn.disabled = true;
-  try {
+  await attempt(async () => {
     if (act === 'listed')
       await api(`/api/admin/proposals/${id}/listed`, {
         url: (cardEl.querySelector('.url') as HTMLInputElement).value,
         product_id: (cardEl.querySelector('.product') as HTMLInputElement).value,
       });
     else await api(`/api/admin/proposals/${id}/${act}`, { note: (cardEl.querySelector('.note') as HTMLInputElement)?.value ?? '' });
+    say(doneLine('release', act));
     await render();
-  } catch (err) {
-    alert((err as Error).message);
-    btn.disabled = false;
-  }
+  }, btn);
 });
 
 $('login').addEventListener('submit', async (e) => {
@@ -91,7 +99,7 @@ $('login').addEventListener('submit', async (e) => {
     await render();
     markKeeperDevice();
   } catch (err) {
-    alert((err as Error).message);
+    sayError(err);
   }
 });
 
@@ -99,16 +107,16 @@ $('credit').addEventListener('submit', async (e) => {
   e.preventDefault();
   const amount = Number(($('amount') as HTMLInputElement).value);
   const kind = ($('credit-kind') as HTMLSelectElement).value;
-  if (!confirm(`Add $${amount.toFixed(2)} to its wallet as ${kind === 'support' ? 'monthly support' : 'income'}?`)) return;
-  try {
-    const r = await api<{ balance: number }>('/api/admin/credit', { amount, kind, note: ($('note') as HTMLInputElement).value });
-    alert(`Wallet balance is now $${r.balance.toFixed(2)}`);
-    ($('amount') as HTMLInputElement).value = '';
-    ($('note') as HTMLInputElement).value = '';
-    await render();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+  const submit = (e.target as HTMLFormElement).querySelector('button.go') as HTMLButtonElement;
+  askInPlace(submit, questions.topUp(amount, kind), () =>
+    attempt(async () => {
+      const r = await api<{ balance: number }>('/api/admin/credit', { amount, kind, note: ($('note') as HTMLInputElement).value });
+      say(`Wallet balance is now $${r.balance.toFixed(2)}.`);
+      ($('amount') as HTMLInputElement).value = '';
+      ($('note') as HTMLInputElement).value = '';
+      await render();
+    }),
+  );
 });
 
 async function renderWallet(all: Proposal[]): Promise<boolean> {
@@ -123,16 +131,14 @@ async function renderWallet(all: Proposal[]): Promise<boolean> {
 
 $('tell').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try {
+  await attempt(async () => {
     const r = await api<{ woke: boolean }>('/api/admin/tell', {
       text: ($('tell-text') as HTMLInputElement).value,
       wake: ($('tell-wake') as HTMLInputElement).checked,
     });
-    alert(r.woke ? 'Sent. It is waking up to hear it.' : 'Sent.');
     ($('tell-text') as HTMLInputElement).value = '';
-  } catch (err) {
-    alert((err as Error).message);
-  }
+    return r.woke ? 'Sent. It is waking up to hear it.' : 'Sent.';
+  });
 });
 
 async function renderNeighbour() {
@@ -145,46 +151,45 @@ async function renderNeighbour() {
 
 $('neighbour-credit').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try {
+  await attempt(async () => {
     const amount = Number(($('neighbour-amount') as HTMLInputElement).value);
     await api('/api/admin/credit?being=neighbour', { amount });
     ($('neighbour-amount') as HTMLInputElement).value = '';
     await renderNeighbour();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+    return `Added $${amount.toFixed(2)} to its wallet.`;
+  });
 });
 
 async function renderAlerts() {
   const r = await api<{ enabled: boolean }>('/api/admin/alerts');
-  $('alerts-state').textContent = alertsLine(r.enabled);
+  $('alerts-state').innerHTML = alertsLine(r.enabled);
   $('alerts-test').hidden = !r.enabled;
 }
 
 $('alerts-test').addEventListener('click', async () => {
-  try {
+  await attempt(async () => {
     const r = await api<{ sent: boolean }>('/api/admin/alerts/test', {});
-    alert(r.sent ? 'Sent. Check your phone.' : 'ntfy did not accept it; see the server log.');
-  } catch (err) {
-    alert((err as Error).message);
-  }
+    if (!r.sent) throw new Error("the alert service didn't accept it. The server's log will say why");
+    return 'Sent. Check your phone.';
+  });
 });
 
 $('tipjar').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!confirm('Create the tip jar on Gumroad now?')) return;
-  try {
-    const p = await api<Proposal>('/api/admin/support', {
-      kind: 'tip_jar',
-      title: ($('tj-title') as HTMLInputElement).value,
-      description: ($('tj-desc') as HTMLInputElement).value,
-      price_usd: Number(($('tj-min') as HTMLInputElement).value),
-    });
-    alert(p.status === 'failed' ? `The store refused: ${p.note}` : `Tip jar is ${p.status.replace('_', ' ')}${p.url ? `: ${p.url}` : ''}`);
-    await render();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+  const submit = (e.target as HTMLFormElement).querySelector('button.go') as HTMLButtonElement;
+  askInPlace(submit, questions.tipJar(), () =>
+    attempt(async () => {
+      const p = await api<Proposal>('/api/admin/support', {
+        kind: 'tip_jar',
+        title: ($('tj-title') as HTMLInputElement).value,
+        description: ($('tj-desc') as HTMLInputElement).value,
+        price_usd: Number(($('tj-min') as HTMLInputElement).value),
+      });
+      await render();
+      if (p.status === 'failed') throw new Error(`the store refused it: ${p.note}`);
+      return `Tip jar is ${status(p.status)}${p.url ? `: ${p.url}` : ''}`;
+    }),
+  );
 });
 
 let socialPaused = false;
@@ -209,12 +214,11 @@ document.addEventListener('click', async (e) => {
   const b = (e.target as HTMLElement).closest('button[data-chat]') as HTMLButtonElement | null;
   if (!b) return;
   const hidden = b.dataset.hidden === '1';
-  try {
+  await attempt(async () => {
     await api('/api/admin/chats/hide', { id: Number(b.dataset.chat), hidden });
     await renderChats();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+    return hidden ? 'Hidden for every visitor.' : 'Showing again.';
+  });
 });
 
 async function renderMentions() {
@@ -228,38 +232,35 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const muting = b.dataset.mute !== undefined;
   const handle = (muting ? b.dataset.mute : b.dataset.unmute)!;
-  if (muting && !confirm(`Mute @${handle}? Their mentions won't reach it and it can't reply to them.`)) return;
-  try {
-    await api('/api/admin/social/mute', { handle, muted: muting });
-    await renderMentions();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+  const run = () =>
+    attempt(async () => {
+      await api('/api/admin/social/mute', { handle, muted: muting });
+      await renderMentions();
+      return muting ? `Muted @${handle}.` : `Unmuted @${handle}.`;
+    });
+  if (muting) askInPlace(b, questions.mute(handle), run);
+  else await run();
 });
 
 $('social-pause').addEventListener('click', async () => {
-  try {
+  await attempt(async () => {
     await api('/api/admin/social/pause', { paused: !socialPaused });
     await renderSocial();
-  } catch (err) {
-    alert((err as Error).message);
-  }
+    return socialPaused ? 'Posting is paused.' : 'Posting is on again.';
+  });
 });
 
 document.addEventListener('click', async (e) => {
   const btn = (e.target as HTMLElement).closest('button[data-delete-post]') as HTMLButtonElement | null;
   if (!btn) return;
   const id = (btn.closest('[data-post]') as HTMLElement).dataset.post;
-  const note = prompt('Delete this post from the platform? Optional note to the being:', '');
-  if (note === null) return;
-  btn.disabled = true;
-  try {
-    await api(`/api/admin/social/posts/${id}/delete`, { note });
-    await renderSocial();
-  } catch (err) {
-    alert((err as Error).message);
-    btn.disabled = false;
-  }
+  askWithForm(btn, deletePostHtml(), (note) =>
+    attempt(async () => {
+      await api(`/api/admin/social/posts/${id}/delete`, { note });
+      await renderSocial();
+      return 'Post deleted.';
+    }),
+  );
 });
 
 async function renderMoments() {
@@ -272,18 +273,28 @@ async function renderMoments() {
 }
 
 $('moments-failed').addEventListener('change', () => {
-  renderMoments().catch((err) => alert((err as Error).message));
+  renderMoments().catch(sayError);
 });
 
 $('poll-sales').addEventListener('click', async () => {
-  try {
+  await attempt(async () => {
     const r = await api<{ handled: number; configured: boolean }>('/api/admin/sales/poll', {});
-    $('poll-result').textContent = r.configured
-      ? `${r.handled} new sale or refund event(s) recorded.`
-      : 'Gumroad is not configured (set GUMROAD_TOKEN).';
-  } catch (err) {
-    $('poll-result').textContent = (err as Error).message;
+    if (!r.configured) throw new Error('Gumroad is not connected yet. See "Setting up" at the bottom of this page');
+    return r.handled ? `${count(r.handled, 'new sale or refund', 'new sales or refunds')} recorded.` : 'No new sales or refunds.';
+  });
+});
+
+document.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest('[data-bar-close]')) say('');
+  if (t.closest('[data-open-setup]')) {
+    e.preventDefault();
+    openSetup();
   }
 });
 
-if (hasToken()) render().then(markKeeperDevice, () => ($('login').hidden = false));
+if (hasToken())
+  render().then(markKeeperDevice, (err) => {
+    $('login').hidden = false;
+    sayError(err);
+  });
