@@ -1,4 +1,4 @@
-// Warns the keeper before the server's disk fills (the Docker build cache once filled it and took the island down).
+// Warns the keeper before the server's disk fills (#319): Docker's build cache had quietly grown to 5.9 GB of 15 GB.
 import { statfs } from 'node:fs/promises';
 import type { Alerts } from './alerts.js';
 

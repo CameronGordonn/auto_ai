@@ -1,3 +1,4 @@
+// The server's disk watch (#319): a phone alert, at most once a day, when the disk holding the world is nearly full.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Alerts } from '../server/src/notify/alerts.js';
 import { checkDisk, diskLow } from '../server/src/notify/disk.js';
