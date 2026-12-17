@@ -26,6 +26,19 @@ function runsOf(texts: string[]): Set<string> {
   return runs;
 }
 
+/** Each run of PRIVATE_RUN_WORDS words in these rows, with the earliest time it appears. */
+function firstRuns(rows: Array<Record<string, unknown>>): Map<string, number> {
+  const first = new Map<string, number>();
+  for (const r of rows) {
+    const at = Number(r.at);
+    for (const run of runsOf([String(r.text ?? '')])) {
+      const prev = first.get(run);
+      if (prev === undefined || at < prev) first.set(run, at);
+    }
+  }
+  return first;
+}
+
 /**
  * What the being may not repeat in public. A visitor's name counts as an ordinary word, and is free to use, when the
  * island already used it as a word before that visitor first came: in its own instructions and places (`staticText`),
@@ -125,11 +138,23 @@ export class PrivateWords {
     for (const i of this.world.items.values()) {
       if (i.origin === 'visitor' && i.createdAt >= since) texts.push(`${i.name}. ${i.description ?? ''}`);
     }
-    const notMine = being && isBeingId(being) ? ` AND json_extract(data, '$.from') IS NOT '${being}'` : '';
-    const fromBeings = this.tableRows(`SELECT text FROM events WHERE type IN ('heard', 'received') AND at >= ${since}${notMine}`).map((r) =>
-      String(r.text),
-    );
-    return { visitors: runsOf(texts), beings: runsOf(fromBeings) };
+    const mine = being && isBeingId(being) ? being : null;
+    const notMine = mine ? ` AND json_extract(data, '$.from') IS NOT '${mine}'` : '';
+    const heard = this.tableRows(`SELECT at, text FROM events WHERE type IN ('heard', 'received') AND at >= ${since}${notMine}`);
+    const beings = runsOf(heard.map((r) => String(r.text)));
+    if (mine) {
+      // Words it used itself before it heard them are its own, though the other being said them back to it: the title of
+      // its own poem, quoted by its neighbour, stays its to write about (#323). What it first heard stays the other's.
+      const firstHeard = firstRuns(heard);
+      const ownFirst = firstRuns([
+        ...this.tableRows(
+          `SELECT at, text FROM events WHERE being = '${mine}' AND actor = 'agent' AND type IN ('said', 'journal', 'action') AND at >= ${since}`,
+        ),
+        ...this.tableRows(`SELECT at, title AS text FROM artifacts WHERE being = '${mine}'`),
+      ]);
+      for (const [run, at] of firstHeard) if ((ownFirst.get(run) ?? Infinity) < at) beings.delete(run);
+    }
+    return { visitors: runsOf(texts), beings };
   }
 
   /** Rows of a query, or none if its table doesn't exist in this world (social media may never have been set up). */

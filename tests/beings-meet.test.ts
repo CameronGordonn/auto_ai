@@ -238,6 +238,28 @@ describe('privacy: another being’s words count as a visitor’s for anything s
     expect(journal(NEIGHBOUR).ok).toBe(true);
   });
 
+  it('words it used first stay its own, though the other being says them back to it (#323)', () => {
+    const { app } = island();
+    together(app);
+    const title = 'Not a Drip, Not a Hush, a poem about rain';
+    expect(say(app, MURMEL, `I wrote a poem: ${title}.`, T0).result).toBe('said; Ilo heard you');
+    say(app, NEIGHBOUR, `Murmel told me about ${title}.`, T0 + HOUR + 1);
+    expect(heardBy(app, MURMEL).map((e) => e.text)).toEqual([`Murmel told me about ${title}.`]);
+    const journal = act(app, MURMEL, { name: 'write_journal', input: { text: `Tonight I finished ${title}.` } }, T0 + HOUR + 2);
+    expect(journal).toEqual({ ok: true, result: 'written' });
+  });
+
+  it('saying the other being’s words aloud after hearing them does not make them its own', () => {
+    const { app } = island();
+    together(app);
+    say(app, NEIGHBOUR, RUN, T0);
+    say(app, MURMEL, RUN, T0 + HOUR + 1); // speech on the island stays free
+    expect(act(app, MURMEL, { name: 'write_journal', input: { text: RUN } }, T0 + HOUR + 2)).toEqual({
+      ok: false,
+      result: 'that repeats what another being said near you; its words stay private, so say it in your own words',
+    });
+  });
+
   it('its words never reach the public pages, the digest, the feed or the review', async () => {
     const { app } = island();
     together(app);
