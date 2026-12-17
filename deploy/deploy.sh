@@ -25,6 +25,11 @@ ssh -o BatchMode=yes "$HOST" 'bash -s' <deploy/keep-image.sh
 echo "== build and restart"
 ssh -o BatchMode=yes "$HOST" "cd ~/auto_ai/deploy && GIT_COMMIT=$COMMIT docker compose build -q 2>&1 | tail -2 && docker compose up -d 2>&1 | tail -1"
 
+echo "== trim the build cache"
+# Every build adds to Docker's build cache and nothing else clears it: by 16 Dec 2026 it held 5.9 GB of the server's
+# 15 GB disk. Keep the newest 1 GB (enough for a quick next build); a failure here never fails the deploy.
+ssh -o BatchMode=yes "$HOST" 'docker builder prune -f --max-used-space 1gb 2>&1 | tail -1' || echo "(could not trim the build cache; the deploy is fine)"
+
 echo "== check"
 for i in $(seq 1 30); do
   v="$(curl -fsS "$SITE/api/review?days=1" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)"
