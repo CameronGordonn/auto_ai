@@ -29,6 +29,7 @@ import { loopStallMs, publicRoutes, type BeingView } from './routes/public.js';
 import { findRoute } from './routes/route.js';
 import { clientIp, RateLimiter } from './net/limits.js';
 import { Alerts } from './notify/alerts.js';
+import { checkDisk } from './notify/disk.js';
 import { Metrics } from './world/metrics.js';
 import { PrivateWords } from './world/privacy.js';
 import { WORLD_TOOLS } from './world/actions.js';
@@ -703,6 +704,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
       }
       once(60_000, walletWatch);
       every(3600_000, walletWatch);
+      if (dbFile) {
+        const diskWatch = () => void checkDisk(dirname(dbFile), alerts);
+        once(90_000, diskWatch);
+        every(3600_000, diskWatch);
+      }
       void alerts.send('started', `${beingName()}'s server started`, 'It is back up and running.', { priority: 'min' });
 
       let last = Date.now();
