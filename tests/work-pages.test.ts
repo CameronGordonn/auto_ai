@@ -139,6 +139,38 @@ describe('on the island', () => {
     expect(await (await fetch(`${hidden.base}/`)).text()).not.toContain(`/work/${secret.id}"`);
   });
 
+  it("opens with Murmel's name and words already in the panel, and a work page with a phone's panel already tall", async () => {
+    const { a, base } = await island();
+    const unborn = await (await fetch(`${base}/`)).text();
+    expect(unborn).toContain('<h1 id="name">…</h1>');
+    a.world.agent.mode = 'awake';
+    a.world.agent.identity.selfDescription = 'A glass <crystal> that drifts.';
+    const home = await (await fetch(`${base}/`)).text();
+    expect(home).toContain('<h1 id="name">Murmel</h1>');
+    expect(home).toContain('<p id="self">A glass &lt;crystal&gt; that drifts.</p>');
+    expect(home).toContain('<body>');
+    const poem = a.studio.create({ kind: 'writing', title: 'Tide', statement: 'x', content: 'water', source: 'poem' });
+    const page = await (await fetch(`${base}/work/${poem.id}`)).text();
+    expect(page).toContain('<body class="sheet-tall">');
+    expect(page).toContain('aria-label="Make the panel shorter" aria-expanded="true"');
+    expect(page).toContain('<h1 id="name">Murmel</h1>');
+
+    // Another being's page and works open on its own panel; an unknown or hidden one on Murmel's, as the island does.
+    const ilo = a.world.body(NEIGHBOUR);
+    ilo.mode = 'awake';
+    ilo.identity = { ...ilo.identity, selfDescription: 'Moss on a stone.' };
+    const iloHome = await (await fetch(`${base}/?being=${NEIGHBOUR}`)).text();
+    expect(iloHome).toContain('<h1 id="name">Ilo</h1>');
+    expect(iloHome).toContain('<p id="self">Moss on a stone.</p>');
+    const moss = a.neighbour!.studio.create({ kind: 'art', title: 'Moss', statement: 'x', content: '<svg/>', source: '{}' });
+    expect(await (await fetch(`${base}/work/${moss.id}`)).text()).toContain('<h1 id="name">Ilo</h1>');
+    expect(await (await fetch(`${base}/?being=nobody`)).text()).toContain('<h1 id="name">Murmel</h1>');
+    const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
+    hidden.a.world.agent.mode = 'awake';
+    hidden.a.world.body(NEIGHBOUR).mode = 'awake';
+    expect(await (await fetch(`${hidden.base}/?being=${NEIGHBOUR}`)).text()).toContain('<h1 id="name">Murmel</h1>');
+  });
+
   it('lists at most HOME_WORKS, and leaves the page alone with none', () => {
     expect(withRecentWorks(INDEX, [])).toBe(INDEX);
     const many = Array.from({ length: HOME_WORKS + 5 }, (_, i) => ({ id: i + 1, title: `W${i}`, maker: 'Murmel', what: 'poem' }));
