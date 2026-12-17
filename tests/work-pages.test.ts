@@ -227,3 +227,20 @@ describe('arrivals from search', () => {
       expect(isSearchReferrer(r), r).toBe(false);
   });
 });
+
+describe('journal pages for search engines', () => {
+  it("lists each public being's journal in the sitemap, and the page names its own address as canonical", async () => {
+    const { a, base } = await island();
+    a.memory.addJournal('The tide came in slowly today.');
+    const xml = await (await fetch(`${base}/sitemap.xml`)).text();
+    expect(xml).toMatch(/<url><loc>https:\/\/island\.example\/journal<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod><\/url>/);
+    expect(xml).toContain('<loc>https://island.example/journal?being=neighbour</loc>');
+    const page = await (await fetch(`${base}/journal`)).text();
+    expect(page).toContain('<link rel="canonical" href="https://island.example/journal">');
+    const ilo = await (await fetch(`${base}/journal?being=neighbour`)).text();
+    expect(ilo).toContain('<link rel="canonical" href="https://island.example/journal?being=neighbour">');
+
+    const hidden = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_PUBLIC: 'false' });
+    expect(await (await fetch(`${hidden.base}/sitemap.xml`)).text()).not.toContain('being=neighbour');
+  });
+});

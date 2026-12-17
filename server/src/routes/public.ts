@@ -253,6 +253,7 @@ export function publicRoutes({
       self: `${base}/feed.xml${mine ? '' : `?being=${id}`}`,
       name,
       home: page,
+      page: `${base}/journal${mine ? '' : `?being=${id}`}`,
     };
     const feed = { at: now, info, items };
     feedCache.set(id, feed);
@@ -331,9 +332,14 @@ export function publicRoutes({
           .sort((a, b) => b.id - a.id)
           .slice(0, SITEMAP_MAX);
         const url = (loc: string, at?: number) => `<url><loc>${loc}</loc>${at ? `<lastmod>${day(at)}</lastmod>` : ''}</url>`;
+        // Each public being's journal page: its own words, a page of its own for search engines too.
+        const journals = [...views()].map(([id, view]) => {
+          const newest = feedEntries({ id, view }, Date.now()).items.reduce((t, it) => Math.max(t, it.at), 0);
+          return url(`${origin}/journal${id === MURMEL ? '' : `?being=${encodeURIComponent(id)}`}`, newest || undefined);
+        });
         const xml =
           '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-          [url(`${origin}/`, works[0]?.at), ...works.map((a) => url(`${origin}/work/${a.id}`, a.at))].join('\n') +
+          [url(`${origin}/`, works[0]?.at), ...journals, ...works.map((a) => url(`${origin}/work/${a.id}`, a.at))].join('\n') +
           '\n</urlset>\n';
         res.writeHead(200, { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' });
         return res.end(xml);
