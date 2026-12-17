@@ -2,199 +2,141 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Keeper's Desk</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%222%22 width=%2212%22 height=%2212%22 rx=%223%22 fill=%22%2322687a%22/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      /* The keeper's desk: the island's typeface and colours, following the device's light or dark. */
-      /* The island's style.css locks html and body (height: 100%, overflow: hidden) for its 3D stage. The build
-         puts that stylesheet after this block, so the desk's override needs a stronger selector, not a later one. */
-      :root, :root body { height: auto; overflow: auto; }
-      body { font-size: 17px; line-height: 1.45; }
-      main { max-width: 860px; margin: 0 auto; padding: 32px 20px 72px; }
-      h1, h2, h3 { font-weight: 400; }
-      h1 { font-size: 22px; font-style: italic; color: var(--muted); margin: 0; }
-      /* What waits for the keeper: the one large line on the desk. */
-      .lede { font-size: 34px; line-height: 1.15; margin: 6px 0 12px; max-width: 24em; text-wrap: balance; }
-      /* What needs the keeper: a short list under the big line. A link or button brings its card into view. */
-      .needs { list-style: none; margin: 4px 0 6px; padding: 0; }
-      .needs .need { padding: 6px 0; border-bottom: 1px solid var(--line); }
-      .needs .need:last-child { border-bottom: 0; }
-      .needs a { font-size: 18px; }
-      #updated-line button { font-size: 14px; padding: 2px 8px; }
-      @keyframes flash { from { background: var(--foam); outline: 2px solid var(--accent); } to { outline: 2px solid transparent; } }
-      .flash { animation: flash 2s ease-out; }
-      @media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 2px solid var(--accent); } }
-      .sub { color: var(--muted); font-size: 15px; margin: 0 0 8px; max-width: 40em; }
-      section { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
-      section > h2 { font-size: 22px; margin: 0 0 4px; }
-      h3 { font-size: 17px; font-style: italic; margin: 22px 0 4px; }
-      .meta { font-size: 15px; color: var(--muted); margin: 2px 0; }
-      .note-line { font-size: 15px; color: var(--muted); margin: 4px 0 8px; max-width: 40em; }
-      .item { display: grid; grid-template-columns: 128px 1fr; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-      .item.plain { grid-template-columns: 1fr; }
-      .item:last-child { border-bottom: 0; }
-      .item h3 { margin: 0 0 2px; font-style: normal; font-size: 20px; line-height: 1.2; }
-      .item img { width: 128px; height: 128px; display: block; background: var(--foam); }
-      .item pre, .files pre, .post pre { max-height: 180px; overflow: auto; margin: 0; padding: 8px; background: var(--foam); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
-      .files .file { font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
-      .files .file:first-child { margin-top: 0; }
-      .thumbs { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
-      .thumbs img, .thumbs .text-thumb { width: 62px; height: 62px; }
-      .text-thumb { overflow: hidden; font-size: 12px; font-style: italic; line-height: 1.2; padding: 4px; background: var(--foam); }
-      .offer { font-size: 15px; padding: 8px; background: var(--foam); }
-      .desc { white-space: pre-wrap; margin: 8px 0; }
-      .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      .before-after .desc { padding: 8px; border: 1px solid var(--line); }
-      @media (max-width: 700px) { .before-after { grid-template-columns: 1fr; } }
-      .why { font-style: italic; }
-      .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-      .row input:not([type='checkbox']) { min-width: 160px; }
-      button, .button {
-        font: inherit; font-size: 15px; line-height: 1.2; padding: 5px 12px; border-radius: 4px; cursor: pointer;
-        border: 1px solid var(--edge); background: transparent; color: var(--ink);
-      }
-      button:hover { border-color: var(--accent); }
-      button.go { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
-      button:disabled { opacity: 0.55; cursor: progress; }
-      a { color: var(--accent); }
-      #login { display: flex; gap: 6px; max-width: 420px; margin-top: 14px; }
-      .warn { color: var(--warn); }
-      .post { padding: 12px 0; border-bottom: 1px solid var(--line); }
-      .post:last-child { border-bottom: 0; }
-      .post .text { white-space: pre-wrap; margin: 2px 0 0; }
-      .post.held .text { opacity: 0.55; text-decoration: line-through; }
-      .post .row { margin-top: 4px; }
-      #history p { margin: 0 0 6px; font-size: 15px; }
-      details > summary { cursor: pointer; color: var(--accent); font-size: 15px; margin-top: 10px; }
-      label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 15px; color: var(--muted); }
-      .chip { display: inline-block; font-size: 13px; line-height: 1.3; padding: 1px 8px; border: 1px solid var(--edge); border-radius: 999px; }
-      .chip.fail { border-color: var(--warn); color: var(--warn); }
-      .post .fail-line { color: var(--warn); font-size: 15px; margin: 4px 0 0; }
-      :root { --warn: #9c2f1f; }
-      @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --warn: #f2a08c; } }
-      :root[data-theme='dark'] { --warn: #f2a08c; }
-      /* A labelled input: the label sits above it. */
-      .field { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--muted); }
-      .field input, .field select { font-size: 16px; }
-      .field.grow { flex: 1; min-width: 260px; }
-      small.ref { color: var(--muted); font-size: 12px; }
-      /* The message bar: results and errors, in place of browser pop-ups. It stays in view while the page scrolls. */
-      .bar { position: sticky; top: 0; z-index: 5; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--foam); color: var(--ink); }
-      .bar:empty { display: block; margin: 0; padding: 0; border: 0; height: 0; overflow: hidden; }
-      .bar.bar-error { border-color: var(--warn); border-width: 2px; color: var(--warn); font-weight: 600; }
-      .bar button { margin-left: 8px; font-size: 14px; }
-      /* "Are you sure?" and the delete form, in the place of the button they replace. */
-      .sure { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .sure-form { align-items: flex-end; }
-      /* The one box for server settings: collapsed, at the very bottom. */
-      #setup { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
-      #setup code { font-size: 13px; }
-      #setup li { margin: 4px 0; }
-      @media (max-width: 600px) {
-        main { padding-top: 22px; }
-        .lede { font-size: 28px; }
-        .item { grid-template-columns: 1fr; }
-      }
-    </style>
+    <link rel="stylesheet" href="/src/desk/desk.css" />
   </head>
   <body>
     <main>
       <h1>Keeper's desk</h1>
-      <h2 id="waiting" class="lede">Unlock the desk to see what needs you.</h2>
-      <div id="needs-wrap" hidden>
-        <div id="desk-needs" aria-labelledby="waiting"></div>
-        <p class="meta" id="updated-line"><span id="updated"></span> · <button type="button" id="refresh">Refresh</button></p>
-      </div>
+      <h2 id="locked" class="lede">Unlock the desk to see what needs you.</h2>
       <div id="bar" class="bar" role="status" aria-live="polite"></div>
       <p class="sub">Shop releases wait here for your approval. Social posts go out on their own within fixed rules; you can pause them or take any down. The being can't move money or see any password.</p>
       <form id="login"><label class="sr-only" for="token">Admin token</label><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
-        <section><h2>Waiting for review</h2><div id="pending"></div></section>
-        <section id="descriptions-section" hidden><h2>New descriptions for items in the shop</h2><p class="note-line">Approving changes the item on the store straight away. The closing note about the work being AI-made stays.</p><div id="descriptions"></div></section>
-        <section><h2>Approved: now list these on Gumroad yourself</h2><p class="note-line">These were approved but could not be listed automatically (Gumroad isn't connected yet, or it saved them as drafts). For each one: make the product on Gumroad by hand, using the picture and text offered below, then paste its web address and its Gumroad product id and press “I've listed it”.</p><div id="listing"></div></section>
-        <section>
-          <h2>Things it asked to be able to do</h2>
-          <p class="note-line">A routine is a new sequence it made from things it can already do: approve it and it can use it. A request is for something new it cannot do yet: if you accept one, a developer builds it, then you mark it as built here.</p>
-          <div id="abilities"></div>
-        </section>
-        <section>
-          <h2>Talk to it</h2>
-          <form id="tell" class="row">
-            <label class="field grow" for="tell-text"><span>A message from you, its keeper. It hears it like anything else, and decides what to do.</span><input id="tell-text" maxlength="600" /></label>
-            <label class="check"><input id="tell-wake" type="checkbox" /> Wake it if it's asleep</label>
-            <button class="go">Send</button>
-          </form>
-        </section>
-        <section>
-          <h2>Visitors' chat</h2>
-          <p class="note-line">What visitors said on the island, newest first. Every visitor sees these lines on the island. Hide one (a troll, a slur, spam) and it disappears for everyone, including people who arrive later. The being has still heard it.</p>
-          <div id="chats"></div>
-        </section>
-        <section>
-          <h2>Wallet</h2>
-          <p id="wallet-line"></p>
-          <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send a test alert to my phone</button></p>
-          <form id="credit" class="row">
-            <label class="field" for="credit-kind"><span>What kind</span><select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select></label>
-            <label class="field" for="amount"><span>Amount (USD)</span><input id="amount" type="number" min="0.01" max="500" step="0.01" /></label>
-            <label class="field" for="note"><span>Note (optional)</span><input id="note" /></label>
-            <button class="go">Add to wallet</button>
-          </form>
-          <p class="note-line">Top-ups count toward its balance but not toward what it has earned. Match them with the remaining credit in the Anthropic console.</p>
-          <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button></div>
-        </section>
-        <section id="neighbour-section" hidden>
-          <h2>The neighbour</h2>
-          <p id="neighbour-line"></p>
-          <div id="neighbour-journal" class="meta"></div>
-          <form id="neighbour-credit" class="row">
-            <label class="field" for="neighbour-amount"><span>Top-up (USD)</span><input id="neighbour-amount" type="number" min="0.01" max="500" step="0.01" /></label>
-            <button class="go">Add to its wallet</button>
-          </form>
-          <p class="note-line">Its own wallet and daily limit, under the island's. Its shop releases wait under “Waiting for review”, and its posts, once it has its own accounts, appear under “Social”. <a href="#setup" data-open-setup>How to connect its accounts or switch it off</a>.</p>
-        </section>
-        <section>
-          <h2>Tip jar</h2>
-          <p id="tipjar-state"></p>
-          <form id="tipjar" class="row" hidden>
-            <label class="field" for="tj-title"><span>Title</span><input id="tj-title" maxlength="80" value="Keep Murmel thinking" /></label>
-            <label class="field grow" for="tj-desc"><span>Description</span><input id="tj-desc" maxlength="1000" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." /></label>
-            <label class="field" for="tj-min"><span>Smallest tip (USD)</span><input id="tj-min" type="number" min="1" max="10" step="1" value="1" style="width:90px" /></label>
-            <button class="go">Open tip jar</button>
-          </form>
-        </section>
-        <section>
-          <h2>Social</h2>
-          <p id="social-accounts"></p>
-          <div class="row" style="margin:8px 0"><button id="social-pause" type="button"></button></div>
-          <div id="social-posts"></div>
-          <h3>Mentions</h3>
-          <p class="note-line">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
-          <div id="social-muted" class="meta"></div>
-          <div id="social-mentions"></div>
-        </section>
-        <section>
-          <h2>What it has been doing</h2>
-          <p class="note-line">What it thought and did each time it woke, newest first, kept for 14 days. Only you see this: it can quote visitors and mentions.</p>
-          <p id="moments-summary" class="meta"></p>
-          <label class="check"><input id="moments-failed" type="checkbox" /> Only times when something it tried failed</label>
-          <div id="moments"></div>
-        </section>
-        <section><h2>History</h2><div id="history"></div></section>
-        <details id="setup">
-          <summary>Setting up</summary>
-          <p class="note-line">Connecting an account or a service is done once, by whoever looks after the server, in the server's <code>.env</code> settings file. Restart the server afterwards. The desk never shows or changes these values.</p>
-          <ul class="note-line">
-            <li>Bluesky posting: <code>BLUESKY_HANDLE</code> and <code>BLUESKY_APP_PASSWORD</code>.</li>
-            <li>Mastodon posting: <code>MASTODON_URL</code> and <code>MASTODON_TOKEN</code>.</li>
-            <li>Gumroad shop and sales: <code>GUMROAD_TOKEN</code>.</li>
-            <li>Phone alerts: <code>NTFY_TOPIC</code>.</li>
-            <li>The neighbour's own accounts: <code>BEING_NEIGHBOUR_BLUESKY_HANDLE</code> with <code>BEING_NEIGHBOUR_BLUESKY_APP_PASSWORD</code>, and/or <code>BEING_NEIGHBOUR_MASTODON_URL</code> with <code>BEING_NEIGHBOUR_MASTODON_TOKEN</code>.</li>
-            <li>Switch the neighbour off: <code>ENABLE_NEIGHBOUR</code>. Keep it off the public site: <code>NEIGHBOUR_PUBLIC</code>.</li>
-          </ul>
-        </details>
+        <nav class="tab-bar" aria-label="The desk's five tabs">
+          <a href="#needs" data-tab-link="needs"><span class="tab-name">Needs you</span><span class="tab-count"></span></a>
+          <a href="#island" data-tab-link="island"><span class="tab-name">Island</span><span class="tab-count"></span></a>
+          <a href="#money" data-tab-link="money"><span class="tab-name">Money</span><span class="tab-count"></span></a>
+          <a href="#shop" data-tab-link="shop"><span class="tab-name">Shop and social</span><span class="tab-count"></span></a>
+          <a href="#closer" data-tab-link="closer"><span class="tab-name">Look closer</span><span class="tab-count"></span></a>
+        </nav>
+
+        <div id="tab-needs" class="tab-panel" data-panel="needs" hidden>
+          <div data-section="needs-list">
+            <h2 id="waiting" class="lede">Looking…</h2>
+            <div id="desk-needs" aria-labelledby="waiting"></div>
+            <p class="meta tab-status"><span class="updated"></span><button type="button" data-refresh>Refresh</button></p>
+          </div>
+          <section data-section="review"><h2>Waiting for review</h2><div id="pending"></div></section>
+          <section data-section="descriptions" id="descriptions-section" hidden><h2>New descriptions for items in the shop</h2><p class="note-line">Approving changes the item on the store straight away. The closing note about the work being AI-made stays.</p><div id="descriptions"></div></section>
+          <section data-section="listing"><h2>Approved: now list these on Gumroad yourself</h2><p class="note-line">These were approved but could not be listed automatically (Gumroad isn't connected yet, or it saved them as drafts). For each one: make the product on Gumroad by hand, using the picture and text offered below, then paste its web address and its Gumroad product id and press “I've listed it”.</p><div id="listing"></div></section>
+          <section data-section="abilities">
+            <h2>Things it asked to be able to do</h2>
+            <p class="note-line">A routine is a new sequence it made from things it can already do: approve it and it can use it. A request is for something new it cannot do yet: if you accept one, a developer builds it, then you mark it as built here.</p>
+            <div id="abilities"></div>
+          </section>
+        </div>
+
+        <div id="tab-island" class="tab-panel" data-panel="island" hidden>
+          <p class="meta tab-status"><span class="updated"></span><button type="button" data-refresh>Refresh</button></p>
+          <section data-section="island-status">
+            <h2>How it has been</h2>
+            <p id="island-line"></p>
+            <p class="note-line">The full list of what it did is under <a href="#closer">Look closer</a>.</p>
+          </section>
+          <section data-section="neighbour" id="neighbour-section" hidden>
+            <h2>The neighbour</h2>
+            <p id="neighbour-line"></p>
+            <div id="neighbour-journal" class="meta"></div>
+            <form id="neighbour-credit" class="row">
+              <label class="field" for="neighbour-amount"><span>Top-up (USD)</span><input id="neighbour-amount" type="number" min="0.01" max="500" step="0.01" /></label>
+              <button class="go">Add to its wallet</button>
+            </form>
+            <p class="note-line">Its own wallet and daily limit, under the island's. Its shop releases wait under “Waiting for review” on the Needs you tab, and its posts, once it has its own accounts, appear under “Social”. <a href="#setup" data-open-setup>How to connect its accounts or switch it off</a>.</p>
+          </section>
+          <section data-section="talk">
+            <h2>Talk to it</h2>
+            <form id="tell" class="row">
+              <label class="field grow" for="tell-text"><span>A message from you, its keeper. It hears it like anything else, and decides what to do.</span><input id="tell-text" maxlength="600" /></label>
+              <label class="check"><input id="tell-wake" type="checkbox" /> Wake it if it's asleep</label>
+              <button class="go">Send</button>
+            </form>
+          </section>
+        </div>
+
+        <div id="tab-money" class="tab-panel" data-panel="money" hidden>
+          <p class="meta tab-status"><span class="updated"></span><button type="button" data-refresh>Refresh</button></p>
+          <section data-section="wallet">
+            <h2>Wallet</h2>
+            <p id="wallet-line"></p>
+            <p class="meta"><span id="alerts-state"></span> <button id="alerts-test" type="button">Send a test alert to my phone</button></p>
+            <form id="credit" class="row">
+              <label class="field" for="credit-kind"><span>What kind</span><select id="credit-kind"><option value="support">Monthly support (top-up)</option><option value="income">Income it earned elsewhere</option></select></label>
+              <label class="field" for="amount"><span>Amount (USD)</span><input id="amount" type="number" min="0.01" max="500" step="0.01" /></label>
+              <label class="field" for="note"><span>Note (optional)</span><input id="note" /></label>
+              <button class="go">Add to wallet</button>
+            </form>
+            <p class="note-line">Top-ups count toward its balance but not toward what it has earned. Match them with the remaining credit in the Anthropic console.</p>
+            <div class="row" style="margin-top:8px"><button id="poll-sales" type="button">Check Gumroad for new sales</button></div>
+          </section>
+          <section data-section="tip-jar">
+            <h2>Tip jar</h2>
+            <p id="tipjar-state"></p>
+            <form id="tipjar" class="row" hidden>
+              <label class="field" for="tj-title"><span>Title</span><input id="tj-title" maxlength="80" value="Keep Murmel thinking" /></label>
+              <label class="field grow" for="tj-desc"><span>Description</span><input id="tj-desc" maxlength="1000" value="Murmel is an AI that lives on its own small island and pays for its own thoughts. A tip keeps it thinking a little longer. Thank you." /></label>
+              <label class="field" for="tj-min"><span>Smallest tip (USD)</span><input id="tj-min" type="number" min="1" max="10" step="1" value="1" style="width:90px" /></label>
+              <button class="go">Open tip jar</button>
+            </form>
+          </section>
+        </div>
+
+        <div id="tab-shop" class="tab-panel" data-panel="shop" hidden>
+          <p class="meta tab-status"><span class="updated"></span><button type="button" data-refresh>Refresh</button></p>
+          <section data-section="in-the-shop"><h2>In the shop</h2><div id="in-the-shop"></div></section>
+          <section data-section="social">
+            <h2>Social</h2>
+            <p id="social-accounts"></p>
+            <div class="row" style="margin:8px 0"><button id="social-pause" type="button"></button></div>
+            <div id="social-posts"></div>
+            <h3>Mentions</h3>
+            <p class="note-line">What people wrote to it. The website only shows who wrote and links to their post; their words are never shown there. Muted people are ignored.</p>
+            <div id="social-muted" class="meta"></div>
+            <div id="social-mentions"></div>
+          </section>
+        </div>
+
+        <div id="tab-closer" class="tab-panel" data-panel="closer" hidden>
+          <p class="meta tab-status"><span class="updated"></span><button type="button" data-refresh>Refresh</button></p>
+          <section data-section="chats">
+            <h2>Visitors' chat</h2>
+            <p class="note-line">What visitors said on the island, newest first. Every visitor sees these lines on the island. Hide one (a troll, a slur, spam) and it disappears for everyone, including people who arrive later. The being has still heard it.</p>
+            <div id="chats"></div>
+          </section>
+          <section data-section="moments">
+            <h2>What it has been doing</h2>
+            <p class="note-line">What it thought and did each time it woke, newest first, kept for 14 days. Only you see this: it can quote visitors and mentions.</p>
+            <p id="moments-summary" class="meta"></p>
+            <label class="check"><input id="moments-failed" type="checkbox" /> Only times when something it tried failed</label>
+            <div id="moments"></div>
+          </section>
+          <section data-section="history"><h2>History</h2><div id="history"></div></section>
+          <details id="setup" data-section="setup">
+            <summary>Setting up</summary>
+            <p class="note-line">Connecting an account or a service is done once, by whoever looks after the server, in the server's <code>.env</code> settings file. Restart the server afterwards. The desk never shows or changes these values.</p>
+            <ul class="note-line">
+              <li>Bluesky posting: <code>BLUESKY_HANDLE</code> and <code>BLUESKY_APP_PASSWORD</code>.</li>
+              <li>Mastodon posting: <code>MASTODON_URL</code> and <code>MASTODON_TOKEN</code>.</li>
+              <li>Gumroad shop and sales: <code>GUMROAD_TOKEN</code>.</li>
+              <li>Phone alerts: <code>NTFY_TOPIC</code>.</li>
+              <li>The neighbour's own accounts: <code>BEING_NEIGHBOUR_BLUESKY_HANDLE</code> with <code>BEING_NEIGHBOUR_BLUESKY_APP_PASSWORD</code>, and/or <code>BEING_NEIGHBOUR_MASTODON_URL</code> with <code>BEING_NEIGHBOUR_MASTODON_TOKEN</code>.</li>
+              <li>Switch the neighbour off: <code>ENABLE_NEIGHBOUR</code>. Keep it off the public site: <code>NEIGHBOUR_PUBLIC</code>.</li>
+            </ul>
+          </details>
+        </div>
       </div>
     </main>
     <script type="module" src="/src/admin.ts"></script>

@@ -1,8 +1,10 @@
 // The keeper's desk: login, fetching and wiring events. The HTML itself is built by the pure modules in desk/.
 import { count, doneLine, momentsLine } from './desk-words';
-import { status } from './desk/format';
+import { esc, status } from './desk/format';
 import { $, api, hasToken, markKeeperDevice, setToken } from './desk/api';
-import { abilitiesList, descriptionsList, historyList, listingList, reviewList } from './desk/cards';
+import { abilitiesList, descriptionsList, historyList, listingList, reviewList, shopList } from './desk/cards';
+import { loadTab, partErrorHtml, type Result } from './desk/load';
+import { hashFor, jumpPlan, nextTab, tabFromHash, tabLabel, TABS, type TabId } from './desk/tabs';
 import { momentsList } from './desk/moments';
 import {
   buildNeeds,
@@ -13,6 +15,7 @@ import {
   pauseReason,
   REFRESH_MS,
   staleOnReturn,
+  totalNeeds,
   updatedText,
 } from './desk/needs';
 import { neighbourJournal, neighbourLine } from './desk/neighbour';
@@ -69,17 +72,181 @@ function paintAll(next: Record<string, string>) {
 }
 const paint = (id: string, html: string) => paintAll({ [id]: html });
 
-let updatedAt = 0;
-let loading = false;
+/** The tab that is open, when each tab was last loaded, and which are loading right now. */
+let current: TabId = tabFromHash(location.hash);
+const updatedAt: Partial<Record<TabId, number>> = {};
+const loading = new Set<TabId>();
+let needsCount = 0;
+/** True once a first load has worked: before that, the desk is still locked and the hash changes nothing. */
+let unlocked = false;
 
-async function render() {
-  loading = true;
+type MomentsSummary = Parameters<typeof momentsLine>[0];
+type Answers = Record<string, Result<unknown>>;
+const answer = <T>(a: Answers, name: string) => a[name] as Result<T>;
+const panel = (tab: TabId) => $(`tab-${tab}`);
+
+/** Draw one answer into its place, or say in that place why it could not be drawn, with a Retry button. */
+function show<T>(r: Result<T>, id: string, what: string, build: (v: T) => string) {
+  paint(id, r.ok ? build(r.value) : partErrorHtml(what, r.error));
+}
+
+async function paintNeeds(a: Answers) {
+  const proposals = answer<Proposal[]>(a, 'proposals');
+  const descriptions = answer<DescriptionChange[]>(a, 'descriptions');
+  const abilities = answer<Ability[]>(a, 'abilities');
+  const wallet = answer<WalletInfo>(a, 'wallet');
+  const all = proposals.ok ? proposals.value : [];
+  const pending = all.filter((p) => p.status === 'pending');
+  const listing = all.filter((p) => p.status === 'awaiting_listing');
+  const now = Date.now();
+  $('descriptions-section').hidden = descriptions.ok && !descriptions.value.length;
+  show(descriptions, 'descriptions', 'the new descriptions', descriptionsList);
+  if (proposals.ok) {
+    try {
+      const [p, l] = await Promise.all([Promise.all(pending.map(preview)), Promise.all(listing.map(preview))]);
+      paintAll({ pending: reviewList(pending, p), listing: listingList(listing, l) });
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      paintAll({ pending: partErrorHtml('the releases', why), listing: partErrorHtml('the listings', why) });
+    }
+  } else paintAll({ pending: partErrorHtml('the releases', proposals.error), listing: partErrorHtml('the listings', proposals.error) });
+  show(abilities, 'abilities', 'the requests', abilitiesList);
+  const needs = buildNeeds({
+    proposals: all,
+    descriptions: descriptions.ok ? descriptions.value : [],
+    abilities: abilities.ok ? abilities.value : [],
+    topUpDue: wallet.ok && walletTopUpDue(wallet.value, now),
+  });
+  const failed = [proposals, descriptions, abilities, wallet].filter((r): r is { ok: false; error: string } => !r.ok);
+  $('waiting').textContent = failed.length && !needs.length ? "Couldn't check everything" : needsHeadline(needs);
+  paint(
+    'desk-needs',
+    (needs.length || !failed.length ? needsHtml(needs, now) : '') +
+      (failed.length ? partErrorHtml('everything that needs you', failed[0].error) : ''),
+  );
+  needsCount = totalNeeds(needs);
+  document.title = needsTitle(needs);
+}
+
+function paintIsland(a: Answers) {
+  const n = answer<NeighbourInfo>(a, 'neighbour');
+  $('neighbour-section').hidden = n.ok && !n.value.enabled && !n.value.born;
+  show(n, 'neighbour-line', 'the neighbour', neighbourLine);
+  paint('neighbour-journal', n.ok ? neighbourJournal(n.value) : '');
+  $('neighbour-credit').hidden = !n.ok || !n.value.enabled;
+  show(answer<{ summary: MomentsSummary }>(a, 'moments'), 'island-line', 'how it has been', (r) => esc(momentsLine(r.summary)));
+}
+
+function paintMoney(a: Answers) {
+  const wallet = answer<WalletInfo>(a, 'wallet');
+  const alerts = answer<{ enabled: boolean }>(a, 'alerts');
+  const proposals = answer<Proposal[]>(a, 'proposals');
+  show(wallet, 'wallet-line', 'the wallet', (w) => walletLine(w, Date.now()));
+  show(alerts, 'alerts-state', 'the alert setting', (r) => alertsLine(r.enabled));
+  $('alerts-test').hidden = !alerts.ok || !alerts.value.enabled;
+  show(proposals, 'tipjar-state', 'the tip jar', (all) => tipJarLine(openTipJar(all)));
+  $('tipjar').hidden = !proposals.ok || !!openTipJar(proposals.value);
+}
+
+let socialPaused = false;
+function paintShop(a: Answers) {
+  const social = answer<SocialInfo>(a, 'social');
+  const mentions = answer<{ muted: string[]; mentions: MentionRow[] }>(a, 'mentions');
+  show(answer<Proposal[]>(a, 'proposals'), 'in-the-shop', 'what is in the shop', shopList);
+  if (social.ok) socialPaused = social.value.paused;
+  show(social, 'social-accounts', 'the accounts', accountsLine);
+  const pause = $<HTMLButtonElement>('social-pause');
+  const b = social.ok ? pauseButton(social.value) : { text: '', className: '', hidden: true };
+  pause.textContent = b.text;
+  pause.className = b.className;
+  pause.hidden = b.hidden;
+  show(social, 'social-posts', 'the posts', (s) => postsList(s.posts));
+  paint('social-muted', mentions.ok ? mutedLine(mentions.value.muted) : '');
+  show(mentions, 'social-mentions', 'the mentions', (r) => mentionsList(r.mentions, r.muted));
+}
+
+function paintCloser(a: Answers) {
+  const moments = answer<{ summary: MomentsSummary; moments: Moment[] }>(a, 'moments');
+  const failedOnly = $<HTMLInputElement>('moments-failed').checked;
+  show(answer<{ chats: Chat[] }>(a, 'chats'), 'chats', 'the chat', (r) => chatsList(r.chats));
+  $('moments-summary').textContent = moments.ok ? momentsLine(moments.value.summary) : '';
+  show(moments, 'moments', 'what it has been doing', (r) => momentsList(r.moments, failedOnly));
+  show(answer<Proposal[]>(a, 'proposals'), 'history', 'the history', historyList);
+}
+
+const PAINT: Record<TabId, (a: Answers) => void | Promise<void>> = {
+  needs: paintNeeds,
+  island: paintIsland,
+  money: paintMoney,
+  shop: paintShop,
+  closer: paintCloser,
+};
+
+/** Mark the open tab in the bar, with the count where there is one. */
+function paintBar() {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('a[data-tab-link]')) {
+    const tab = link.dataset.tabLink as TabId;
+    const n = tab === 'needs' ? needsCount : 0;
+    if (tab === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+    (link.querySelector('.tab-count') as HTMLElement).textContent = n > 0 ? String(n) : '';
+    link.setAttribute('aria-label', tabLabel(tab, n));
+  }
+  for (const t of TABS) panel(t.id).hidden = t.id !== current;
+}
+
+function paintStatus(tab: TabId, text: string) {
+  panel(tab)
+    .querySelectorAll('.updated')
+    .forEach((el) => (el.textContent = text));
+  panel(tab)
+    .querySelectorAll<HTMLButtonElement>('[data-refresh]')
+    .forEach((b) => (b.disabled = loading.has(tab)));
+}
+
+/** Fetch one tab's own routes and draw them. Says how many of those routes failed, and how many there were. */
+async function load(tab: TabId): Promise<{ failed: number; total: number; firstError: string }> {
+  loading.add(tab);
+  panel(tab).setAttribute('aria-busy', 'true');
+  paintStatus(tab, updatedAt[tab] ? updatedText(updatedAt[tab]!) : 'Loading…');
   try {
-    await draw();
+    const answers = await loadTab(tab, api, { failedOnly: tab === 'closer' && $<HTMLInputElement>('moments-failed').checked });
+    await PAINT[tab](answers);
+    const bad = Object.values(answers).filter((r): r is { ok: false; error: string } => !r.ok);
+    const total = Object.keys(answers).length;
+    if (bad.length < total) updatedAt[tab] = Date.now();
+    return { failed: bad.length, total, firstError: bad[0]?.error ?? '' };
   } finally {
-    loading = false;
+    loading.delete(tab);
+    panel(tab).removeAttribute('aria-busy');
+    const at = updatedAt[tab];
+    paintStatus(tab, at ? updatedText(at) : 'Not loaded');
+    paintBar();
   }
 }
+
+/** Draw the open tab again, as after an action on it. A failure shows in its own place, so nothing more is said here. */
+const render = () => load(current);
+
+/** Open a tab: show it now, then fetch what it needs. `how` is 'open' for a new page (starts at the top) or 'jump' to a card. */
+async function showTab(tab: TabId, how: 'open' | 'jump' = 'open') {
+  current = tab;
+  paintBar();
+  if (how === 'open') window.scrollTo(0, 0);
+  await load(tab);
+}
+
+/** Go to a tab as if the keeper had pressed its button: the address changes too, so back and forward work. */
+async function goTab(tab: TabId) {
+  const shown = showTab(tab, 'jump');
+  if (location.hash !== hashFor(tab)) location.hash = hashFor(tab);
+  await shown;
+}
+
+window.addEventListener('hashchange', () => {
+  const tab = nextTab(location.hash, current);
+  if (unlocked && tab) showTab(tab).catch(sayError);
+});
 
 /** Look at the desk now: is a box in use, is a question open? Then a refresh by itself would get in the way. */
 function deskState() {
@@ -88,28 +255,24 @@ function deskState() {
   const unsent = [...document.querySelectorAll<HTMLInputElement>('#desk input:not([type=checkbox]), #desk textarea')].some(
     (i) => i.value !== i.defaultValue,
   );
-  return { hidden: document.hidden, typing, unsent, busy: loading || document.querySelector('#desk .sure') !== null };
+  return { hidden: document.hidden, typing, unsent, busy: loading.has(current) || document.querySelector('#desk .sure') !== null };
 }
 
 /** The keeper's own Refresh and the timer's are the same load; the timer's waits its turn. */
 async function refresh(by: 'keeper' | 'timer') {
-  if (loading || (by === 'timer' && pauseReason(deskState()))) return;
-  const btn = $<HTMLButtonElement>('refresh');
-  btn.disabled = true;
+  if (!unlocked || loading.has(current) || (by === 'timer' && pauseReason(deskState()))) return;
   try {
-    await render();
+    await load(current);
   } catch (err) {
     sayError(err);
-  } finally {
-    btn.disabled = false;
   }
 }
 
 setInterval(() => void refresh('timer'), REFRESH_MS);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && updatedAt && staleOnReturn(Date.now(), updatedAt)) void refresh('timer');
+  const at = updatedAt[current];
+  if (!document.hidden && at && staleOnReturn(Date.now(), at)) void refresh('timer');
 });
-$('refresh').addEventListener('click', () => void refresh('keeper'));
 
 /** Bring a card (or, failing that, its list) into view and light it up for a moment. */
 function showCard(selector: string, fallbackId: string) {
@@ -122,14 +285,21 @@ function showCard(selector: string, fallbackId: string) {
   setTimeout(() => el.classList.remove('flash'), 2000);
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const t = e.target as HTMLElement;
+  if (t.closest('[data-refresh]')) void refresh('keeper');
+  if (t.closest('[data-retry]')) void refresh('keeper');
   const go = t.closest('a[data-needs-go]') as HTMLAnchorElement | null;
   if (go) {
     e.preventDefault();
-    showCard(go.dataset.needsGo ?? '', go.getAttribute('href')!.slice(1));
+    const target = go.getAttribute('href')!.slice(1);
+    const plan = jumpPlan(target, current);
+    if (plan.switchTab) await goTab(plan.tab);
+    showCard(go.dataset.needsGo ?? '', target);
   }
   if (t.closest('button[data-needs-topup]')) {
+    const plan = jumpPlan('credit', current);
+    if (plan.switchTab) await goTab(plan.tab);
     const amount = $<HTMLInputElement>('amount');
     showCard('', 'credit');
     // With an amount typed this opens the same "Are you sure?" the form's own button opens; without one it asks for it.
@@ -140,36 +310,6 @@ document.addEventListener('click', (e) => {
     }
   }
 });
-
-async function draw() {
-  const all = await api<Proposal[]>('/api/admin/proposals');
-  const descriptions = await api<DescriptionChange[]>('/api/admin/descriptions');
-  $('descriptions-section').hidden = !descriptions.length;
-  paint('descriptions', descriptionsList(descriptions));
-  $('login').hidden = true;
-  $('desk').hidden = false;
-  const pending = all.filter((p) => p.status === 'pending');
-  const listing = all.filter((p) => p.status === 'awaiting_listing');
-  paint('pending', reviewList(pending, await Promise.all(pending.map(preview))));
-  paint('listing', listingList(listing, await Promise.all(listing.map(preview))));
-  const abilities = await api<Ability[]>('/api/admin/abilities');
-  paint('abilities', abilitiesList(abilities));
-  const due = await renderWallet(all);
-  await renderSocial();
-  await renderMentions();
-  await renderChats();
-  await renderAlerts();
-  await renderNeighbour();
-  await renderMoments();
-  paint('history', historyList(all));
-  updatedAt = Date.now();
-  const needs = buildNeeds({ proposals: all, descriptions, abilities, topUpDue: due });
-  $('waiting').textContent = needsHeadline(needs);
-  paint('desk-needs', needsHtml(needs, updatedAt));
-  $('needs-wrap').hidden = false;
-  $('updated').textContent = updatedText(updatedAt);
-  document.title = needsTitle(needs);
-}
 
 document.addEventListener('click', async (e) => {
   const describeBtn = (e.target as HTMLElement).closest('button[data-describe]') as HTMLButtonElement | null;
@@ -216,11 +356,22 @@ document.addEventListener('click', async (e) => {
   }, btn);
 });
 
+/** The first load: open the tab the address names. If nothing at all came back (a wrong token, say), the desk stays locked. */
+async function unlock() {
+  current = tabFromHash(location.hash);
+  const r = await load(current);
+  if (r.failed === r.total) throw new Error(r.firstError);
+  unlocked = true;
+  $('login').hidden = true;
+  $('locked').hidden = true;
+  $('desk').hidden = false;
+}
+
 $('login').addEventListener('submit', async (e) => {
   e.preventDefault();
   setToken(($('token') as HTMLInputElement).value);
   try {
-    await render();
+    await unlock();
     markKeeperDevice();
   } catch (err) {
     sayError(err);
@@ -250,16 +401,6 @@ $('credit').addEventListener('submit', async (e) => {
   );
 });
 
-async function renderWallet(all: Proposal[]): Promise<boolean> {
-  const w = await api<WalletInfo>('/api/admin/wallet');
-  const now = Date.now();
-  paint('wallet-line', walletLine(w, now));
-  const open = openTipJar(all);
-  paint('tipjar-state', tipJarLine(open));
-  $('tipjar').hidden = !!open;
-  return walletTopUpDue(w, now);
-}
-
 $('tell').addEventListener('submit', async (e) => {
   e.preventDefault();
   await attempt(async () => {
@@ -272,14 +413,6 @@ $('tell').addEventListener('submit', async (e) => {
   });
 });
 
-async function renderNeighbour() {
-  const n = await api<NeighbourInfo>('/api/admin/neighbour');
-  $('neighbour-section').hidden = !n.enabled && !n.born;
-  paint('neighbour-line', neighbourLine(n));
-  paint('neighbour-journal', neighbourJournal(n));
-  $('neighbour-credit').hidden = !n.enabled;
-}
-
 $('neighbour-credit').addEventListener('submit', async (e) => {
   e.preventDefault();
   const amount = validAmount(($('neighbour-amount') as HTMLInputElement).value);
@@ -287,16 +420,10 @@ $('neighbour-credit').addEventListener('submit', async (e) => {
   await attempt(async () => {
     await api('/api/admin/credit?being=neighbour', { amount });
     ($('neighbour-amount') as HTMLInputElement).value = '';
-    await renderNeighbour();
+    await render();
     return `Added $${amount.toFixed(2)} to its wallet.`;
   });
 });
-
-async function renderAlerts() {
-  const r = await api<{ enabled: boolean }>('/api/admin/alerts');
-  paint('alerts-state', alertsLine(r.enabled));
-  $('alerts-test').hidden = !r.enabled;
-}
 
 $('alerts-test').addEventListener('click', async () => {
   await attempt(async () => {
@@ -324,40 +451,16 @@ $('tipjar').addEventListener('submit', async (e) => {
   );
 });
 
-let socialPaused = false;
-async function renderSocial() {
-  const s = await api<SocialInfo>('/api/admin/social');
-  socialPaused = s.paused;
-  paint('social-accounts', accountsLine(s));
-  const pause = $<HTMLButtonElement>('social-pause');
-  const b = pauseButton(s);
-  pause.textContent = b.text;
-  pause.className = b.className;
-  pause.hidden = b.hidden;
-  paint('social-posts', postsList(s.posts));
-}
-
-async function renderChats() {
-  const r = await api<{ chats: Chat[] }>('/api/admin/chats');
-  paint('chats', chatsList(r.chats));
-}
-
 document.addEventListener('click', async (e) => {
   const b = (e.target as HTMLElement).closest('button[data-chat]') as HTMLButtonElement | null;
   if (!b) return;
   const hidden = b.dataset.hidden === '1';
   await attempt(async () => {
     await api('/api/admin/chats/hide', { id: Number(b.dataset.chat), hidden });
-    await renderChats();
+    await render();
     return hidden ? 'Hidden for every visitor.' : 'Showing again.';
   });
 });
-
-async function renderMentions() {
-  const r = await api<{ muted: string[]; mentions: MentionRow[] }>('/api/admin/social/mentions');
-  paint('social-muted', mutedLine(r.muted));
-  paint('social-mentions', mentionsList(r.mentions, r.muted));
-}
 
 document.addEventListener('click', async (e) => {
   const b = (e.target as HTMLElement).closest('button[data-mute], button[data-unmute]') as HTMLButtonElement | null;
@@ -367,7 +470,7 @@ document.addEventListener('click', async (e) => {
   const run = () =>
     attempt(async () => {
       await api('/api/admin/social/mute', { handle, muted: muting });
-      await renderMentions();
+      await render();
       return muting ? `Muted @${handle}.` : `Unmuted @${handle}.`;
     });
   if (muting) askInPlace(b, questions.mute(handle), run);
@@ -377,7 +480,7 @@ document.addEventListener('click', async (e) => {
 $('social-pause').addEventListener('click', async () => {
   await attempt(async () => {
     await api('/api/admin/social/pause', { paused: !socialPaused });
-    await renderSocial();
+    await render();
     return socialPaused ? 'Posting is paused.' : 'Posting is on again.';
   });
 });
@@ -389,29 +492,20 @@ document.addEventListener('click', async (e) => {
   askWithForm(btn, deletePostHtml(), (note) =>
     attempt(async () => {
       await api(`/api/admin/social/posts/${id}/delete`, { note });
-      await renderSocial();
+      await render();
       return 'Post deleted.';
     }),
   );
 });
 
-async function renderMoments() {
-  const failedOnly = $<HTMLInputElement>('moments-failed').checked;
-  const r = await api<{ summary: Parameters<typeof momentsLine>[0]; moments: Moment[] }>(
-    `/api/admin/moments?limit=60${failedOnly ? '&failedOnly=1' : ''}`,
-  );
-  $('moments-summary').textContent = momentsLine(r.summary);
-  paint('moments', momentsList(r.moments, failedOnly));
-}
-
 $('moments-failed').addEventListener('change', () => {
-  renderMoments().catch(sayError);
+  render().catch(sayError);
 });
 
 $('poll-sales').addEventListener('click', async () => {
   await attempt(async () => {
     const r = await api<{ handled: number; configured: boolean }>('/api/admin/sales/poll', {});
-    if (!r.configured) throw new Error('Gumroad is not connected yet. See "Setting up" at the bottom of this page');
+    if (!r.configured) throw new Error('Gumroad is not connected yet. See "Setting up" under Look closer');
     return r.handled ? `${count(r.handled, 'new sale or refund', 'new sales or refunds')} recorded.` : 'No new sales or refunds.';
   });
 });
@@ -426,7 +520,7 @@ document.addEventListener('click', (e) => {
 });
 
 if (hasToken())
-  render().then(markKeeperDevice, (err) => {
+  unlock().then(markKeeperDevice, (err: unknown) => {
     $('login').hidden = false;
     sayError(err);
   });

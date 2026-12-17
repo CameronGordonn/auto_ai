@@ -34,6 +34,16 @@ describe('the desk and the site stylesheet', () => {
     expect(clash).toEqual([]);
   });
 
+  it('finds the ids the tabs add, and the desk stylesheet styles only ids the desk has', () => {
+    for (const id of ['tab-needs', 'tab-island', 'tab-money', 'tab-shop', 'tab-closer', 'locked', 'island-line', 'in-the-shop'])
+      expect(deskIds.has(id)).toBe(true);
+    const deskCss = read('../client/src/desk/desk.css');
+    const styled = [...deskCss.matchAll(/#([A-Za-z][\w-]*)/g)].map((m) => m[1]).filter((id) => !/^[0-9a-f]{3,8}$/i.test(id)); // not colours
+    expect(styled.length).toBeGreaterThan(2);
+    for (const id of styled) expect(deskIds.has(id), id).toBe(true);
+    expect(styled.filter((id) => cssIds.has(id) && !(id in ALLOWED))).toEqual([]);
+  });
+
   it('lists only ids that really clash', () => {
     for (const id of Object.keys(ALLOWED)) expect(deskIds.has(id) && cssIds.has(id)).toBe(true);
   });

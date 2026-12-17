@@ -156,7 +156,7 @@ function everything(): string {
 }
 
 /** The part of the desk's page that is outside the one collapsed "Setting up" box. */
-const SETUP_BLOCK = /<details id="setup">[\s\S]*?<\/details>/;
+const SETUP_BLOCK = /<details id="setup"[^>]*>[\s\S]*?<\/details>/;
 const ENV_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/;
 
 describe('server settings stay out of the flow', () => {
