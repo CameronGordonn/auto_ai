@@ -1,6 +1,6 @@
 # Windows: schedule deploy/pull-backups.sh (inside WSL) every 6 hours, at logon and on unlock.
 # StartWhenAvailable makes a missed run (laptop asleep or off) happen as soon as Windows is back.
-# Run from WSL:  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w deploy/schedule-pull-backups.ps1)" -Distro Ubuntu -User cameron -Script /home/cameron/repos/auto_ai/deploy/pull-backups.sh -Remote hamlet@SERVER_IP
+# Run from WSL:  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w deploy/schedule-pull-backups.ps1)" -Distro Ubuntu -User <your-linux-user> -Script /home/<your-linux-user>/<path-to>/auto_ai/deploy/pull-backups.sh -Remote hamlet@SERVER_IP
 param(
   [Parameter(Mandatory)] [string]$Distro,
   [Parameter(Mandatory)] [string]$User,
