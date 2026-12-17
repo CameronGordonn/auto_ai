@@ -45,3 +45,7 @@ The full list is in [CLAUDE.md](CLAUDE.md). In short:
 ## Pull requests
 
 One issue per pull request, with a small diff. Add or update tests for every change in behaviour.
+
+## Licence
+
+The project is under the [AGPL-3.0](LICENSE). By opening a pull request you agree that your contribution is licensed under it too.

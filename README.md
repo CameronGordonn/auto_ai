@@ -246,4 +246,4 @@ Murmel thinks with Claude, and most of this repository was written with Claude t
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The bundled Crimson Text font is under the SIL Open Font License (`server/assets/fonts/OFL.txt`), and the photographic textures are CC0 from Poly Haven (`client/src/gfx/photo/CREDITS.md`). Murmel's own works belong to its keeper's shop and aren't part of this repository.
+Copyright © 2026 Cameron. The code is under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only): you may use, change and share it, and if you run a changed copy as a service for others, you must offer them its source too. Until 16 Dec 2026 it was under the MIT licence. The bundled Crimson Text font is under the SIL Open Font License (`server/assets/fonts/OFL.txt`), and the photographic textures are CC0 from Poly Haven (`client/src/gfx/photo/CREDITS.md`). Murmel's own works belong to its keeper's shop and aren't part of this repository.
