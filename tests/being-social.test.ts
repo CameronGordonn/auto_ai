@@ -228,3 +228,49 @@ describe("Ilo's own accounts (#266)", () => {
     expect(iloBsky.deleted).toEqual(['ilo.bsky.social-1']);
   });
 });
+
+describe('link cards for Bluesky', () => {
+  /** Keeps what each post was given, as Bluesky would see it. */
+  class CardAccount extends FakeAccount {
+    given: Array<Parameters<SocialClient['post']>[1]> = [];
+    override async post(text: string, opts?: Parameters<SocialClient['post']>[1]) {
+      this.given.push(opts);
+      return super.post(text);
+    }
+  }
+
+  it("carry the work page's own title and words, with the work's cover once it is shared, from the being that made it", async () => {
+    const murmel = new CardAccount('bluesky', 'murmel.bsky.social');
+    const ilo = new CardAccount('bluesky', 'ilo.bsky.social');
+    const {
+      as,
+      settle,
+      ilo: neighbour,
+    } = await island({ PUBLIC_BASE_URL: 'https://island.example', NEIGHBOUR_FEATURES: 'social' }, { murmel: [murmel], ilo: [ilo] });
+    const poem = neighbour.studio.create({
+      kind: 'writing',
+      title: 'Tide Song',
+      statement: 'The tide at dusk',
+      content: 'the tide',
+      source: 'poem',
+    });
+    neighbour.studio.setStatus(poem.id, 'released');
+    expect(as(NEIGHBOUR, 'post_update', { text: 'A new poem.', artifact_id: poem.id, link: 'world' }).ok).toBe(true);
+    expect(as(MURMEL, 'post_update', { text: 'Come and see the island.', link: 'world' }).ok).toBe(true);
+    await settle();
+    const [poemCard] = ilo.given.map((o) => o?.card);
+    expect(poemCard).toMatchObject({
+      title: 'Tide Song, by Ilo',
+      description: expect.stringMatching(/^The tide at dusk\. Made on the small island where Ilo lives/),
+    });
+    expect(poemCard?.thumb?.mime).toBe('image/png');
+    expect(poemCard?.thumb?.data.subarray(1, 4).toString()).toBe('PNG');
+    expect(ilo.given[0]?.link).toBe(`https://island.example/work/${poem.id}?via=bluesky`);
+    // The island's own card; no built site here, so no picture rather than a broken one.
+    expect(murmel.given[0]?.card).toEqual({
+      title: 'Murmel, a being that lives on its own',
+      description: expect.stringContaining('little island'),
+      thumb: undefined,
+    });
+  });
+});

@@ -258,6 +258,35 @@ describe('social gateway', () => {
     expect(pin.opts?.image).toBeTruthy();
   });
 
+  it('gives a link to the island a preview card, but not a post with a picture or a shop link', async () => {
+    const db = openDb(':memory:');
+    const studio = new Studio(db);
+    const client = new FakeClient('bluesky', 'ilo.bsky.social');
+    const asked: Array<number | undefined> = [];
+    const social = new SocialGateway(db, [client], {
+      studio,
+      notify: () => {},
+      blocklist: BLOCK,
+      linkFor: (t, id) => (t === 'world' ? `https://murmel.example${id ? `/work/${id}` : ''}` : 'https://murmel.example/go/x'),
+      siteOrigin: 'https://murmel.example',
+      image: (): PostImage => ({ png: Buffer.alloc(10), width: 10, height: 10, alt: 'art' }),
+      card: (a) => (asked.push(a?.id), { title: a ? `${a.title}, by Ilo` : 'Ilo', description: 'words' }),
+    });
+    const poem = studio.create({ kind: 'writing', title: 'Tide Song', statement: 's', content: 'the tide', source: 'poem' }, NOW);
+    const r = renderArt({ background: '#102030', nodes: [{ type: 'circle', cx: 500, cy: 500, r: 200, fill: '#ffcc00' }] });
+    if (!r.ok) throw new Error(r.error);
+    const art = studio.create({ kind: 'art', title: 'Sun Bloom', statement: 'warm', content: r.svg, source: '{}' }, NOW);
+    const hour = 3600_000;
+    expect(social.post({ text: 'A new poem.', artifactId: poem.id, link: 'world' }, NOW).ok).toBe(true);
+    expect(social.post({ text: 'Come and see.', link: 'world' }, NOW + 3 * hour).ok).toBe(true);
+    expect(social.post({ text: 'A painting.', artifactId: art.id, link: 'world' }, NOW + 6 * hour).ok).toBe(true);
+    await Promise.all([...social.sending]);
+    expect(social.post({ text: 'For sale now.', artifactId: poem.id, link: 'shop' }, NOW + 25 * hour).ok).toBe(true);
+    await Promise.all([...social.sending]);
+    expect(client.posts.map((p) => p.opts?.card?.title)).toEqual(['Tide Song, by Ilo', 'Ilo', undefined, undefined]);
+    expect(asked).toEqual([poem.id, undefined]);
+  });
+
   it('refuses without accounts, when paused, with a missing link, or to an unknown platform', () => {
     const none = setup([]);
     expect(none.act('post_update', { text: 'hello world' }).result).toMatch(/no social accounts/);
@@ -402,6 +431,37 @@ describe('Bluesky client', () => {
       tags.map((f: { index: { byteStart: number; byteEnd: number } }) => bytes.subarray(f.index.byteStart, f.index.byteEnd).toString()),
     ).toEqual(['#wintér', '#art_daily']);
     expect(body.record.facets.some((f: { features: Array<{ $type: string }> }) => f.features[0]!.$type.endsWith('#link'))).toBe(true);
+  });
+
+  it('shows a link to the island as a card with its picture, and still posts the card if the picture fails', async () => {
+    let uploads = 0;
+    const { fn, calls } = fakeFetch([
+      [/createSession/, () => json({ accessJwt: 'a', refreshJwt: 'r', did: 'did:plc:ilo', handle: 'ilo.bsky.social' })],
+      [/uploadBlob/, () => (uploads++ === 0 ? json({ blob: { ref: 'thumb-1' } }) : json({ error: 'BlobTooLarge' }, 400))],
+      [/createRecord/, () => json({ uri: 'at://did:plc:ilo/app.bsky.feed.post/3abc', cid: 'c' })],
+    ]);
+    const c = new BlueskyClient('ilo.bsky.social', 'app-pass', 'https://bsky.test', fn);
+    const card = { title: 'Tide Song, by Ilo', description: 'A poem.', thumb: { data: Buffer.from('jpg'), mime: 'image/jpeg' as const } };
+    await c.post('A new poem.', { link: 'https://murmel.example/work/3?via=bluesky', card });
+    const upload = calls.find((x) => /uploadBlob/.test(x.url))!;
+    expect(upload.init!.headers).toMatchObject({ 'content-type': 'image/jpeg' });
+    let body = JSON.parse(String(calls.at(-1)!.init!.body));
+    expect(body.record.embed).toEqual({
+      $type: 'app.bsky.embed.external',
+      external: {
+        uri: 'https://murmel.example/work/3?via=bluesky',
+        title: 'Tide Song, by Ilo',
+        description: 'A poem.',
+        thumb: { ref: 'thumb-1' },
+      },
+    });
+    await c.post('Again.', { link: 'https://murmel.example/work/3?via=bluesky', card });
+    body = JSON.parse(String(calls.at(-1)!.init!.body));
+    expect(body.record.embed.external.thumb).toBeUndefined();
+    expect(body.record.embed.external.title).toBe('Tide Song, by Ilo');
+    // No link, no card.
+    await c.post('Just words.', { card });
+    expect(JSON.parse(String(calls.at(-1)!.init!.body)).record.embed).toBeUndefined();
   });
 
   it('reads only new mentions and replies from others', async () => {
