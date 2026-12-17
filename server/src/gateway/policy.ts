@@ -225,7 +225,7 @@ export function checkReprice(priceUsd: number, cfg: GatewayConfig): string[] {
 
 /** Added by the gateway to memberships and tip jars so nobody mistakes support for a purchase or investment. */
 export function supportNote(beingName: string): string {
-  return `\n\n—\nThis supports ${beingName}, an AI who lives in a small world on the internet and pays for its own thinking. It is a gift, not an investment: it buys no rights, rewards or returns.`;
+  return `\n\n—\nThis supports ${beingName}, an AI who lives in a small world on the internet and tries to pay for its own thinking. It is a gift, not an investment: it buys no rights, rewards or returns.`;
 }
 
 /** The gateway's disclosure block at the end of a listing description (or the whole text if it has none). */
