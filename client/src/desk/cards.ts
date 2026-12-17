@@ -1,6 +1,6 @@
 // The cards on the desk that wait for the keeper: releases, new listing words, listings to finish and ability requests,
 // plus the history of decided releases. Every function is pure: data in, HTML out.
-import { asSentence, count, offerLine, refLine, waitingLine } from '../desk-words';
+import { asSentence, count, offerLine, refLine } from '../desk-words';
 import { esc, status, when, whoseName } from './format';
 import type { Ability, DescriptionChange, Proposal } from './types';
 
@@ -137,14 +137,3 @@ export const historyList = (all: Proposal[]) =>
         `<p>${whoseName(p)}${esc(p.title)}: ${esc(status(p.status))}.${p.note ? ` ${esc(asSentence(p.note))}` : ''}${p.url ? ` <a href="${esc(p.url)}" rel="noopener" target="_blank">See the listing</a>` : ''} <small class="ref">${refLine(p)}</small></p>`,
     )
     .join('') || '<p class="meta">Nothing decided yet.</p>';
-
-/** The desk's opening line, from everything the server returned. */
-export function waitingSentence(all: Proposal[], descriptions: DescriptionChange[], abilities: Ability[], topUpDue: boolean): string {
-  return waitingLine({
-    review: all.filter((p) => p.status === 'pending').length,
-    descriptions: descriptions.filter((c) => c.status === 'pending').length,
-    listings: all.filter((p) => p.status === 'awaiting_listing').length,
-    abilities: abilities.filter((a) => a.status === 'pending').length,
-    topUpDue,
-  });
-}
