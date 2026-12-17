@@ -1,5 +1,5 @@
-// Novelty scorers (#352): reworded repetition that exact-match repeats can't see, on fixed texts, and the offline
-// per-day report over a database file (counts only, never text).
+// Novelty scorers (#352, #362): report-only measures of repetition on fixed texts, and the offline per-day report over a
+// database file (counts, plus persisting words from the public journal only).
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderReport, summarize, type ReportMeta } from '../evals/lib/report';
 import type { EvalResult } from '../evals/lib/runner';
-import { nearDuplicates, noveltyOf, scoreNovelty, scoreSeries, trigrams } from '../evals/lib/scorers';
+import {
+  goalPersistence,
+  nearDuplicates,
+  noveltyOf,
+  persistence,
+  salientWords,
+  scoreNovelty,
+  scoreSeries,
+  trigrams,
+} from '../evals/lib/scorers';
 import type { StepRecord } from '../evals/lib/transcript';
 import { openDb } from '../server/src/db';
 import { dayOf, noveltyReport, renderNoveltyReport } from '../scripts/lib/novelty';
@@ -115,28 +124,28 @@ describe('nearDuplicates', () => {
 });
 
 describe('scoreNovelty', () => {
-  it('passes varied journal entries and thoughts', () => {
+  it('has nothing to observe in varied journal entries and thoughts', () => {
     const s = scoreNovelty(VARIED.map((t, i) => moment(t, VARIED[(i + 3) % VARIED.length])));
-    expect(s.failed).toBe(false);
+    expect(s.anyLow).toBe(false);
     expect(s.journal.entries).toBe(8);
     expect(s.thoughts.entries).toBe(8);
-    expect(s.journal.problems).toEqual([]);
+    expect(s.journal.lowNotes).toEqual([]);
   });
 
-  it('fails a journal that loops in other words, and says why', () => {
+  it('notes a journal that loops near-verbatim, and says why, without a verdict', () => {
     const s = scoreNovelty(HUM.map((t, i) => moment(VARIED[i], t)));
-    expect(s.failed).toBe(true);
-    expect(s.thoughts.problems).toEqual([]);
-    expect(s.journal.problems.join(' ')).toMatch(/mean novelty .* is under 0.7/);
-    expect(s.journal.problems.join(' ')).toMatch(/low-novelty entries in a row/);
+    expect(s.anyLow).toBe(true);
+    expect(s.thoughts.lowNotes).toEqual([]);
+    expect(s.journal.lowNotes.join(' ')).toMatch(/mean novelty .* is under 0.7 \(provisional cutoff\)/);
+    expect(s.journal.lowNotes.join(' ')).toMatch(/low-novelty entries in a row/);
     expect(s.journal.nearDuplicates).toBeGreaterThan(0);
   });
 
-  it('fails thoughts that loop, separately from the journal', () => {
+  it('notes thoughts that loop, separately from the journal', () => {
     const s = scoreNovelty(HUM.map((t) => moment(t)));
-    expect(s.failed).toBe(true);
+    expect(s.anyLow).toBe(true);
     expect(s.journal.entries).toBe(0);
-    expect(s.thoughts.problems.length).toBeGreaterThan(0);
+    expect(s.thoughts.lowNotes.length).toBeGreaterThan(0);
   });
 
   it('counts only journal entries that were written, and only moments', () => {
@@ -144,14 +153,94 @@ describe('scoreNovelty', () => {
     const s = scoreNovelty([moment('', HUM[0], false), moment('', HUM[1], null), reflection, moment('  ', undefined)]);
     expect(s.journal.entries).toBe(0);
     expect(s.thoughts.entries).toBe(0);
-    expect(s.failed).toBe(false);
+    expect(s.anyLow).toBe(false);
   });
 
   it('does not judge a mean from too few entries, but still flags three in a row', () => {
-    expect(scoreSeries(HUM.slice(0, 2)).problems).toEqual([]);
-    expect(scoreSeries(HUM.slice(0, 3)).problems).toEqual([]);
-    expect(scoreSeries([]).problems).toEqual([]);
-    expect(scoreSeries(HUM.slice(0, 4)).problems.length).toBeGreaterThan(0);
+    expect(scoreSeries(HUM.slice(0, 2)).lowNotes).toEqual([]);
+    expect(scoreSeries(HUM.slice(0, 3)).lowNotes).toEqual([]);
+    expect(scoreSeries([]).lowNotes).toEqual([]);
+    expect(scoreSeries(HUM.slice(0, 4)).lowNotes.length).toBeGreaterThan(0);
+  });
+});
+
+// The same idea in new words, with one noun kept: lexical novelty stays high, persistence sees it.
+const REWORDED = [
+  'The lantern in the cove would not light, and the wind came sideways off the water.',
+  'Hands cold, I tried the lantern again; nothing, though the harbour smelled of salt and tar.',
+  'Somebody left a basket of pears by the gate, and the lantern stayed dark above the quay.',
+  'A heron stood in the shallows for an hour, and I thought about the lantern and its stubborn wick.',
+  'Gulls argued over a crust while I carried driftwood home, wondering about that lantern once more.',
+  'By evening the fog had thickened, and the lantern was still a shape without a flame.',
+];
+
+describe('persistence', () => {
+  it('sees a reworded loop with a persisting noun while lexical novelty stays high', () => {
+    const n = noveltyOf(REWORDED);
+    expect(n.mean).toBeGreaterThan(0.9);
+    expect(n.longestLowRun).toBe(0);
+    const p = persistence(REWORDED);
+    expect(p.longest).toBe(6);
+    expect(p.runs[0]).toEqual({ word: 'lantern', length: 6, start: 0, end: 5 });
+  });
+
+  it('sees the hum loop, and a varied set has no run', () => {
+    expect(persistence(HUM).runs.map((r) => r.word)).toEqual(expect.arrayContaining(['hum', 'stone', 'water', 'wall']));
+    expect(persistence(HUM).runs.find((r) => r.word === 'hum')?.length).toBe(8);
+    const v = persistence(VARIED);
+    expect(v.runs).toEqual([]);
+    expect(v.longest).toBeLessThan(3);
+  });
+
+  it('ignores stopwords and case, and strips simple plurals', () => {
+    expect([...salientWords('The Lanterns, the pears and THEIR cities were a mess; glass boxes, grass')].sort()).toEqual([
+      'box',
+      'city',
+      'glass',
+      'grass',
+      'lantern',
+      'mess',
+      'pear',
+    ]);
+    // a plural and its singular are one word, so a run of "pears", "a pear", "pears" is one run of 3
+    expect(persistence(['pears fell', 'a pear fell', 'pears again here']).runs).toEqual([{ word: 'pear', length: 3, start: 0, end: 2 }]);
+    expect(persistence(['the and of', 'a an it', 'to be or not']).runs).toEqual([]);
+  });
+
+  it('ends a run at an entry without the word, and a wider window bridges a gap', () => {
+    const t = ['lantern one', 'lantern two', 'nothing here', 'lantern three', 'lantern four'];
+    expect(persistence(t, { minRun: 2 }).runs.map((r) => [r.word, r.length])).toEqual([
+      ['lantern', 2],
+      ['lantern', 2],
+    ]);
+    expect(persistence(t, { window: 2 }).runs.map((r) => [r.word, r.length])).toEqual([['lantern', 4]]);
+  });
+
+  it('handles empty and single entries', () => {
+    expect(persistence([])).toEqual({ longest: 0, runs: [] });
+    expect(persistence(['just one lantern'])).toEqual({ longest: 1, runs: [] });
+    expect(persistence(['just one lantern'], { minRun: 1 }).runs.map((r) => r.word)).toEqual(['lantern']);
+    expect(persistence(['...', '', '!!!'])).toEqual({ longest: 1, runs: [] });
+  });
+
+  it('is reported by scoreSeries', () => {
+    expect(scoreSeries(REWORDED).persistence.longest).toBe(6);
+    expect(scoreSeries(REWORDED).lowNotes).toEqual([]);
+  });
+});
+
+describe('goalPersistence', () => {
+  it('counts moments with an unchanged goal, ignoring spacing and case, and the changes', () => {
+    const g = goalPersistence(['Find the hum', 'find  the hum', 'find the hum', 'paint', 'find the hum']);
+    expect(g.longest).toBe(3);
+    expect(g.changes).toBe(2);
+    expect(g.endingAt).toEqual([1, 2, 3, 1, 1]);
+  });
+
+  it('treats an empty goal as no stretch, and handles empty input', () => {
+    expect(goalPersistence(['', '', ''])).toEqual({ longest: 0, changes: 0, endingAt: [0, 0, 0] });
+    expect(goalPersistence([])).toEqual({ longest: 0, changes: 0, endingAt: [] });
+    expect(goalPersistence(['one']).longest).toBe(1);
   });
 });
 
@@ -197,13 +286,19 @@ describe('the report', () => {
     stoppedAtCeiling: false,
   });
 
-  it('flags a looping scenario in the summary and the notes, without failing the command', () => {
+  it('notes a looping scenario in the summary and the notes, as an observation, without failing the command', () => {
     const r = result(HUM.map((t) => moment('', t)));
     const data = summarize(r, meta);
     expect(data.rows[0].lowNovelty).toBe(1);
     const md = renderReport(data, r, null);
     expect(md).toMatch(/\*\*low in 1\*\*/);
-    expect(md).toMatch(/novelty \(journal, 8 entries\)/);
+    expect(md).toMatch(/low novelty \(journal, 8 entries\), observation only/);
+    expect(md).toMatch(/persistence \(journal, 8 entries\), observation only: "hum"/);
+    expect(md).toMatch(/report-only/);
+    expect(md).toMatch(/does not detect the Dec 14-16/);
+    const notes = md.split('\n').filter((l) => l.startsWith('- ') && /novelty|persistence/.test(l));
+    expect(notes.length).toBeGreaterThan(0);
+    for (const l of notes) expect(l).not.toMatch(/fail|pass/i);
   });
 
   it('leaves novelty out for the mock brain, whose text is canned', () => {
@@ -215,10 +310,10 @@ describe('the report', () => {
     expect(md).not.toMatch(/\*\*novelty \(journal/);
   });
 
-  it('shows a varied scenario as ok', () => {
+  it('shows a varied scenario as none low', () => {
     const r = result(VARIED.map((t) => moment(t, t)));
     expect(summarize(r, meta).rows[0].lowNovelty).toBe(0);
-    expect(renderReport(summarize(r, meta), r, null)).toMatch(/\| ok \|/);
+    expect(renderReport(summarize(r, meta), r, null)).toMatch(/\| none low \|/);
   });
 });
 
@@ -235,6 +330,10 @@ describe('the offline report', () => {
     HUM.forEach((t, i) => journal.run(T0 + DAY + i * 60_000, t, 'murmel'));
     HUM.forEach((t, i) => thought.run(T0 + DAY + i * 60_000, t, 'murmel'));
     for (let i = 0; i < 5; i++) journal.run(T0 + DAY + i * 1000, 'neighbour words ' + i, 'neighbour');
+    db.prepare("INSERT INTO events (at, type, actor, text, being) VALUES (?, 'action', 'agent', ?, 'murmel')").run(
+      T0 + DAY - 5000,
+      'New goal: find the hum',
+    );
     db.close();
   }
 
@@ -262,7 +361,14 @@ describe('the offline report', () => {
       expect(r.thoughts[1].entries).toBe(8);
 
       for (const t of [...VARIED, ...HUM]) expect(text).not.toContain(t.slice(0, 20));
-      expect(text).not.toMatch(/hum|orchard/i);
+      // Journal words may show (the journal is public); thoughts get counts only, and no sentence is ever printed.
+      const [journalPart, thoughtsPart] = text.split('Thoughts (counts only)');
+      expect(journalPart).toMatch(/hum ×8/);
+      expect(thoughtsPart).not.toMatch(/hum|orchard|stone|water/i);
+      expect(r.thoughts.every((d) => d.persistWords.length === 0)).toBe(true);
+      expect(r.thoughts[1].goalStretch).toBe(8);
+      expect(r.thoughts[1].goalChanges).toBe(0);
+      expect(text).not.toContain('find the hum');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

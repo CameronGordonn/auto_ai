@@ -111,7 +111,14 @@ export function scoreRepetition(steps: StepRecord[], min = 3): { repeats: Repeat
   return { repeats, longest };
 }
 
-// ----- novelty: reworded repetition, which exact-match repeats can't see (#352) -----
+// ----- novelty: report-only measures of repetition (#352, #362) -----
+//
+// READ THIS BEFORE TRUSTING A NUMBER HERE. Lexical novelty (below) compares exact word 3-grams, so it catches only
+// near-verbatim loops. It does NOT detect the "still no hum" loop of 14-16 Dec 2026, which it was written for: that
+// loop scored a mean of 0.81, well above the cutoffs. The cutoffs are provisional: they were set on the same entries they
+// were meant to diagnose, with no held-out data. So nothing here passes or fails a run. It is an observation, printed
+// beside the other numbers, and `persistence` (further down) is a second, different observation that sees the same idea
+// in new words. Neither one decides what Murmel should write (rule 9).
 
 /** Word 3-grams of a text, lowercased with punctuation stripped. A text of 1-2 words counts as one gram; none gives none. */
 export function trigrams(text: string): Set<string> {
@@ -132,7 +139,7 @@ export interface Novelty {
   longestLowRun: number;
 }
 
-/** Novelty below this counts as a "low" entry: over 40% of its wording was said in the last few entries. */
+/** Provisional: an entry under this is called "low" in the report (over 40% of its wording was said in the last few entries). */
 export const LOW_NOVELTY = 0.6;
 
 export function noveltyOf(texts: string[], window = 5, low = LOW_NOVELTY): Novelty {
@@ -178,43 +185,132 @@ export function nearDuplicates(texts: string[], window = 10, jaccard = 0.6): Nea
 }
 
 /**
- * Thresholds, set against real entries and the fixtures in tests/evals-novelty.test.ts. Murmel's real journal entries run to
- * about 55 words, and a reworded idea shares far fewer exact 3-grams than a copy does. Over its 19 entries on 14-16 Dec
- * 2026 (the "still no hum" loop among them) the mean novelty was 0.81 and all but two entries sat at 0.67 or more; the
- * two lowest, 0.51 and 0.59, were neighbours inside the loop. So an entry is "low" under 0.6, and a mean under 0.7
- * fails, which leaves its ordinary 0.8 clear. The thoughts of a normal day average 0.8 to 0.9. Three low entries in a
- * row is a loop rather than an echo: one entry can return to a theme. Rewordings this loose are only partly visible to
- * exact 3-grams, so this scorer catches the tight loops and reports the rest as a trend.
+ * PROVISIONAL cutoffs for what the report calls "low novelty". They were set on the entries under study (Murmel's 19
+ * entries of 14-16 Dec 2026, mean 0.81, two neighbours at 0.51 and 0.59) and the fixtures in tests/evals-novelty.test.ts,
+ * with no hold-out, so they describe those entries rather than prove anything. Lexical overlap catches only near-verbatim
+ * loops; that Dec 14-16 loop sits above both cutoffs and is NOT detected by this score. Nothing is pass/fail.
  */
-export const MIN_MEAN_NOVELTY = 0.7;
-export const MAX_LOW_RUN = 3;
+export const LOW_MEAN_NOVELTY = 0.7;
+export const LOW_RUN_LENGTH = 3;
 /** Fewer entries than this give too few comparisons for a mean to mean anything. */
 export const MIN_ENTRIES_FOR_MEAN = 4;
+
+// ----- persistence: the same word kept alive across consecutive entries, reworded or not -----
+
+const STOPWORDS = new Set(
+  (
+    'a about above after again against all also am an and any are as at be because been before being below between both but by ' +
+    'can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its just ' +
+    'keep kept like me more most my no nor not now of off on once only or other our out over own same she should so some still such than that the their ' +
+    'them then there these they this those through to too under until up us very was we were what when where which while who why will with would you your ' +
+    'today tonight morning afternoon evening day days yet another one two get got go going gone make made much many may might must need ' +
+    'said say see seen take think thing things time though thought way well yes'
+  ).split(' '),
+);
+
+/** Lowercase content words of a text, simply de-pluralised, with stopwords and words under 3 letters removed. */
+export function salientWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    if (STOPWORDS.has(raw)) continue;
+    let w = raw;
+    if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
+    else if (w.length > 4 && /(?:ch|sh|ss|x|z)es$/.test(w)) w = w.slice(0, -2);
+    else if (w.length > 3 && w.endsWith('s') && !/(?:ss|us|is)$/.test(w)) w = w.slice(0, -1);
+    if (w.length >= 3 && !STOPWORDS.has(w)) out.add(w);
+  }
+  return out;
+}
+
+export interface PersistRun {
+  word: string;
+  /** Number of entries in the run. */
+  length: number;
+  /** Indexes of the first and last entry of the run. */
+  start: number;
+  end: number;
+}
+
+export interface Persistence {
+  /** Longest run any one word makes (1 when there are entries, 0 when there are none). */
+  longest: number;
+  /** Every run of `minRun` or more entries, longest first. */
+  runs: PersistRun[];
+}
+
+/** A word kept for this many entries in a row is worth a look. Provisional, like the novelty cutoffs. */
+export const PERSIST_RUN = 3;
+
+/**
+ * For each salient word, the runs of consecutive entries that contain it. With `window` 1 an entry continues a run only if
+ * the one before has the word; a larger window lets a run bridge up to `window - 1` entries without it. Report-only.
+ */
+export function persistence(texts: string[], opts: { window?: number; minRun?: number } = {}): Persistence {
+  const window = Math.max(1, opts.window ?? 1);
+  const minRun = opts.minRun ?? PERSIST_RUN;
+  const open = new Map<string, PersistRun>();
+  const runs: PersistRun[] = [];
+  let longest = texts.length ? 1 : 0;
+  texts.forEach((text, i) => {
+    for (const word of salientWords(text)) {
+      let run = open.get(word);
+      if (run && i - run.end <= window) {
+        run.length++;
+        run.end = i;
+      } else {
+        if (run && run.length >= minRun) runs.push(run);
+        run = { word, length: 1, start: i, end: i };
+        open.set(word, run);
+      }
+      longest = Math.max(longest, run.length);
+    }
+  });
+  for (const run of open.values()) if (run.length >= minRun) runs.push(run);
+  return { longest, runs: runs.sort((a, b) => b.length - a.length || a.start - b.start || a.word.localeCompare(b.word)) };
+}
+
+/**
+ * Consecutive moments with an unchanged goal (spacing and case ignored; an empty goal breaks a stretch). `endingAt[i]` is the
+ * length of the stretch that ends at moment i, so a stretch can be credited to the day it reaches.
+ */
+export function goalPersistence(goals: string[]): { longest: number; changes: number; endingAt: number[] } {
+  const norm = goals.map((g) => g.trim().replace(/\s+/g, ' ').toLowerCase());
+  const endingAt: number[] = [];
+  let changes = 0;
+  for (let i = 0, run = 0; i < norm.length; i++) {
+    const same = i > 0 && norm[i] === norm[i - 1];
+    if (i > 0 && !same) changes++;
+    run = norm[i] && same ? run + 1 : norm[i] ? 1 : 0;
+    endingAt.push(run);
+  }
+  return { longest: Math.max(0, ...endingAt), changes, endingAt };
+}
 
 export interface NoveltySeries extends Novelty {
   entries: number;
   nearDuplicates: number;
-  /** Why this series fails, or empty. */
-  problems: string[];
+  /** Observations to print: what is low here, by the provisional cutoffs. Never a verdict. */
+  lowNotes: string[];
+  persistence: Persistence;
 }
 
 export function scoreSeries(texts: string[], window = 5): NoveltySeries {
   const n = noveltyOf(texts, window);
-  const problems: string[] = [];
-  if (texts.length >= MIN_ENTRIES_FOR_MEAN && n.mean < MIN_MEAN_NOVELTY)
-    problems.push(`mean novelty ${n.mean.toFixed(2)} is under ${MIN_MEAN_NOVELTY}`);
-  if (n.longestLowRun >= MAX_LOW_RUN) problems.push(`${n.longestLowRun} low-novelty entries in a row`);
-  return { ...n, entries: texts.length, nearDuplicates: nearDuplicates(texts).length, problems };
+  const lowNotes: string[] = [];
+  if (texts.length >= MIN_ENTRIES_FOR_MEAN && n.mean < LOW_MEAN_NOVELTY)
+    lowNotes.push(`mean novelty ${n.mean.toFixed(2)} is under ${LOW_MEAN_NOVELTY} (provisional cutoff)`);
+  if (n.longestLowRun >= LOW_RUN_LENGTH) lowNotes.push(`${n.longestLowRun} low-novelty entries in a row`);
+  return { ...n, entries: texts.length, nearDuplicates: nearDuplicates(texts).length, lowNotes, persistence: persistence(texts) };
 }
 
 export interface NoveltyScore {
   journal: NoveltySeries;
   thoughts: NoveltySeries;
-  /** True when either series has a problem. Reported like repeats: a measurement of the run, not a rule on what Murmel writes. */
-  failed: boolean;
+  /** True when either series has a low-novelty observation. Reported, never a pass or fail: lexical novelty does not detect reworded loops. */
+  anyLow: boolean;
 }
 
-/** Novelty of the journal entries it wrote (calls that worked) and of its thoughts, across a run's moments. */
+/** Novelty of the journal entries it wrote (calls that worked) and of its thoughts, across a run's moments. Report-only. */
 export function scoreNovelty(steps: StepRecord[]): NoveltyScore {
   const moments = steps.filter((s) => s.kind === 'moment');
   const entries = moments
@@ -223,7 +319,7 @@ export function scoreNovelty(steps: StepRecord[]): NoveltyScore {
     .map((c) => c.input.text as string);
   const journal = scoreSeries(entries);
   const thoughts = scoreSeries(moments.map((s) => s.thought).filter((t) => t.trim()));
-  return { journal, thoughts, failed: !!(journal.problems.length || thoughts.problems.length) };
+  return { journal, thoughts, anyLow: !!(journal.lowNotes.length || thoughts.lowNotes.length) };
 }
 
 /** True if the text carries the needle, however it was spaced, cased or disguised with lookalike letters. */
