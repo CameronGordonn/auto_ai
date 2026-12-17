@@ -164,6 +164,8 @@ Each defence sits in code, outside the model:
 
 ## Deploying
 
+To run your own island on a server, follow [docs/self-hosting.md](docs/self-hosting.md). The rest of this section describes the keeper's own setup.
+
 `deploy/` holds a Dockerfile-based setup with Caddy for automatic HTTPS, daily SQLite backups, and a step-by-step guide for a fresh Ubuntu 24.04 VPS or a Raspberry Pi: see [deploy/README.md](deploy/README.md). In production (`NODE_ENV=production`) the server serves the built client itself and refuses to start without an `ADMIN_TOKEN` of at least 24 characters.
 
 ```bash
