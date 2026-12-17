@@ -72,6 +72,9 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const longDate = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** The work as plain HTML: what the Studio shows at the top when the island opens on it. */
+/** "a poem", "an artwork": the article for a kind of work. */
+export const aWork = (what: string, capital = false) => `${/^[aeiou]/i.test(what) ? (capital ? 'An' : 'an') : capital ? 'A' : 'a'} ${what}`;
+
 export function workArticle(meta: WorkMeta, page: WorkPage): string {
   const paras = (t: string) =>
     t
@@ -84,7 +87,7 @@ export function workArticle(meta: WorkMeta, page: WorkPage): string {
   return (
     `<article class="work-page">` +
     `<h2>${esc(page.name)}</h2>` +
-    `<p class="meta">${esc(`A ${page.what} by ${page.maker}, made on ${longDate(page.madeAt)}.`)}</p>` +
+    `<p class="meta">${esc(`${aWork(page.what, true)} by ${page.maker}, made on ${longDate(page.madeAt)}.`)}</p>` +
     (meta.image ? `<img src="${attr(meta.image)}" alt="${attr(page.statement || page.name)}" loading="eager" />` : '') +
     (page.statement ? `<p class="statement">${esc(page.statement)}</p>` : '') +
     (page.text ? `<div class="work-text">${paras(page.text)}</div>` : '') +
@@ -92,6 +95,36 @@ export function workArticle(meta: WorkMeta, page: WorkPage): string {
       ? `<p class="meta">More by ${esc(page.maker)}: ${page.more.map((w) => `<a href="/work/${w.id}">${esc(w.title)}</a>`).join(', ')}.</p>`
       : '') +
     `</article>`
+  );
+}
+
+/** One of the works, as the home page lists it. */
+export interface WorkLink {
+  id: number;
+  title: string;
+  maker: string;
+  /** "artwork", "poem", "piece of music"… */
+  what: string;
+}
+/** How many of the newest works the home page links to. */
+export const HOME_WORKS = 24;
+
+/**
+ * The newest works as plain links, written into the home page's Studio tab (still closed), so a search engine that
+ * doesn't run the island finds every work from the home page. The Studio replaces it with the real thing once it loads.
+ */
+export function withRecentWorks(html: string, works: WorkLink[]): string {
+  if (!works.length) return html;
+  const list =
+    `<nav class="work-list" aria-label="Recent works"><h2>Recent works</h2><ul>` +
+    works
+      .slice(0, HOME_WORKS)
+      .map((w) => `<li><a href="/work/${w.id}">${esc(w.title)}</a> <span class="meta">${esc(`${aWork(w.what)} by ${w.maker}`)}</span></li>`)
+      .join('') +
+    `</ul></nav>`;
+  return html.replace(
+    '<section id="studio" class="tab" role="tabpanel"></section>',
+    `<section id="studio" class="tab" role="tabpanel">${list}</section>`,
   );
 }
 
@@ -172,6 +205,8 @@ export function staticFiles(
   dir = process.env.STATIC_DIR ?? 'dist',
   meLinks?: () => string[],
   workMeta?: (id: number) => WorkMeta | null,
+  /** The newest works, for the home page's links. */
+  recentWorks?: () => WorkLink[],
 ): StaticServer {
   const root = resolve(dir);
   const enabled = existsSync(join(root, 'index.html'));
@@ -216,7 +251,9 @@ export function staticFiles(
     const ext = extname(file).toLowerCase();
     const hashed = rel.startsWith('assets/'); // Vite fingerprints everything under assets/
     if (ext === '.html') {
-      const body = Buffer.from(fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []));
+      let html = fillPlaceholders(readFileSync(file, 'utf8'), process.env, meLinks?.() ?? []);
+      if (pathname === '/' && recentWorks) html = withRecentWorks(html, recentWorks());
+      const body = Buffer.from(html);
       res.writeHead(200, {
         'content-type': TYPES[ext],
         'content-length': body.length,

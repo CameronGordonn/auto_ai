@@ -21,7 +21,7 @@ import { Gateway, type DescriptionChange, type Proposal } from './gateway/queue.
 import { BlueskyClient, MastodonClient, mentionEvent, PinterestClient, pngSize, SocialGateway } from './gateway/social/index.js';
 import type { SocialClient } from './gateway/social/types.js';
 import { Router } from './llm/router.js';
-import { staticFiles } from './net/static.js';
+import { aWork, HOME_WORKS, staticFiles } from './net/static.js';
 import { attachWebSocket } from './net/ws.js';
 import { adminTokenMatches, bearer, ClientError, sendJson } from './net/http.js';
 import { adminRoutes } from './routes/admin.js';
@@ -35,7 +35,7 @@ import { WORLD_TOOLS } from './world/actions.js';
 import { CHARTER } from './abilities/charter.js';
 import { Traces } from './brain/traces.js';
 import { buildReview, weekInNumbers } from './world/review.js';
-import { Studio } from './studio/artifacts.js';
+import { Studio, type Artifact } from './studio/artifacts.js';
 import { coverPng } from './studio/cover.js';
 import { svgToPng } from './studio/export.js';
 import { whose, World } from './world/world.js';
@@ -92,6 +92,22 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   // rel="me" links to its own profiles, written into the page so Mastodon can verify the website (no JS needed).
   const sentence = (t: string) => (/[.!?…"”]$/.test(t) ? t : `${t}.`);
   // /work/<id>: the island with that work's own link preview (kept-private works get the plain page).
+  /** What a work is, in words: "artwork", "poem", "piece of music"… */
+  const whatOf = (a: Artifact) =>
+    isPhotograph(a)
+      ? 'photograph'
+      : a.kind === 'art'
+        ? 'artwork'
+        : a.kind === 'code'
+          ? 'code project'
+          : a.kind === 'music'
+            ? 'piece of music'
+            : (a.source ?? 'writing').replace('_', ' ');
+  /** Each public being's studio: Murmel's, and any other's the keeper shows (#266). */
+  const publicStudios = (): Array<[BeingId, Studio]> => [
+    [MURMEL, studio],
+    ...[...others].filter(([b]) => !world.hidden.has(b)).map(([b, o]): [BeingId, Studio] => [b, o.studio]),
+  ];
   /** A work's link preview and page (/work/<id>), or null for one kept private; Bluesky's link cards use it too. */
   const workMeta = (id: number) => {
     // Whichever public being made it (#266): work ids are unique across every being's studio.
@@ -103,19 +119,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     const a = own.get(id)!;
     if (a.status === 'rejected') return null;
     const name = world.body(maker).identity.name || 'an AI';
-    const what = isPhotograph(a)
-      ? 'photograph'
-      : a.kind === 'art'
-        ? 'artwork'
-        : a.kind === 'code'
-          ? 'code project'
-          : a.kind === 'music'
-            ? 'piece of music'
-            : (a.source ?? 'writing').replace('_', ' ');
+    const what = whatOf(a);
     return {
       title: `${a.title}, by ${name}`,
       // Murmel's words as ever; another being shares the island, so it isn't its own.
-      description: `${sentence((a.statement || `A ${what} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
+      description: `${sentence((a.statement || `${aWork(what, true)} by ${name}`).trim().slice(0, 200))} Made on ${maker === MURMEL ? `${name}'s own small island` : `the small island where ${name} lives`}. Come visit.`,
       path: `/work/${a.id}`,
       // Covers exist once a work is shared beyond a draft (see the cover route); until then, the island's own image.
       image:
@@ -141,7 +149,21 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     };
   };
   const staticDir = env.STATIC_DIR ?? 'dist';
-  const statics = staticFiles(staticDir, () => social.publicAccounts().map((a) => a.url), workMeta);
+  const statics = staticFiles(
+    staticDir,
+    () => social.publicAccounts().map((a) => a.url),
+    workMeta,
+    () =>
+      publicStudios()
+        .flatMap(([b, s]) =>
+          s
+            .list(HOME_WORKS)
+            .filter((a) => a.status !== 'rejected')
+            .map((a) => ({ id: a.id, title: a.title, maker: world.body(b).identity.name || 'an AI', what: whatOf(a) })),
+        )
+        .sort((x, y) => y.id - x.id)
+        .slice(0, HOME_WORKS),
+  );
   /** The island's own share picture (og.jpg), read once; null if the site isn't built here. */
   let siteImage: Buffer | null | undefined;
   const sitePicture = () => {
