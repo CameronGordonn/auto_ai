@@ -6,7 +6,7 @@ import { eventBeing, keyOf, kvGet, kvSet, recentEvents, type DB } from '../db.js
 import { Ledger } from '../economy/ledger.js';
 import type { Gateway } from '../gateway/queue.js';
 import { PLATFORM_LABEL, type SocialGateway } from '../gateway/social/index.js';
-import type { Metrics } from '../world/metrics.js';
+import type { Metrics, RecallOverlap } from '../world/metrics.js';
 import type { PrivateWords } from '../world/privacy.js';
 import { projectsLine } from '../world/projects.js';
 import type { Decision, DecideRequest, ToolDef } from '../llm/provider.js';
@@ -125,6 +125,8 @@ export class Brain {
   social?: SocialGateway;
   /** Daily counts of visits, opens and clicks, so it can see whether anyone noticed its work (set by the server). */
   metrics?: Metrics;
+  /** How much each moment's recall repeats the last (#353): memory ids only, counted per day (set by the server). */
+  recallOverlap?: RecallOverlap;
   /** The week in numbers, for its Sunday-evening look-back (set by the server). */
   weekInNumbers?: () => string;
   /** Visitors' names and words it may not repeat in public (set by the server). */
@@ -388,6 +390,11 @@ export class Brain {
     const here = this.world.loc(a.locationId);
     const query = [here.name, a.goal, ...newEvents.map((e) => e.text), ...this.lastResults].join(' ');
     const memories = this.memory.recall(query, this.opts.recallK, now);
+    this.recallOverlap?.record(
+      this.being,
+      memories.map((m) => m.id),
+      now,
+    );
 
     const mode: ThinkingMode = a.thinkingMode;
     const d = await this.call(

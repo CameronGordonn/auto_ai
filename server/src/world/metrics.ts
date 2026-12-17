@@ -97,3 +97,45 @@ export class Metrics {
     return t;
   }
 }
+
+/** Shared ids over all ids of two sets (0..1); 1 when both are empty. */
+export function jaccard(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
+  if (!a.size && !b.size) return 1;
+  let both = 0;
+  for (const x of a) if (b.has(x)) both++;
+  return both / (a.size + b.size - both);
+}
+
+/**
+ * The daily keys of a being's recall overlap (#353): the sum of each moment's overlap in thousandths, and how many
+ * moments were counted, so a day's mean overlap is sum / count / 1000. Counts only: never which memories.
+ */
+export const recallOverlapKeys = (being: string) => ({ milli: `recall_overlap_milli:${being}`, n: `recall_overlap_n:${being}` });
+
+/** A day's mean recall overlap for a being (0..1) from its metric counts, or null if no moment was counted. */
+export function meanRecallOverlap(day: Record<string, number>, being: string): number | null {
+  const k = recallOverlapKeys(being);
+  return day[k.n] ? (day[k.milli] ?? 0) / day[k.n] / 1000 : null;
+}
+
+/**
+ * How much each moment's recall repeats the moment before, per being (#353): does recall feed itself? The previous
+ * moment's memory ids are kept here in memory only, never stored; after a restart the first moment just sets them.
+ */
+export class RecallOverlap {
+  private last = new Map<string, Set<number>>();
+  constructor(private metrics: Pick<Metrics, 'bump'>) {}
+
+  /** Records this moment's recalled memory ids for a being; returns the overlap with its previous moment, if any. */
+  record(being: string, ids: Iterable<number>, now = Date.now()): number | undefined {
+    const cur = new Set(ids);
+    const prev = this.last.get(being);
+    this.last.set(being, cur);
+    if (!prev) return undefined;
+    const j = jaccard(prev, cur);
+    const k = recallOverlapKeys(being);
+    this.metrics.bump(k.milli, now, Math.round(j * 1000));
+    this.metrics.bump(k.n, now);
+    return j;
+  }
+}
