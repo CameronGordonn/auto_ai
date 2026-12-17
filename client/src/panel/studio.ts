@@ -107,8 +107,10 @@ export async function loadStudio() {
     if (!got) return;
     works = got.value;
   } catch {
+    showToday([]);
     return;
   }
+  if (shownBeing() === MURMEL) showToday(works);
   const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
   const rest = featured ? works.filter((w) => w !== featured) : works;
   if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
@@ -124,6 +126,22 @@ export async function loadStudio() {
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
+}
+
+/** The welcome card's "Newest on the island" line: its newest work (the list comes newest first), with a small picture
+ * when it is a drawing. '' when there is no work yet. */
+export function todayLine(works: WorkSummary[]): string {
+  const w = works[0];
+  if (!w) return '';
+  const thumb = w.kind === 'art' ? `<img class="thumb" width="56" height="56" alt="" src="/api/artifacts/${w.id}/art.svg" />` : '';
+  return `${thumb}<span><small>Newest on the island</small>${esc(workWord(w))}: <b>${esc(w.title)}</b></span>`;
+}
+
+function showToday(works: WorkSummary[]) {
+  const el = document.getElementById('welcome-today');
+  if (!el) return;
+  el.innerHTML = todayLine(works);
+  el.hidden = !works.length;
 }
 
 const WORK_WORDS: Record<string, string> = {

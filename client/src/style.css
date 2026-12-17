@@ -293,22 +293,32 @@ body.map-open #menu-pop { top: 284px; }
 /* First visit: what this is and how to get around. */
 #welcome {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-  background: #0f172499; padding: 16px;
+  background: #0f172433; padding: 16px; /* light: the island shows through */
 }
 #welcome .card {
-  max-width: 460px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto;
+  max-width: 420px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: 0 6px 28px #0006;
   background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
   padding: 22px 24px; font-size: 17px; line-height: 1.45;
 }
 #welcome h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.1; }
-#welcome-self { font-style: italic; color: var(--muted); margin: 0 0 10px; }
+#welcome .lede { margin: 0 0 12px; }
+/* Today on the island: its newest work. The row keeps its height while the Studio loads, so nothing jumps. */
+#welcome .today { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 0 12px; padding: 0; font-size: 15px; }
+#welcome .today[hidden] { display: none; }
+#welcome .today .thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--bg, #fff); }
+#welcome .today small { display: block; color: var(--muted); font-size: 13px; }
+#welcome .today b { font-style: italic; }
 #welcome p { margin: 0 0 10px; }
 #welcome p.how { font-size: 15px; margin: 0 0 6px; }
 #welcome ul.how { margin: 6px 0 0; padding-left: 18px; font-size: 15px; }
 #welcome ul.how li { margin-bottom: 4px; }
-body.touch #welcome .desk, body:not(.touch) #welcome .touch { display: none; }
-#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -22px; margin: 14px -24px -22px; padding: 12px 24px 18px; background: var(--panel); border-top: 1px solid var(--line); }
-#welcome .actions button { padding: 6px 14px; }
+body.touch #welcome .desk, body:not(.touch) #welcome .touch, body.touch #menu-pop .desk, body:not(.touch) #menu-pop .touch { display: none; }
+#move-help { margin: 8px 0 0; font-size: 14px; }
+#move-help summary { cursor: pointer; color: var(--accent); }
+#move-help p { margin: 6px 0; color: var(--muted); }
+#welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: sticky; bottom: -22px; margin: 14px -24px -22px; padding: 12px 24px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+#welcome .actions button { padding: 8px 16px; min-height: 40px; }
+#welcome .actions .quiet { margin-left: auto; border-color: transparent; background: transparent; color: var(--muted); text-decoration: underline; }
 #welcome .actions .primary { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
 
 /* Walking on touch screens. */

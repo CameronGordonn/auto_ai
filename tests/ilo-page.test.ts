@@ -158,12 +158,28 @@ describe("the panel's pages for another being", () => {
     expect(html).toContain('made on the island');
     expect(html).toContain('class="share"');
     expect(hung).toEqual([]);
+    expect(els.get('welcome-today')).toBeUndefined(); // the welcome card is the island's: not the neighbour's work
     showBeing(MURMEL);
     asked.length = 0;
     await loadStudio();
     expect(asked).toEqual(['/api/artifacts']);
+    // ... and Murmel's newest work goes on it, with a picture of the reserved size.
+    expect(els.get('welcome-today')!.innerHTML).toContain('Shell Wall');
+    expect(els.get('welcome-today')!.innerHTML).toContain('width="56" height="56"');
     expect(els.get('studio')!.innerHTML).toContain('class="share"');
     expect(hung).toEqual([]); // the gallery is hung from its own route, whoever's page is shown
+  });
+
+  it('describes the newest work, and says nothing when there is none (#336)', async () => {
+    const { todayLine } = await import('../client/src/panel/studio');
+    const work = { id: 5, kind: 'art', title: 'Tide <1>', statement: '', status: 'draft', exhibitSlot: null } as const;
+    expect(todayLine([work, { ...work, id: 4 }])).toBe(
+      '<img class="thumb" width="56" height="56" alt="" src="/api/artifacts/5/art.svg" /><span><small>Newest on the island</small>A drawing: <b>Tide &lt;1&gt;</b></span>',
+    );
+    expect(todayLine([{ ...work, kind: 'writing', source: 'poem' }])).toBe(
+      '<span><small>Newest on the island</small>A poem: <b>Tide &lt;1&gt;</b></span>',
+    );
+    expect(todayLine([])).toBe('');
   });
 
   it("shows the shown being's own shop: Ilo's tip jar on Ilo's page, and Support only once it has something (#266)", async () => {
