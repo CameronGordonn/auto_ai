@@ -1,7 +1,7 @@
 // The core of the recall experiment (#353): does recall feed itself? Many consecutive moments are simulated over a
-// being's real memories with the real scoring (score, varied and BM25 relevance from memory.ts), and only the
+// being's real memories with the real scoring (chooseRecall: score, varied and BM25 relevance from memory.ts), and only the
 // bookkeeping of when memories were "last recalled" changes between variants. Memory ids and counts only: never text.
-import { score, varied, type Memory, type MemoryRow } from '../../server/src/brain/memory.js';
+import { chooseRecall, type Memory, type MemoryRow } from '../../server/src/brain/memory.js';
 import { jaccard } from '../../server/src/world/metrics.js';
 
 export interface Variant {
@@ -46,13 +46,11 @@ export function simulate(memory: Memory, queries: string[], variant: Variant, op
     const now = opts.start + i * opts.stepMs;
     const rel = memory.relevance(query);
     const recent = new Set(variant.penalty ? run.sets.slice(-variant.penalty.moments).flat() : []);
-    const scored = rows.map((m) => {
-      const last = variant.recencyFrom === 'at' ? m.at : accessed.get(m.id)!;
-      let s = score({ importance: m.importance, last_accessed: last }, rel.get(m.id) ?? 0, now);
-      if (variant.penalty && recent.has(m.id)) s -= variant.penalty.weight;
-      return { m, s };
+    const top = chooseRecall(rows, rel, now, opts.k, {
+      lastAccessed: (m) => (variant.recencyFrom === 'at' ? m.at : accessed.get(m.id)!),
+      recent,
+      penalty: variant.penalty?.weight,
     });
-    const top = varied(scored, opts.k);
     if (variant.recencyFrom === 'last_accessed') for (const m of top) accessed.set(m.id, now);
     run.sets.push(top.map((m) => m.id));
     run.relevance.push(top.length ? top.reduce((a, m) => a + (rel.get(m.id) ?? 0), 0) / top.length : 0);

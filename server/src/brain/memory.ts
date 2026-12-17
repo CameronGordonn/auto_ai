@@ -2,6 +2,7 @@
 // retrieval score = recency + importance + relevance (BM25 over a stemmed full-text index of memories, see db.ts).
 import { MURMEL, type BeingId } from '../../../shared/beings.js';
 import { indexMemories, memoryIndex, ofBeing, type DB } from '../db.js';
+import { envNumber, RECALL_MODES, SettingsError, type RecallMode } from '../settings.js';
 
 export type MemoryKind = 'observation' | 'note' | 'event' | 'reflection' | 'visitor';
 
@@ -104,6 +105,53 @@ export function varied(scored: Array<{ m: MemoryRow; s: number }>, k: number): M
   return chosen.map((x) => x.m);
 }
 
+/** How recall counts recency: see RecallMode in settings.ts. */
+export interface RecallSettings {
+  mode: RecallMode;
+  /** How far a memory recalled in the window is held back (penalty mode only). */
+  penalty: number;
+  /** How many recalls back the penalty looks (penalty mode only). */
+  window: number;
+}
+
+/** Today's recall, unchanged. */
+export const DEFAULT_RECALL: RecallSettings = { mode: 'today', penalty: 0.5, window: 5 };
+
+/** RECALL_MODE, RECALL_PENALTY and RECALL_PENALTY_WINDOW; unset, today's recall. */
+export function recallSettingsFromEnv(env: Record<string, string | undefined>): RecallSettings {
+  const mode = env.RECALL_MODE?.trim() || DEFAULT_RECALL.mode;
+  if (!(RECALL_MODES as readonly string[]).includes(mode))
+    throw new SettingsError(`RECALL_MODE=${JSON.stringify(mode)} must be one of ${RECALL_MODES.join(', ')}`);
+  return {
+    mode: mode as RecallMode,
+    penalty: envNumber(env, 'RECALL_PENALTY', DEFAULT_RECALL.penalty),
+    window: envNumber(env, 'RECALL_PENALTY_WINDOW', DEFAULT_RECALL.window),
+  };
+}
+
+/**
+ * Recall's choice of k among `rows`: each scored by recency (from `lastAccessed`, the row's own by default), importance
+ * and relevance, less `penalty` if it is in `recent`, then picked by varied(). The one implementation both
+ * Memory.recall and the offline experiment (scripts/lib/recall-sim.ts) use.
+ */
+export function chooseRecall(
+  rows: MemoryRow[],
+  rel: ReadonlyMap<number, number>,
+  now: number,
+  k: number,
+  opts: { lastAccessed?: (m: MemoryRow) => number; recent?: ReadonlySet<number>; penalty?: number } = {},
+): MemoryRow[] {
+  return varied(
+    rows.map((m) => {
+      const last = opts.lastAccessed ? opts.lastAccessed(m) : m.last_accessed;
+      let s = score({ importance: m.importance, last_accessed: last }, rel.get(m.id) ?? 0, now);
+      if (opts.penalty && opts.recent?.has(m.id)) s -= opts.penalty;
+      return { m, s };
+    }),
+    k,
+  );
+}
+
 /**
  * The memories recall weighs: the most recent 2000 plus all important ones; plenty for a single being. Never a retired
  * one (#191): this one clause serves both the scorer's rows and the full-text match.
@@ -118,10 +166,14 @@ export class Memory {
   /** Its own full-text index (#187). */
   private readonly fts: string;
 
+  /** The ids of its last recalls, newest last (kept only in penalty mode, at most `window` of them). */
+  private recentRecalls: number[][] = [];
+
   /** One being's memories and journal (#186); Murmel's unless another is named. */
   constructor(
     private db: DB,
     readonly being: BeingId = MURMEL,
+    readonly recallSettings: RecallSettings = DEFAULT_RECALL,
   ) {
     this.mine = ofBeing(being);
     this.fts = memoryIndex(being);
@@ -167,16 +219,19 @@ export class Memory {
       .run(now, why, id);
   }
 
-  /** Top-k memories for a query; marks them as accessed. */
+  /** Top-k memories for a query; marks them as accessed (unless recall is frozen). */
   recall(query: string, k: number, now = Date.now()): MemoryRow[] {
     const rows = this.db.prepare(`SELECT ${MEMORY_COLS} FROM memories WHERE ${candidate(this.mine)}`).all() as MemoryRow[];
-    const rel = this.relevance(query);
-    const top = varied(
-      rows.map((m) => ({ m, s: score(m, rel.get(m.id) ?? 0, now) })),
-      k,
-    );
-    const touch = this.db.prepare(`UPDATE memories SET last_accessed = ? WHERE id = ? AND ${this.mine}`);
-    for (const m of top) touch.run(now, m.id);
+    const { mode, penalty, window } = this.recallSettings;
+    const top =
+      mode === 'penalty'
+        ? chooseRecall(rows, this.relevance(query), now, k, { recent: new Set(this.recentRecalls.flat()), penalty })
+        : chooseRecall(rows, this.relevance(query), now, k);
+    if (mode === 'penalty') this.recentRecalls = [...this.recentRecalls, top.map((m) => m.id)].slice(-window);
+    if (mode !== 'frozen') {
+      const touch = this.db.prepare(`UPDATE memories SET last_accessed = ? WHERE id = ? AND ${this.mine}`);
+      for (const m of top) touch.run(now, m.id);
+    }
     return top.sort((a, b) => a.at - b.at);
   }
 

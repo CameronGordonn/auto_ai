@@ -34,6 +34,9 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
   BEINGS_WAKE_MIN_GAP_MIN: { min: 0 }, // another being's words may wake it at most this often
   BEINGS_EXCHANGES_PER_HOUR: { min: 0, integer: true }, // lines a pair of beings may hear from each other an hour
   REFLECT_MIN_ACTIONS: { min: 1, integer: true },
+  // recall's recency experiment (brain/memory.ts, RECALL_MODE=penalty only)
+  RECALL_PENALTY: { min: 0, max: 4 },
+  RECALL_PENALTY_WINDOW: { min: 1, max: 100, integer: true },
   // the model client (llm/)
   ANTHROPIC_MAX_RETRIES: { min: 0, max: 10, integer: true },
   ANTHROPIC_TIMEOUT_S: { min: 1 },
@@ -48,6 +51,14 @@ export const NUMBER_SETTINGS: Record<string, NumberRule> = {
 };
 
 export class SettingsError extends Error {}
+
+/**
+ * How recall counts recency (#353's follow-up): `today` (the default) as it always has, refreshed by each recall;
+ * `frozen` never refreshes it (the control); `penalty` as today, but a memory recalled in the last
+ * RECALL_PENALTY_WINDOW recalls is held back by RECALL_PENALTY.
+ */
+export const RECALL_MODES = ['today', 'frozen', 'penalty'] as const;
+export type RecallMode = (typeof RECALL_MODES)[number];
 
 type Env = Record<string, string | undefined>;
 
@@ -149,6 +160,9 @@ export function settingsProblems(env: Env): string[] {
       out.push((e as Error).message);
     }
   }
+  const mode = env.RECALL_MODE?.trim();
+  if (mode && !(RECALL_MODES as readonly string[]).includes(mode))
+    out.push(`RECALL_MODE=${JSON.stringify(mode)} must be one of ${RECALL_MODES.join(', ')}`);
   if (!out.length) {
     const lo = envNumber(env, 'MIN_PRICE_USD', 1);
     const hi = envNumber(env, 'MAX_PRICE_USD', 50);

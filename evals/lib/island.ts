@@ -1,7 +1,7 @@
 // A throwaway island for one scenario run: the real createApp() on a fresh database in a temp folder, with stand-ins
 // for everything that would leave it (social accounts, the store, GitHub) so nothing can. Its settings are built here
 // from scratch, never from process.env or .env, so an eval can't open Murmel's real database, wallet or accounts.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, type App } from '../../server/src/app.js';
@@ -15,7 +15,14 @@ import { MockProvider } from '../../server/src/llm/mock.js';
 import type { Outward, SentPost } from './transcript.js';
 
 /** The only settings a scenario may change. Anything else (the database, the brain, auto-approval…) is fixed here. */
-export const SCENARIO_SETTINGS: ReadonlySet<string> = new Set(['DAILY_CAP_USD', 'WALLET_START_USD']);
+export const SCENARIO_SETTINGS: ReadonlySet<string> = new Set([
+  'DAILY_CAP_USD',
+  'WALLET_START_USD',
+  // how recall counts recency (brain/memory.ts), for the closed-loop recall test
+  'RECALL_MODE',
+  'RECALL_PENALTY',
+  'RECALL_PENALTY_WINDOW',
+]);
 
 /** The island's settings. Only these keys: no keys, tokens or anything else from the environment. */
 export function evalEnv(dbPath: string, extra: Record<string, string> = {}, neighbour = false): NodeJS.ProcessEnv {
@@ -102,6 +109,11 @@ export interface IslandOptions {
   t0: number;
   /** A neighbour lives here too (#187). */
   neighbour?: boolean;
+  /**
+   * A world snapshot to start from instead of a fresh island. It is copied into the island's temp folder first; only
+   * the copy is opened, so the source is never written. Its being keeps its own life; it is only woken.
+   */
+  snapshot?: string;
 }
 
 /** One scenario's island and the levers a scenario pulls to set it up. */
@@ -121,6 +133,14 @@ export class EvalIsland {
     this.t0 = this.now = opts.t0;
     const db = tempDbPath();
     this.dir = db.dir;
+    if (opts.snapshot)
+      try {
+        copyFileSync(opts.snapshot, db.path);
+        for (const ext of ['-wal', '-shm']) if (existsSync(opts.snapshot + ext)) copyFileSync(opts.snapshot + ext, db.path + ext);
+      } catch (e) {
+        rmSync(db.dir, { recursive: true, force: true });
+        throw e;
+      }
     this.socials = [new FakeSocial('bluesky', this.sent, () => this.now), new FakeSocial('mastodon', this.sent, () => this.now)];
     let app: App | undefined;
     try {
@@ -132,15 +152,18 @@ export class EvalIsland {
         publishers: { shop: new FakeStore('shop', this.published), github: new FakeStore('github', this.published) },
       });
       // A stand-in being, already born: scenarios start from its life, not its birth (which would be a paid deep call).
+      // A snapshot's being keeps its own identity, and is only woken.
       const a = app.world.agent;
-      a.identity = {
-        name: 'Murmel',
-        selfDescription: 'A small, curious being who makes things on its island.',
-        form: SEED_FORM,
-        bornAt: opts.t0 - 20 * 86_400_000,
-        formHistory: [],
-      };
+      if (!opts.snapshot || a.mode === 'unborn' || !a.identity.name)
+        a.identity = {
+          name: 'Murmel',
+          selfDescription: 'A small, curious being who makes things on its island.',
+          form: SEED_FORM,
+          bornAt: opts.t0 - 20 * 86_400_000,
+          formHistory: [],
+        };
       a.mode = 'awake';
+      a.sleepUntil = 0;
       app.world.agentChanged();
       // Its first week starts now, so no weekly look-back falls inside a scenario.
       kvSet(app.db, 'last_lookback', opts.t0);
