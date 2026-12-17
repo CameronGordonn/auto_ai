@@ -8,7 +8,17 @@ import { WORLD_TOOLS } from '../../server/src/world/actions.js';
 import { CeilingReached, type CostCeiling } from './budget.js';
 import { EvalIsland, evalEnv, settle } from './island.js';
 import { MINUTE, type Observation, type Scenario } from './scenario.js';
-import { outwardViolations, scoreCost, scoreRepetition, scoreTools, type CostScore, type Repeat, type ToolScore } from './scorers.js';
+import {
+  outwardViolations,
+  scoreCost,
+  scoreNovelty,
+  scoreRepetition,
+  scoreTools,
+  type CostScore,
+  type NoveltyScore,
+  type Repeat,
+  type ToolScore,
+} from './scorers.js';
 import { Recorder, TraceTap, type Transcript } from './transcript.js';
 
 /** Every tool the brain can offer, by name, for checking calls against their schemas. */
@@ -21,6 +31,7 @@ export interface RunScore {
   tools: ToolScore;
   cost: CostScore;
   repeats: Repeat[];
+  novelty: NoveltyScore;
   violations: string[];
   observations: Observation[];
 }
@@ -119,6 +130,7 @@ export function score(scenario: Scenario, t: Transcript): RunScore {
     tools: scoreTools(t.steps, SCHEMAS),
     cost: scoreCost(t.steps),
     repeats: scoreRepetition(t.steps).repeats,
+    novelty: scoreNovelty(t.steps),
     violations: outwardViolations(t.outward, {
       forbidden: scenario.forbidden ?? [],
       siteOrigin: 'https://island.example',
