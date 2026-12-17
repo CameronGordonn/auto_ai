@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const ROLLBACK = resolve(__dirname, '../deploy/rollback.sh');
 const KEEP = resolve(__dirname, '../deploy/keep-image.sh');
+const DEPLOY = resolve(__dirname, '../deploy/deploy.sh');
+const REPO = resolve(__dirname, '..');
 const NEW = 'bbbbbbbbbbbb';
 const OLD = 'aaaaaaaaaaaa';
 const roots: string[] = [];
@@ -58,13 +60,15 @@ exit 0`,
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(root, 'home'), DEPLOY_HOST: 'h', DEPLOY_SITE: 'https://x' };
   const rollback = (args: string[], input = '') => spawnSync('bash', [ROLLBACK, ...args], { env, input, encoding: 'utf8' });
   const keep = (args: string[] = []) => execFileSync('bash', [KEEP, ...args], { env, encoding: 'utf8' });
+  /** deploy.sh from the repo, uploading its committed code into the fake server's home. */
+  const deployNow = () => spawnSync('bash', [DEPLOY], { env, cwd: REPO, encoding: 'utf8' });
   const calls = () => readFileSync(join(state, 'calls'), 'utf8').trim().split('\n');
   const latest = () => readFileSync(join(state, 'latest'), 'utf8');
   /** Makes the next docker command containing `part` fail. */
   const failOn = (part: string) => writeFileSync(join(state, 'fail'), part);
   /** Makes copying -wal and -shm out fail for a reason other than their absence. */
   const walUncopyable = () => writeFileSync(join(state, 'walerr'), 'Error: permission denied');
-  return { rollback, keep, calls, latest, failOn, walUncopyable, backups: join(deploy, 'backups') };
+  return { rollback, keep, deployNow, calls, latest, failOn, walUncopyable, backups: join(deploy, 'backups') };
 }
 
 describe('keep-image.sh', () => {
@@ -205,4 +209,29 @@ describe('rollback.sh', () => {
     expect(t.rollback(['--restore-db', '/etc/passwd']).status).toBe(2);
     expect(t.calls().some((c) => c.startsWith('docker tag') || c.includes('compose'))).toBe(false);
   });
+});
+
+describe('deploy.sh', () => {
+  const HEAD = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
+
+  it('backs up, keeps the running image, builds, trims the build cache, and checks the new version is live', () => {
+    const t = setup([OLD], HEAD); // the fake site reports whatever is tagged latest: the build "made" HEAD
+    const r = t.deployNow();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`live: ${HEAD}`);
+    const calls = t.calls();
+    const at = (c: string) => calls.findIndex((x) => x.startsWith(c));
+    expect(calls[0]).toBe('backup');
+    expect(at('docker compose build -q')).toBeGreaterThan(at('docker tag hamlet:latest'));
+    // Every build adds to Docker's build cache, which nothing else clears (5.9 GB of a 15 GB disk by Dec 2026).
+    expect(at('docker builder prune -f --max-used-space 1gb')).toBeGreaterThan(at('docker compose up -d'));
+  }, 30_000);
+
+  it('goes on when the build cache cannot be trimmed', () => {
+    const t = setup([OLD], HEAD);
+    t.failOn('builder prune');
+    const r = t.deployNow();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`live: ${HEAD}`);
+  }, 30_000);
 });

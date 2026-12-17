@@ -87,9 +87,10 @@ Open `https://hamlet.example.com` for the world and `https://hamlet.example.com/
 cd ~/auto_ai && git pull
 cd deploy && ./backup.sh && docker compose up -d --build
 docker image prune -f
+docker builder prune -f --max-used-space 1gb
 ```
 
-The world's state lives in the `hamlet-data` volume, so rebuilding the container keeps it.
+The world's state lives in the `hamlet-data` volume, so rebuilding the container keeps it. Every build also adds to Docker's build cache, which nothing else clears: the last line keeps its newest 1 GB. `deploy/deploy.sh` does this after each build.
 
 ## 8. Backups
 
