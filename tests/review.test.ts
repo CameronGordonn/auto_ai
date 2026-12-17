@@ -221,6 +221,7 @@ describe('the week in numbers', () => {
       byLink: { none: 0, world: 0, shop: 0, tip_jar: 0 },
       shopClicks: {},
       shopClicksTotal: 0,
+      reactions: {},
     });
     expect(weekInNumbers(none)).toContain('Posts: none went out this week.');
 
@@ -249,6 +250,7 @@ describe('the week in numbers', () => {
       byLink: { none: 1, world: 2, shop: 1, tip_jar: 0 },
       shopClicks: { bluesky: 3 },
       shopClicksTotal: 4,
+      reactions: {}, // none read yet (an older table without the columns)
     });
     expect(JSON.stringify(r)).not.toMatch(/Sam Private|secret/);
     const text = weekInNumbers(r);
@@ -256,6 +258,40 @@ describe('the week in numbers', () => {
       'Posts: you posted 4 times (Bluesky 3, Mastodon 1): 2 linked to your island, 1 to your shop, 1 had no link. Visits that came through your posts: 2.',
     );
     expect(text).toContain('Clicks through your shop and tip-jar links: 4 (1 without a platform tag, so maybe not from a post).');
+  });
+
+  it('adds how people reacted to its posts, once the platforms have said (#305)', () => {
+    const db = openDb(':memory:');
+    const now = new Date(2027, 0, 17, 19, 0).getTime();
+    const ledger = new Ledger(db, { startUsd: 5, dailyCapUsd: 1, hibernateBelowUsd: 0.25, localUsdPerMTok: 0 }, now - 6 * 86400_000);
+    new Studio(db);
+    const deps = {
+      db,
+      beingName: 'Murmel',
+      wallet: ledger.status(now),
+      runway: ledger.runway(now),
+      shop: [],
+      metrics: new Metrics(db),
+      requests: [],
+      beliefs: [],
+      goal: '',
+      journal: [],
+      version: 'v',
+    };
+    db.exec(`CREATE TABLE social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, kind TEXT NOT NULL,
+      text TEXT NOT NULL, link TEXT NOT NULL DEFAULT 'none', status TEXT NOT NULL, likes INTEGER, reposts INTEGER, replies INTEGER)`);
+    const post = db.prepare(
+      'INSERT INTO social_posts (at, platform, kind, text, link, status, likes, reposts, replies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    post.run(now - 1000, 'bluesky', 'post', 'x', 'world', 'posted', 3, 1, 0);
+    post.run(now - 2000, 'bluesky', 'post', 'x', 'world', 'posted', 1, 0, 1);
+    post.run(now - 3000, 'mastodon', 'post', 'x', 'none', 'posted', null, null, null); // not read yet
+    post.run(now - 4000, 'mastodon', 'reply', 'x', 'none', 'posted', 9, 9, 9); // a reply, not a post
+    post.run(now - 30 * 86400_000, 'bluesky', 'post', 'x', 'world', 'posted', 50, 0, 0); // long before this week
+
+    const r = buildReview(deps, 7, now);
+    expect(r.posts.reactions).toEqual({ bluesky: { likes: 4, reposts: 1, replies: 1 } });
+    expect(weekInNumbers(r)).toContain('Reactions to them: 4 likes, 1 repost, 1 reply.');
   });
 
   it('tells it about a click through to its shop that came without a platform tag (#277)', () => {

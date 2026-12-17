@@ -99,17 +99,21 @@ export interface PostCounts {
   shopClicks: Partial<Record<ViaSource, number>>;
   /** Every click through the island's /go/ redirect, including those without a platform tag (#277). */
   shopClicksTotal: number;
+  /**
+   * How people reacted to these posts, per platform, as last read from it (#305): counts only. A platform is missing
+   * until its counts have been read once.
+   */
+  reactions: Partial<Record<string, { likes: number; reposts: number; replies: number }>>;
 }
 
 /** Counts of its sent posts since `from`. Only `world` links carry ?via=, so only they can show up as arrivals. */
 function postCounts(db: DB, from: number): PostCounts {
   const byLink = Object.fromEntries(LINK_TARGETS.map((l) => [l, 0])) as Record<LinkTarget, number>;
-  const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {}, shopClicksTotal: 0 };
+  const out: PostCounts = { total: 0, byPlatform: {}, byLink, shopClicks: {}, shopClicksTotal: 0, reactions: {} };
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'social_posts'").get()) return out;
   // Murmel's posts, as the review is Murmel's week (#266): another being's posts are its own.
-  const own = (db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>).some((c) => c.name === 'being')
-    ? ` AND ${ofBeing(MURMEL)}`
-    : '';
+  const cols = (db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>).map((c) => c.name);
+  const own = cols.includes('being') ? ` AND ${ofBeing(MURMEL)}` : '';
   const rows = db
     .prepare(
       `SELECT platform, link, COUNT(*) AS n FROM social_posts WHERE kind = 'post' AND status IN ('posted', 'deleted') AND at >= ?${own} GROUP BY platform, link`,
@@ -121,6 +125,17 @@ function postCounts(db: DB, from: number): PostCounts {
     out.byPlatform[r.platform] = (out.byPlatform[r.platform] ?? 0) + r.n;
     const link = (LINK_TARGETS as string[]).includes(r.link) ? (r.link as LinkTarget) : 'none';
     byLink[link] += r.n;
+  }
+  if (cols.includes('likes')) {
+    const heard = db
+      .prepare(
+        `SELECT platform, SUM(likes) AS likes, SUM(reposts) AS reposts, SUM(replies) AS replies FROM social_posts
+         WHERE kind = 'post' AND status = 'posted' AND likes IS NOT NULL AND at >= ?${own} GROUP BY platform`,
+      )
+      .all(from) as Array<{ platform: string; likes: number; reposts: number; replies: number }>;
+    for (const h of heard)
+      if ((PLATFORMS as readonly string[]).includes(h.platform))
+        out.reactions[h.platform] = { likes: h.likes, reposts: h.reposts, replies: h.replies };
   }
   return out;
 }
@@ -272,6 +287,7 @@ const worksWord = (k: string, n: number) =>
         : `${k} project${n === 1 ? '' : 's'}`;
 /** "1 time", "3 times". */
 export const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 function runwayText(m: Review['money']): string {
@@ -301,8 +317,13 @@ function postsText(r: Review): string {
   const tagged = Object.values(p.shopClicks).reduce((s, n) => s + (n ?? 0), 0);
   const clicks = Math.max(p.shopClicksTotal, tagged);
   const untagged = clicks - tagged;
+  const heard = Object.values(p.reactions);
+  const sum = (k: 'likes' | 'reposts' | 'replies') => heard.reduce((s, h) => s + (h?.[k] ?? 0), 0);
   return (
     `Posts: you posted ${times(p.total)} (${where}): ${links.join(', ')}. Visits that came through your posts: ${through}.` +
+    (heard.length
+      ? ` Reactions to them: ${count(sum('likes'), 'like')}, ${count(sum('reposts'), 'repost')}, ${count(sum('replies'), 'reply', 'replies')}.`
+      : '') +
     (toStore || clicks
       ? ` Clicks through your shop and tip-jar links: ${clicks}${untagged ? ` (${untagged} without a platform tag, so maybe not from a post)` : ''}.`
       : '')
