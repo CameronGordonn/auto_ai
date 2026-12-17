@@ -78,6 +78,7 @@ function connect() {
 /** Open the plain page. `why` is counted once a day as `no_3d` (never who), so the weekly review shows how often. */
 export function startPlain(why: 'no_webgl' | 'island_failed') {
   document.body.classList.add('plain');
+  document.documentElement.classList.remove('no-transition'); // no sky to wait for
   const loading = $('loading');
   loading.innerHTML =
     `<p>Your browser can't show the 3D island${why === 'no_webgl' ? ' (WebGL is off or not supported here)' : ''}.</p>` +

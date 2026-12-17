@@ -32,6 +32,9 @@
 }
 /* When dusk falls on the island, its panel darkens with it: the one slow change on the page. */
 #panel, .pop, #welcome .card, #panel-open, #nav-buttons button, .toast { transition: background-color 2s ease, color 2s ease, border-color 2s ease; }
+/* On the first paint nothing eases: the panel and card start in the island's colours, not light fading to night (the class
+   comes off once the sky has set them, in main.ts). */
+html.no-transition *, html.no-transition *::before, html.no-transition *::after { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #panel, .pop, #welcome .card, #panel-open, #nav-buttons button, .toast { transition: none; } }
 * { box-sizing: border-box; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -49,10 +52,19 @@ body.plain #loading p { max-width: 34em; margin: 0; }
 body.plain #needs, body.plain #offer, body.plain #sheet-handle { display: none; }
 @media (max-width: 720px) { body.plain #loading { right: 0; bottom: calc(46vh + 16px); font-size: 16px; } }
 /* While the island is first built (#249), the panel and welcome card are already there to read; "Waking the island"
-   keeps to the island's own part of the screen, and its buttons wait until it stands. */
-body.waking #loading { right: 396px; z-index: 1; }
+   keeps to the island's own part of the screen, and its buttons wait until it stands. It sits there from the first paint
+   too: the screen is first full (it covers the empty panel), with the panel's room kept as padding, then shrinks to the
+   island's part with no padding, so the note itself never moves (no layout shift). */
+#loading { padding-right: 396px; }
+body.panel-closed #loading { padding-right: 0; }
+body.waking #loading { right: 396px; padding-right: 0; z-index: 1; }
 body.waking.panel-closed #loading { right: 0; }
-@media (max-width: 720px) { body.waking #loading { right: 0; bottom: calc(46vh + 16px); font-size: 18px; } body.waking.panel-closed #loading { bottom: 0; } }
+@media (max-width: 720px) {
+  #loading { padding: 0 0 calc(46vh + 16px); font-size: 18px; }
+  body.panel-closed #loading { padding-bottom: 0; }
+  body.waking #loading { right: 0; bottom: calc(46vh + 16px); padding-bottom: 0; }
+  body.waking.panel-closed #loading { bottom: 0; }
+}
 body.waking #nav, body.waking #joystick, body.waking #walk-mode { visibility: hidden; }
 @keyframes glow { from { opacity: 0.55; transform: translateY(2px); } to { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { #loading .lantern { animation: none; } }
@@ -94,7 +106,7 @@ body.panel-closed #panel { transform: translateX(calc(100% + 24px)); opacity: 0;
 #panel-close:hover, #support:hover, #follow:hover, #panel-open:hover, #nav-buttons button:hover, #map-close:hover, #menu-pop button:hover, #welcome .actions button:hover, .tag-hello:hover { border-color: var(--accent); }
 #panel-close { color: var(--muted); }
 #panel-open { position: fixed; top: 14px; right: 14px; z-index: 3; }
-#self { margin: 4px 0 2px; color: var(--muted); font-style: italic; }
+#self { margin: 4px 0 2px; min-height: 1lh; color: var(--muted); font-style: italic; } /* a line is kept for it while it loads */
 /* Whose page the panel shows (#264): Murmel's, or the neighbour's. */
 #beings { display: flex; gap: 6px; margin: -4px 0 8px; }
 #beings button {
@@ -308,12 +320,25 @@ body.map-open #menu-pop { top: 284px; }
 #welcome h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.1; }
 #welcome .lede { margin: 0 0 12px; }
 /* Today on the island: its newest work. The row keeps its height while the Studio loads, so nothing jumps. */
-#welcome .today { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 0 12px; padding: 0; font-size: 15px; }
+#welcome .today { display: flex; align-items: center; gap: 12px; min-height: 64px; margin: 0 0 12px; padding: 0; font-size: 15px; }
 #welcome .today[hidden] { display: none; }
 #welcome .today .thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--bg, #fff); }
 #welcome .today small { display: block; color: var(--muted); font-size: 13px; }
 #welcome .today b { font-style: italic; }
 #welcome p { margin: 0 0 10px; }
+/* The Follow line is filled in when the social accounts arrive: its line is kept until then, so the card doesn't grow. */
+#welcome-follow[hidden] { display: block; visibility: hidden; min-height: 22px; }
+/* Follow links are 44px to tap on a phone (padding, not size); the negative margin keeps the line as it was. */
+@media (max-width: 720px), (pointer: coarse) {
+  #welcome-follow a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+}
+/* On a phone the card sits in the part above the panel (which is 46vh from the bottom), and scrolls when it is taller;
+   its buttons stay in view at its foot. */
+@media (max-width: 720px) {
+  #welcome { align-items: flex-start; padding: 8px 8px calc(46vh + 16px); } /* from the top: rows filling in don't move it */
+  body.panel-closed #welcome { padding-bottom: 8px; }
+  #welcome .card { max-height: 100%; }
+}
 #welcome p.how { font-size: 15px; margin: 0 0 6px; }
 #welcome ul.how { margin: 6px 0 0; padding-left: 18px; font-size: 15px; }
 #welcome ul.how li { margin-bottom: 4px; }

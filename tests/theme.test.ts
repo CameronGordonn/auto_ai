@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_BELOW, NIGHT_ABOVE, islandTheme } from '../client/src/theme';
+import { DAY_BELOW, NIGHT_ABOVE, islandTheme, nightAt } from '../client/src/theme';
 
 describe('the panel follows the island', () => {
   it('falls back to the device until the sky is known', () => {
@@ -35,5 +35,20 @@ describe('the panel follows the island', () => {
       t = next;
     }
     expect(seen).toEqual(['day', 'night', 'day']);
+  });
+});
+
+describe('the sky from the time of day, before the island is built', () => {
+  it("is dark at midnight, light at noon, and the panel takes the island's side of each", () => {
+    expect(nightAt(0)).toBeGreaterThan(0.99);
+    expect(nightAt(0.5)).toBeLessThan(0.01);
+    expect(islandTheme(nightAt(0), null, false)).toBe('night');
+    expect(islandTheme(nightAt(0.5), null, true)).toBe('day');
+  });
+
+  it('passes dusk and dawn smoothly, in the same order as the sky', () => {
+    const at = [0.2, 0.25, 0.3, 0.4].map(nightAt);
+    expect(at).toEqual([...at].sort((a, b) => b - a)); // darkest before sunrise, lightest by mid-morning
+    expect(nightAt(0.75)).toBeCloseTo(nightAt(0.25), 6); // sunset mirrors sunrise
   });
 });

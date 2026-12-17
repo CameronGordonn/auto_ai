@@ -18,3 +18,14 @@ export function islandTheme(night: number | null, current: IslandTheme | null, p
   if (current === 'night' && night < DAY_BELOW) return 'day';
   return current;
 }
+
+/**
+ * How dark the island's sky is at a time of day (0 midnight, 0.5 noon): the same sun as the sky's own (gfx/sky.ts), so the
+ * panel can start in the island's colours from the first snapshot, before the island is built.
+ */
+export function nightAt(dayPhase: number): number {
+  const a = (dayPhase - 0.25) * Math.PI * 2; // sunrise at 6am, sunset at 6pm
+  const elev = Math.sin(a) / Math.hypot(Math.cos(a), Math.sin(a), 0.35);
+  const t = Math.min(1, Math.max(0, (elev + 0.12) / 0.34)); // smoothstep(-0.12, 0.22)
+  return 1 - t * t * (3 - 2 * t);
+}
