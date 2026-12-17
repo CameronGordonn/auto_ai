@@ -1,4 +1,5 @@
 // Bluesky over its public XRPC API, with an app password (revocable in Bluesky's settings).
+import type { Reactions } from './types.js';
 import { hashtags } from './policy.js';
 import { ok, type FetchLike, type IncomingMention, type LinkCard, type PostImage, type Published, type SocialClient } from './types.js';
 
@@ -48,7 +49,7 @@ export class BlueskyClient implements SocialClient {
   private async xrpc(
     method: 'GET' | 'POST',
     nsid: string,
-    opts: { query?: Record<string, string>; json?: unknown; body?: Buffer; type?: string } = {},
+    opts: { query?: Record<string, string> | URLSearchParams; json?: unknown; body?: Buffer; type?: string } = {},
   ): Promise<unknown> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const s = this.session ?? (await this.login());
@@ -203,6 +204,24 @@ export class BlueskyClient implements SocialClient {
       json: { repo: s.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: value, ...(swap ? { swapRecord: swap } : {}) },
     });
     console.log('[social] labelled the Bluesky profile as a bot');
+  }
+
+  async reactions(ids: string[]): Promise<Map<string, Reactions>> {
+    const s = this.session ?? (await this.login());
+    const out = new Map<string, Reactions>();
+    for (let i = 0; i < ids.length; i += 25) {
+      const query = new URLSearchParams(ids.slice(i, i + 25).map((id) => ['uris', `at://${s.did}/${POST}/${id}`]));
+      const r = (await this.xrpc('GET', 'app.bsky.feed.getPosts', { query })) as {
+        posts?: Array<{ uri: string; likeCount?: number; repostCount?: number; quoteCount?: number; replyCount?: number }>;
+      };
+      for (const p of r.posts ?? [])
+        out.set(p.uri.split('/').pop()!, {
+          likes: p.likeCount ?? 0,
+          reposts: (p.repostCount ?? 0) + (p.quoteCount ?? 0),
+          replies: p.replyCount ?? 0,
+        });
+    }
+    return out;
   }
 
   async followers(): Promise<number | null> {

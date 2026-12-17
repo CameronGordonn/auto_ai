@@ -1,6 +1,15 @@
 // Mastodon over its REST API, with an access token from the account's Development settings.
 import { randomUUID } from 'node:crypto';
-import { htmlToText, ok, type FetchLike, type IncomingMention, type PostImage, type Published, type SocialClient } from './types.js';
+import {
+  htmlToText,
+  ok,
+  type FetchLike,
+  type IncomingMention,
+  type PostImage,
+  type Published,
+  type Reactions,
+  type SocialClient,
+} from './types.js';
 
 export class MastodonClient implements SocialClient {
   readonly platform = 'mastodon' as const;
@@ -108,6 +117,23 @@ export class MastodonClient implements SocialClient {
       });
     }
     return { items, cursor };
+  }
+
+  async reactions(ids: string[]): Promise<Map<string, Reactions>> {
+    const out = new Map<string, Reactions>();
+    for (const id of ids) {
+      try {
+        const r = (await this.api('GET', `/api/v1/statuses/${encodeURIComponent(id)}`)) as {
+          favourites_count?: number;
+          reblogs_count?: number;
+          replies_count?: number;
+        };
+        out.set(id, { likes: r.favourites_count ?? 0, reposts: r.reblogs_count ?? 0, replies: r.replies_count ?? 0 });
+      } catch (e) {
+        if (!/HTTP 404/.test(String(e))) throw e; // deleted since: left out
+      }
+    }
+    return out;
   }
 
   async followers(): Promise<number | null> {
