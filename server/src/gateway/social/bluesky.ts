@@ -1,6 +1,7 @@
 // Bluesky over its public XRPC API, with an app password (revocable in Bluesky's settings).
 import { hashtags } from './policy.js';
-import { ok, type FetchLike, type IncomingMention, type PostImage, type Published, type Reactions, type SocialClient } from './types.js';
+import { ok, type FetchLike, type IncomingMention, type PostImage, type Published, type SocialClient } from './types.js';
+import type { Reactions } from './types.js';
 
 interface Session {
   accessJwt: string;
