@@ -64,6 +64,25 @@ export interface WorkPage {
   text?: string;
   /** Other works by the same maker, newest first, so search engines find the rest. */
   more: Array<{ id: number; title: string }>;
+  /** Where to follow the maker: its profiles and its feed. */
+  follow?: Array<{ label: string; href: string }>;
+}
+
+/** The ways to follow a being: Murmel's https profiles (bsky.app is Bluesky, any other host Mastodon), then its feed. Another being has no profiles. */
+export function followLinks(being: string | undefined, profiles: string[]): Array<{ label: string; href: string }> {
+  const id = being ?? MURMEL;
+  const out: Array<{ label: string; href: string }> = [];
+  if (id === MURMEL)
+    for (const u of profiles) {
+      if (!/^https:\/\/[^\s"'<>&]+$/.test(u)) continue;
+      try {
+        out.push({ label: new URL(u).hostname === 'bsky.app' ? 'Bluesky' : 'Mastodon', href: u });
+      } catch {
+        // not a real address: left out
+      }
+    }
+  out.push({ label: 'RSS', href: id === MURMEL ? '/feed.xml' : `/feed.xml?being=${encodeURIComponent(id)}` });
+  return out;
 }
 
 /** Writing longer than this is cut on the page; the island shows it whole. */
@@ -96,6 +115,9 @@ export function workArticle(meta: WorkMeta, page: WorkPage): string {
     (page.text ? `<div class="work-text">${paras(page.text)}</div>` : '') +
     (page.more.length
       ? `<p class="meta">More by ${esc(page.maker)}: ${page.more.map((w) => `<a href="/work/${w.id}">${esc(w.title)}</a>`).join(', ')}.</p>`
+      : '') +
+    (page.follow?.length
+      ? `<p class="meta">Follow ${esc(page.maker)}: ${page.follow.map((f) => `<a href="${attr(f.href)}">${esc(f.label)}</a>`).join(' · ')}</p>`
       : '') +
     `</article>`
   );
@@ -266,7 +288,11 @@ export function staticFiles(
       // A work's share page: the island itself, with that work's own link preview.
       const meta = workMeta?.(Number(work[1])) ?? null;
       let html = fillPlaceholders(readFileSync(join(root, 'index.html'), 'utf8'), process.env, meLinks?.() ?? []);
-      if (meta) html = withWorkMeta(html, meta);
+      if (meta)
+        html = withWorkMeta(
+          html,
+          meta.page ? { ...meta, page: { ...meta.page, follow: followLinks(meta.being, meLinks?.() ?? []) } } : meta,
+        );
       html = withBeingHeader(html, header?.(meta?.being ?? null) ?? null);
       const body = Buffer.from(html);
       res.writeHead(meta ? 200 : 404, {

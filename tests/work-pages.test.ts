@@ -8,7 +8,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MURMEL, NEIGHBOUR } from '../shared/beings';
 import { isSearchReferrer } from '../shared/via';
 import { createApp, type App } from '../server/src/app';
-import { aWork, HOME_WORKS, MAX_PAGE_TEXT, withRecentWorks, withWorkMeta, workArticle, type WorkMeta } from '../server/src/net/static';
+import {
+  aWork,
+  followLinks,
+  HOME_WORKS,
+  MAX_PAGE_TEXT,
+  withRecentWorks,
+  withWorkMeta,
+  workArticle,
+  type WorkMeta,
+} from '../server/src/net/static';
 
 const INDEX = readFileSync('client/index.html', 'utf8');
 const dir = mkdtempSync(join(tmpdir(), 'work-pages-'));
@@ -79,6 +88,39 @@ describe('the work, written into its page', () => {
       url: 'https://island.example/work/7',
     });
     expect(html.match(/<script type="application\/ld\+json">/g)).toHaveLength(1);
+  });
+});
+
+describe('how to follow the maker', () => {
+  it("gives Murmel's https profiles by host and its feed, and drops the odd ones", () => {
+    expect(
+      followLinks(MURMEL, [
+        'https://bsky.app/profile/m.example',
+        'https://mastodon.social/@murmel',
+        'http://x.example/@a',
+        'https://a.example/"><b>',
+        'nonsense',
+      ]),
+    ).toEqual([
+      { label: 'Bluesky', href: 'https://bsky.app/profile/m.example' },
+      { label: 'Mastodon', href: 'https://mastodon.social/@murmel' },
+      { label: 'RSS', href: '/feed.xml' },
+    ]);
+  });
+  it("gives another being only its own feed, and writes the line escaped after 'More by'", () => {
+    expect(followLinks(NEIGHBOUR, ['https://bsky.app/profile/m.example'])).toEqual([
+      { label: 'RSS', href: `/feed.xml?being=${NEIGHBOUR}` },
+    ]);
+    const html = workArticle(META, { ...META.page!, maker: 'M<u>', follow: [{ label: 'A&B', href: 'https://a.example/?x="1"' }] });
+    expect(html).toContain('Follow M&lt;u&gt;: <a href="https://a.example/?x=&quot;1&quot;">A&amp;B</a></p>');
+    expect(html.indexOf('More by')).toBeLessThan(html.indexOf('Follow'));
+    expect(workArticle(META, META.page!)).not.toContain('Follow');
+  });
+  it("shows the line on a work's page: Murmel's feed, or the neighbour's own", async () => {
+    const { a, base } = await island();
+    const mk = (s: typeof a.studio) => s.create({ kind: 'writing', title: 'T', statement: 's', content: 'x', source: 'poem' });
+    const m = await (await fetch(`${base}/work/${mk(a.studio).id}`)).text();
+    expect(m).toContain('Follow Murmel: <a href="/feed.xml">RSS</a>');
   });
 });
 
