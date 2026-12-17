@@ -164,6 +164,15 @@ function timeOfDay(phase: number): string {
   return 'night';
 }
 
+/**
+ * What a place does at a time of day, as its description promises (#331), noticed only by a being that is there then.
+ * The Tide Pool's description says its water hums at dusk; without this the hum never happened, and a being could wait
+ * there for hours for it.
+ */
+export const PLACE_MOMENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  tidepool: { dusk: 'The water in the pool is humming softly: one low, even note.' },
+};
+
 export interface PerceptionInput {
   world: World;
   /** Whose perception this is (#218); Murmel when unset. */
@@ -242,10 +251,12 @@ export function perception(p: PerceptionInput): string {
   const mc = wallet.momentCost?.[a.thinkingMode] ?? MODE_COST_HINT[a.thinkingMode];
   const awake = quietGapMs ? awakeDays(wallet.balance, mc, quietGapMs) : null;
   const momentLine = `A ${a.thinkingMode} moment has cost about ${(mc * 100).toFixed(mc < 0.01 ? 2 : 1)}¢ lately${awake === null ? '' : `; awake 8 hours a day at your quiet pace (a moment every ~${Math.round((quietGapMs ?? 0) / 60_000)} min), the wallet lasts about ${awake} days`}.`;
+  const partOfDay = timeOfDay(World.dayPhase(now));
+  const moment = PLACE_MOMENTS[here.id]?.[partOfDay];
   const lines = [
-    `It is ${timeOfDay(World.dayPhase(now))} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
+    `It is ${partOfDay} (${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
     `Weather: ${weatherWords(world.weather(now))}.`,
-    `You are at ${here.name} [${here.id}].`,
+    `You are at ${here.name} [${here.id}].${moment ? ` ${moment}` : ''}`,
     `Items here:\n${items.length ? items.map(fmtItem).join('\n') : '- nothing'}`,
     `You are holding:\n${held.length ? held.map(fmtItem).join('\n') : '- nothing'}`,
     `Paths lead to: ${here.neighbors.map((n) => `${world.loc(n).name} [${n}]`).join(', ')}`,
