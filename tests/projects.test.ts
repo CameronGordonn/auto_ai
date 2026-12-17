@@ -80,6 +80,13 @@ describe('the project tools', () => {
     );
   });
 
+  it('with none open, a wrong number says so and how to begin one', () => {
+    const { act } = setup();
+    expect(act('advance_project', { project_id: 0, note: 'shared the poem' }).result).toBe(
+      'you have no project #0; you have no open projects (start_project begins one)',
+    );
+  });
+
   it('keep to the limits: a title, 2 to 8 short steps, and at most 2 open at once', () => {
     const { act } = setup();
     expect(act('start_project', { title: '', steps: ZINE }).result).toBe('a project needs a title');
@@ -103,8 +110,12 @@ describe('the project tools', () => {
       '"Lantern song" is set aside; it stays in your record',
     );
     expect(act('set_aside_project', { project_id: 2 }).result).toBe('"Lantern song" is already set aside');
-    expect(act('advance_project', { project_id: 99 }).result).toBe('you have no project #99');
-    expect(act('advance_project', { project_id: 'soon' }).result).toBe('you have no project #soon');
+    // A wrong or missing number is told which projects are open, so the next try can name one (#325).
+    expect(act('advance_project', { project_id: 99 }).result).toBe('you have no project #99; your open projects are #1 "Tide zine"');
+    expect(act('advance_project', { project_id: 'soon' }).result).toBe('you have no project #soon; your open projects are #1 "Tide zine"');
+    expect(act('advance_project', { note: 'wrote a verse' }).result).toBe(
+      'you have not said which project; your open projects are #1 "Tide zine"',
+    );
     expect(act('start_project', { title: 'Third', steps: ['a', 'b'] }).ok).toBe(true);
   });
 
