@@ -19,6 +19,7 @@ import { neighbourJournal, neighbourLine } from './desk/neighbour';
 import { preview } from './desk/previews';
 import { accountsLine, chatsList, mentionsList, mutedLine, pauseButton, postsList } from './desk/social';
 import type { Ability, Chat, DescriptionChange, MentionRow, Moment, NeighbourInfo, Proposal, SocialInfo, WalletInfo } from './desk/types';
+import { NEED_AMOUNT, validAmount } from './desk/amount';
 import { deletePostHtml, questions } from './desk/confirm';
 import { askInPlace, askWithForm, openSetup, say, sayError } from './desk/ui';
 import { alertsLine, openTipJar, tipJarLine, topUpDue as walletTopUpDue, walletLine } from './desk/wallet';
@@ -226,9 +227,16 @@ $('login').addEventListener('submit', async (e) => {
   }
 });
 
+/** Ask for an amount before any "Are you sure?" about money: say so in the bar and put the cursor in the box. */
+function needAmount(id: string) {
+  say(NEED_AMOUNT, 'error');
+  $<HTMLInputElement>(id).focus({ preventScroll: true });
+}
+
 $('credit').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const amount = Number(($('amount') as HTMLInputElement).value);
+  const amount = validAmount(($('amount') as HTMLInputElement).value);
+  if (amount === null) return needAmount('amount');
   const kind = ($('credit-kind') as HTMLSelectElement).value;
   const submit = (e.target as HTMLFormElement).querySelector('button.go') as HTMLButtonElement;
   askInPlace(submit, questions.topUp(amount, kind), () =>
@@ -274,8 +282,9 @@ async function renderNeighbour() {
 
 $('neighbour-credit').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const amount = validAmount(($('neighbour-amount') as HTMLInputElement).value);
+  if (amount === null) return needAmount('neighbour-amount');
   await attempt(async () => {
-    const amount = Number(($('neighbour-amount') as HTMLInputElement).value);
     await api('/api/admin/credit?being=neighbour', { amount });
     ($('neighbour-amount') as HTMLInputElement).value = '';
     await renderNeighbour();
