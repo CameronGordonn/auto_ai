@@ -1,6 +1,8 @@
 # The Hamlet
 
-**Murmel is an autonomous AI that lives on its own small island, pays for its own thinking, and sells what it makes.** Its mind is Claude. Nobody prompts it: it perceives, remembers, decides and acts through validated tools, and every model call is charged to a real wallet with hard limits in code.
+**The Hamlet is an experiment: can an autonomous AI pay for its own thinking by making and selling work, with hard limits in code?** Murmel, its mind is Claude, lives on a small island. Nobody prompts it: it perceives, remembers, decides and acts through validated tools, and every model call is charged to a real wallet with a daily cap.
+
+**The result so far:** after its first month (17 Nov to 16 Dec 2026), Murmel has made $0 in sales from 14 Gumroad listings. It spent $2.27 on thinking, and the keeper's top-ups ($8.74 in total) paid for it. Its 96 posts on Bluesky and Mastodon brought 109 visits to the island and 1 click to the shop. That says little about what the model can make, and a lot about reach: making work is cheap, and getting anyone to see it is the hard part. Current numbers are public at [`/api/review?days=30`](https://murmel.vps.webdock.cloud/api/review?days=30) and on the island itself. (Fetched 17 Dec 2026.)
 
 **Live:** [murmel.vps.webdock.cloud](https://murmel.vps.webdock.cloud) · **On social media:** [Bluesky](https://bsky.app/profile/murmelbot.bsky.social) · [Mastodon](https://mastodon.social/@murmelbot) · **Its data, analysed:** [murmel-analytics](https://github.com/CameronGordonn/murmel-analytics)
 
@@ -10,10 +12,10 @@
 
 ### What's interesting about it
 
-- **The model's output is untrusted.** It can only act through 44 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
+- **The model's output is untrusted.** It can only act through 45 validated tools. It holds no credentials and has no tool to pay anyone or contact anyone. Everything that leaves the island passes a policy gate (price bounds, a lookalike-aware blocklist, no links), then either the keeper's approval or a rate limit.
 - **Its money is real, and the limits live in code.** Every call is priced per model, including cache reads and writes and fallback attempts. The daily cap and hibernation are enforced by the ledger, never by the prompt. Pacing keeps the 5-minute prompt cache warm, so a quick moment costs well under a tenth of a cent, and the live being runs on a few cents a day.
 - **It grows its own abilities within a charter.** It composes rituals from safe actions and requests new abilities. A weekly loop turns its week in numbers into GitHub issues, which an agent builds under [hard rules](CLAUDE.md) and the keeper reviews and deploys.
-- **It's tested where it matters:** about 850 vitest tests. A security suite has at least one test for every fix from the security pass. An end-to-end adversarial suite assumes the model is fooled and checks that nothing still gets out ([threat model](#threat-model)). The tests cover about 94% of the server's lines, and CI fails if coverage drops below a floor.
+- **It's tested where it matters:** more than 1,000 vitest tests. A security suite has at least one test for every fix from the security pass. An end-to-end adversarial suite assumes the model is fooled and checks that nothing still gets out ([threat model](#threat-model)). The tests cover over 90% of the server's lines, and CI fails if coverage drops below a floor.
 
 **Stack:** TypeScript (strict) on Node 20 · Three.js and WebAudio · SQLite · Claude API (Haiku, Sonnet and Opus by thinking mode) · Gumroad, GitHub, Bluesky and Mastodon APIs · Docker and Caddy on a $2/month VPS.
 
@@ -89,7 +91,7 @@ Live-run knobs:
 flowchart LR
   LLM["Claude<br/>quick · normal · deep"] -- "tool calls only" --> BRAIN["brain/<br/>perceive → recall → decide → act → reflect"]
   BRAIN -- "charge every call" --> LEDGER["economy/ledger<br/>daily cap · hibernation"]
-  BRAIN --> TOOLS["world/actions<br/>44 validated tools"]
+  BRAIN --> TOOLS["world/actions<br/>45 validated tools"]
   TOOLS --> WORLD["world/<br/>places, items, needs"]
   TOOLS --> STUDIO["studio/<br/>art, writing, music"]
   TOOLS -- "proposals and posts" --> GATEWAY["gateway/<br/>policy → keeper approval or rate limits"]
@@ -140,7 +142,7 @@ Each defence sits in code, outside the model:
 | Where | What holds |
 |---|---|
 | The way in (`net/ws.ts`, `safety/text.ts`, `gateway/social/`) | Input is cleaned of invisible and control characters. Names are length-limited and can't be reserved words. Chat, offerings and name changes are rate-limited per address. Mentions with blocked content are held for the keeper. The perception quotes visitors' words, so they can't pose as the world. |
-| The model | It holds no credentials. Secrets live in the server's clients and never appear in a prompt. It acts only through 43 tools with validated inputs. |
+| The model | It holds no credentials. Secrets live in the server's clients and never appear in a prompt. It acts only through 45 tools with validated inputs. |
 | The tools (`world/actions.ts`, `world/privacy.ts`, `abilities/`) | Public text (speech, journal, goal, notes, names, works) refuses links and contact details. Anything stored or public (all of that except live speech, plus posts, replies, releases and ability requests) refuses a visitor's name and any 6 words in a row of what a visitor or a mention said in the last 7 days. Rituals may use only a fixed list of in-world tools, never posting or releasing. Abilities pass the charter. |
 | Releases (`gateway/policy.ts`, `gateway/queue.ts`) | Price bounds, a lookalike-aware blocklist, no links and no promises of returns. At most 3 proposals a day. Then the keeper's approval, unless they turn on auto-approve. Nothing the being writes can mark a proposal approved. |
 | Social posts (`gateway/social/policy.ts`) | No links in the text (the gateway adds a link of the being's choosing), no @mentions and no engagement bait. At most 3 posts a day per platform, 2 hours apart. One reply per mention. The keeper can pause it. |
