@@ -3,11 +3,13 @@ import { count, doneLine, momentsLine } from './desk-words';
 import { esc, status } from './desk/format';
 import { $, api, hasToken, markKeeperDevice, setToken } from './desk/api';
 import { abilitiesList, descriptionsList, historyList, listingList, reviewList, shopList } from './desk/cards';
-import { loadTab, partErrorHtml, type Result } from './desk/load';
+import { loadTab, partErrorHtml, TAB_ROUTES, type Result } from './desk/load';
+import { loadNeedsCount, needsFromAnswers } from './desk/count';
+import { focusAfter, focusLost } from './desk/focus';
+import { REDUCED_MOTION, scrollBehavior } from './desk/motion';
 import { hashFor, jumpPlan, nextTab, tabFromHash, tabLabel, TABS, type TabId } from './desk/tabs';
 import { momentsList } from './desk/moments';
 import {
-  buildNeeds,
   changedKeys,
   needsHeadline,
   needsHtml,
@@ -25,16 +27,75 @@ import type { Ability, Chat, DescriptionChange, MentionRow, Moment, NeighbourInf
 import { NEED_AMOUNT, validAmount } from './desk/amount';
 import { deletePostHtml, questions } from './desk/confirm';
 import { askInPlace, askWithForm, openSetup, say, sayError } from './desk/ui';
-import { alertsLine, openTipJar, tipJarLine, topUpDue as walletTopUpDue, walletLine } from './desk/wallet';
+import { alertsLine, openTipJar, tipJarLine, walletLine } from './desk/wallet';
 
-/** Run an action; say what it did (or what went wrong). A button that started it is free again if it failed. */
-async function attempt(run: () => Promise<string | void>, btn?: HTMLButtonElement) {
+/** The lists whose cards the keeper acts on, and the cards in them. Focus is kept in these across a redraw. */
+const LISTS = '#pending, #listing, #descriptions, #abilities, #social-posts, #social-mentions, #chats';
+const ITEMS = '[data-id], [data-ability-id], [data-description-id], [data-post], .post';
+const itemsOf = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(ITEMS)];
+const keysOf = (items: HTMLElement[]) =>
+  items.map((el, i) => el.dataset.id ?? el.dataset.abilityId ?? el.dataset.descriptionId ?? el.dataset.post ?? `n${i}`);
+
+/** Where `trigger` sits: its list, the cards in it and which one it belongs to. Null for a button outside such a list. */
+function whereIs(trigger: HTMLElement) {
+  const list = trigger.closest<HTMLElement>(LISTS);
+  const item = trigger.closest<HTMLElement>(ITEMS);
+  if (!list || !item) return null;
+  const items = itemsOf(list);
+  const before = keysOf(items);
+  return { listId: list.id, before, acted: before[items.indexOf(item)] };
+}
+
+/** After a redraw: if the keyboard focus fell to the page, put it on the next card, or the section heading if the list is empty. */
+function restoreFocus(spot: NonNullable<ReturnType<typeof whereIs>>) {
+  if (!focusLost(document.activeElement)) return;
+  const list = $(spot.listId);
+  const items = itemsOf(list);
+  const keys = keysOf(items);
+  const target = focusAfter(spot.before, keys, spot.acted);
+  if (target.kind === 'card') {
+    const card = items[keys.indexOf(target.key)];
+    const inner = card.querySelector<HTMLElement>('button:not(:disabled), a[href], input, summary');
+    if (inner) inner.focus();
+    else {
+      card.tabIndex = -1;
+      card.focus();
+    }
+    return;
+  }
+  const section = list.closest<HTMLElement>('section');
+  const heading = (section && !section.hidden ? section.querySelector<HTMLElement>('h2') : null) ?? $('waiting');
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
+/**
+ * Run an action; say what it did (or what went wrong). A button that started it is free again, and has the focus
+ * back, if it failed; if it worked, the focus goes to the next card instead of the page. True when it worked.
+ */
+async function attempt(run: () => Promise<string | void>, btn?: HTMLElement): Promise<boolean> {
+  const spot = btn ? whereIs(btn) : null;
+  const section = btn?.closest<HTMLElement>('section') ?? null;
   try {
     const done = await run();
     if (done) say(done);
+    if (spot) restoreFocus(spot);
+    else if (section && focusLost(document.activeElement)) {
+      // A button outside the card lists (Unmute, say) went with the redraw: land on its section's heading.
+      const heading = section.querySelector<HTMLElement>('h2');
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+      }
+    }
+    return true;
   } catch (err) {
     sayError(err);
-    if (btn) btn.disabled = false;
+    if (btn) {
+      if (btn instanceof HTMLButtonElement) btn.disabled = false;
+      if (btn.isConnected && !btn.hidden) btn.focus();
+    }
+    return false;
   }
 }
 
@@ -94,7 +155,6 @@ async function paintNeeds(a: Answers) {
   const proposals = answer<Proposal[]>(a, 'proposals');
   const descriptions = answer<DescriptionChange[]>(a, 'descriptions');
   const abilities = answer<Ability[]>(a, 'abilities');
-  const wallet = answer<WalletInfo>(a, 'wallet');
   const all = proposals.ok ? proposals.value : [];
   const pending = all.filter((p) => p.status === 'pending');
   const listing = all.filter((p) => p.status === 'awaiting_listing');
@@ -111,21 +171,30 @@ async function paintNeeds(a: Answers) {
     }
   } else paintAll({ pending: partErrorHtml('the releases', proposals.error), listing: partErrorHtml('the listings', proposals.error) });
   show(abilities, 'abilities', 'the requests', abilitiesList);
-  const needs = buildNeeds({
-    proposals: all,
-    descriptions: descriptions.ok ? descriptions.value : [],
-    abilities: abilities.ok ? abilities.value : [],
-    topUpDue: wallet.ok && walletTopUpDue(wallet.value, now),
-  });
-  const failed = [proposals, descriptions, abilities, wallet].filter((r): r is { ok: false; error: string } => !r.ok);
-  $('waiting').textContent = failed.length && !needs.length ? "Couldn't check everything" : needsHeadline(needs);
+  const { needs, errors } = needsFromAnswers(a, now);
+  $('waiting').textContent = errors.length && !needs.length ? "Couldn't check everything" : needsHeadline(needs);
   paint(
     'desk-needs',
-    (needs.length || !failed.length ? needsHtml(needs, now) : '') +
-      (failed.length ? partErrorHtml('everything that needs you', failed[0].error) : ''),
+    (needs.length || !errors.length ? needsHtml(needs, now) : '') +
+      (errors.length ? partErrorHtml('everything that needs you', errors[0]) : ''),
   );
+  setCount(needs);
+}
+
+/** Show how many things need the keeper: in the tab bar and in the page title. */
+function setCount(needs: Parameters<typeof totalNeeds>[0]) {
   needsCount = totalNeeds(needs);
   document.title = needsTitle(needs);
+  paintBar();
+}
+
+/** On any other tab: fetch just what the count needs, so the badge and title are right whichever tab is open. */
+async function refreshCount() {
+  const { needs, errors } = await loadNeedsCount(api, Date.now());
+  // Every route failing says nothing about the count: keep the last one and offer a Retry.
+  if (errors.length < Object.keys(TAB_ROUTES.needs).length) setCount(needs);
+  $('count-error').hidden = !errors.length;
+  paint('count-error', errors.length ? partErrorHtml('how many things need you', errors[0]) : '');
 }
 
 function paintIsland(a: Answers) {
@@ -193,6 +262,7 @@ function paintBar() {
     link.setAttribute('aria-label', tabLabel(tab, n));
   }
   for (const t of TABS) panel(t.id).hidden = t.id !== current;
+  if (current === 'needs') $('count-error').hidden = true;
 }
 
 function paintStatus(tab: TabId, text: string) {
@@ -210,8 +280,11 @@ async function load(tab: TabId): Promise<{ failed: number; total: number; firstE
   panel(tab).setAttribute('aria-busy', 'true');
   paintStatus(tab, updatedAt[tab] ? updatedText(updatedAt[tab]!) : 'Loading…');
   try {
+    // Every other tab also asks for the count, so the badge and the title are right whichever tab opens first.
+    const counting = tab === 'needs' ? Promise.resolve() : refreshCount();
     const answers = await loadTab(tab, api, { failedOnly: tab === 'closer' && $<HTMLInputElement>('moments-failed').checked });
     await PAINT[tab](answers);
+    await counting;
     const bad = Object.values(answers).filter((r): r is { ok: false; error: string } => !r.ok);
     const total = Object.keys(answers).length;
     if (bad.length < total) updatedAt[tab] = Date.now();
@@ -277,8 +350,10 @@ document.addEventListener('visibilitychange', () => {
 /** Bring a card (or, failing that, its list) into view and light it up for a moment. */
 function showCard(selector: string, fallbackId: string) {
   const el = (selector ? document.querySelector<HTMLElement>(selector) : null) ?? $(fallbackId);
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  el.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  el.scrollIntoView({ block: 'start', behavior: scrollBehavior(window.matchMedia(REDUCED_MOTION).matches) });
+  // The keyboard goes with the keeper to the card, so the next Tab is the card's own button.
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
   el.classList.remove('flash');
   void el.offsetWidth;
   el.classList.add('flash');
@@ -288,7 +363,25 @@ function showCard(selector: string, fallbackId: string) {
 document.addEventListener('click', async (e) => {
   const t = e.target as HTMLElement;
   if (t.closest('[data-refresh]')) void refresh('keeper');
-  if (t.closest('[data-retry]')) void refresh('keeper');
+  if (t.closest('[data-retry]'))
+    void refresh('keeper').then(() => {
+      // The Retry button is redrawn with its section; keep the keyboard where it was, or on the tab's heading.
+      if (!focusLost(document.activeElement)) return;
+      const next = document.querySelector<HTMLElement>('#count-error:not([hidden]) [data-retry], .tab-panel:not([hidden]) [data-retry]');
+      const heading = panel(current).querySelector<HTMLElement>('h2');
+      const to = next ?? heading;
+      if (to) {
+        if (!next) to.tabIndex = -1;
+        to.focus();
+      }
+    });
+  if (t.closest('a[data-skip]')) {
+    // Not a plain #link: that would change the address and with it the tab.
+    e.preventDefault();
+    const content = panel(current);
+    content.tabIndex = -1;
+    content.focus();
+  }
   const go = t.closest('a[data-needs-go]') as HTMLAnchorElement | null;
   if (go) {
     e.preventDefault();
@@ -459,7 +552,7 @@ document.addEventListener('click', async (e) => {
     await api('/api/admin/chats/hide', { id: Number(b.dataset.chat), hidden });
     await render();
     return hidden ? 'Hidden for every visitor.' : 'Showing again.';
-  });
+  }, b);
 });
 
 document.addEventListener('click', async (e) => {
@@ -472,7 +565,7 @@ document.addEventListener('click', async (e) => {
       await api('/api/admin/social/mute', { handle, muted: muting });
       await render();
       return muting ? `Muted @${handle}.` : `Unmuted @${handle}.`;
-    });
+    }, b);
   if (muting) askInPlace(b, questions.mute(handle), run);
   else await run();
 });
@@ -489,13 +582,22 @@ document.addEventListener('click', async (e) => {
   const btn = (e.target as HTMLElement).closest('button[data-delete-post]') as HTMLButtonElement | null;
   if (!btn) return;
   const id = (btn.closest('[data-post]') as HTMLElement).dataset.post;
-  askWithForm(btn, deletePostHtml(), (note) =>
-    attempt(async () => {
-      await api(`/api/admin/social/posts/${id}/delete`, { note });
-      await render();
-      return 'Post deleted.';
-    }),
-  );
+  // If the delete fails, the form opens again with the reason still in it.
+  const ask = (prefill: string): void =>
+    askWithForm(
+      btn,
+      deletePostHtml(),
+      async (note) => {
+        const ok = await attempt(async () => {
+          await api(`/api/admin/social/posts/${id}/delete`, { note });
+          await render();
+          return 'Post deleted.';
+        }, btn);
+        if (!ok) ask(note);
+      },
+      prefill,
+    );
+  ask('');
 });
 
 $('moments-failed').addEventListener('change', () => {

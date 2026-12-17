@@ -46,7 +46,7 @@ npm run dev                   # server on :8787, client on http://localhost:5173
 ```
 
 - World: http://localhost:5173
-- Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (sign in with the `ADMIN_TOKEN` from `.env`)
+- Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (sign in with the `ADMIN_TOKEN` from `.env`; [a short guide to its five tabs](docs/keepers-desk.md))
 - Body-system gallery (dev tool): http://localhost:5173/forms.html
 
 To give it a real mind, set `ANTHROPIC_API_KEY` in `.env` (or `BRAIN_ALL=ollama:<model>`). For the first paid run, follow **First live run** below.
