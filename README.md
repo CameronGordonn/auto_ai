@@ -34,17 +34,20 @@ It began from Pino, an AI bird in a Three.js town, but makes different choices:
 
 ## Run it
 
+You need Node 20 or newer. Running it this way costs nothing: with no API key it uses a free mock brain.
+
 ```bash
+git clone https://github.com/CameronGordonn/auto_ai.git && cd auto_ai
 npm install
-cp .env.example .env          # optional; without an API key it uses a free mock brain
+npm run setup                 # creates .env with a random ADMIN_TOKEN; never touches an existing .env
 npm run dev                   # server on :8787, client on http://localhost:5173
 ```
 
 - World: http://localhost:5173
-- Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (set `ADMIN_TOKEN`)
+- Keeper's desk (approve releases and abilities, check sales, record income): http://localhost:5173/admin.html (sign in with the `ADMIN_TOKEN` from `.env`)
 - Body-system gallery (dev tool): http://localhost:5173/forms.html
 
-To give it a real mind, set `ANTHROPIC_API_KEY` (or `BRAIN_ALL=ollama:<model>`). For the first paid run, follow **First live run** below.
+To give it a real mind, set `ANTHROPIC_API_KEY` in `.env` (or `BRAIN_ALL=ollama:<model>`). For the first paid run, follow **First live run** below.
 
 ```bash
 npm test          # vitest: world rules, body specs, memory, ledger caps, art renderer, gateway policy

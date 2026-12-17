@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "server": "tsx watch server/src/index.ts",
     "server:once": "tsx server/src/index.ts",
     "client": "vite",
