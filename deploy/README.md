@@ -134,6 +134,8 @@ The `uptime` workflow (`.github/workflows/uptime.yml`) checks it every hour. Two
 
 ## 10. Rolling back
 
+`deploy/deploy.sh` and `deploy/rollback.sh` find the server from a line `DEPLOY_HOST=user@server-address` in your own `.env` (or `DEPLOY_HOST` in the environment). The address is kept out of the repo, and only that one line of `.env` is read.
+
 Before each build, `deploy/deploy.sh` tags the image that was running with its commit (`hamlet:<commit>`) and keeps the last 3. If a deploy misbehaves, go back from your own computer, in the repo:
 
 ```bash

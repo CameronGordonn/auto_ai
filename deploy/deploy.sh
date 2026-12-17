@@ -2,10 +2,10 @@
 # Deploy the current commit to the server: back up the world, upload the code, keep the running image, rebuild,
 # restart, check. If the new version misbehaves, deploy/rollback.sh goes back to the kept image.
 # Run from your own computer, in the repo:  ./deploy/deploy.sh
-# Uses DEPLOY_HOST (default hamlet@193.180.215.52). Uploads committed code only (git archive), never .env.
+# Uses DEPLOY_HOST (from .env, see deploy/host.sh). Uploads committed code only (git archive), never .env.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-HOST="${DEPLOY_HOST:-hamlet@193.180.215.52}"
+source deploy/host.sh # HOST, from DEPLOY_HOST or its line in .env
 SITE="${DEPLOY_SITE:-https://murmel.vps.webdock.cloud}"
 COMMIT="$(git rev-parse --short=12 HEAD)"
 

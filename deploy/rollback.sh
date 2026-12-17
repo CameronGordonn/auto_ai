@@ -7,7 +7,7 @@
 # Only the keeper runs this (CLAUDE.md, rule 4). Uses DEPLOY_HOST and DEPLOY_SITE like deploy.sh.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-HOST="${DEPLOY_HOST:-hamlet@193.180.215.52}"
+source deploy/host.sh # HOST, from DEPLOY_HOST or its line in .env
 SITE="${DEPLOY_SITE:-https://murmel.vps.webdock.cloud}"
 
 usage() {
