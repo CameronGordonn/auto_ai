@@ -16,6 +16,7 @@
       <p class="sub">Shop releases wait here for your approval. Social posts go out on their own within fixed rules; you can pause them or take any down. The being can't move money or see any password.</p>
       <form id="login"><label class="sr-only" for="token">Admin token</label><input id="token" type="password" placeholder="Admin token" autocomplete="current-password" /><button class="go">Unlock</button></form>
       <div id="desk" hidden>
+        <a class="skip" href="#content" data-skip>Skip to this tab's content</a>
         <nav class="tab-bar" aria-label="The desk's five tabs">
           <a href="#needs" data-tab-link="needs"><span class="tab-name">Needs you</span><span class="tab-count"></span></a>
           <a href="#island" data-tab-link="island"><span class="tab-name">Island</span><span class="tab-count"></span></a>
@@ -23,6 +24,7 @@
           <a href="#shop" data-tab-link="shop"><span class="tab-name">Shop and social</span><span class="tab-count"></span></a>
           <a href="#closer" data-tab-link="closer"><span class="tab-name">Look closer</span><span class="tab-count"></span></a>
         </nav>
+        <div id="count-error" hidden></div>
 
         <div id="tab-needs" class="tab-panel" data-panel="needs" hidden>
           <div data-section="needs-list">
@@ -126,6 +128,7 @@
           <section data-section="history"><h2>History</h2><div id="history"></div></section>
           <details id="setup" data-section="setup">
             <summary>Setting up</summary>
+            <p class="note-line">A short guide to the whole desk is in <a href="https://github.com/CameronGordonn/auto_ai/blob/main/docs/keepers-desk.md" target="_blank" rel="noopener">docs/keepers-desk.md</a>.</p>
             <p class="note-line">Connecting an account or a service is done once, by whoever looks after the server, in the server's <code>.env</code> settings file. Restart the server afterwards. The desk never shows or changes these values.</p>
             <ul class="note-line">
               <li>Bluesky posting: <code>BLUESKY_HANDLE</code> and <code>BLUESKY_APP_PASSWORD</code>.</li>
