@@ -6,7 +6,8 @@ import { type Aim, AIMS, describeShot, FRAMINGS, type Framing, frameShot } from 
 import { WEATHER_PHRASE } from '../weather.js';
 import { fail, okr, repeatNote, str, type Tool } from './tool.js';
 
-export const MAX_CREATIONS_PER_DAY = 12;
+/** Works a being may make in any 24 hours, of every kind together. Doubled from 12 by the keeper on 16 Dec 2026 (#327). */
+export const MAX_CREATIONS_PER_DAY = 24;
 export const CREATE_ENERGY_COST = 0.05;
 
 export const makingTools: Tool[] = [
