@@ -164,6 +164,9 @@ describe('on the island', () => {
     expect(iloHome).toContain('<p id="self">Moss on a stone.</p>');
     // Its own page to search engines and link previews, not a copy of Murmel's home (#266).
     expect(iloHome).toContain('<title>Ilo, a being that lives on its own</title>');
+    expect(iloHome).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="Ilo&#39;s journal and works" href="/feed.xml?being=neighbour" />',
+    );
     expect(iloHome).toContain('<meta property="og:title" content="Ilo, a being that lives on its own" />');
     // (The address's origin is the server's own PUBLIC_BASE_URL, unset in tests.)
     expect(iloHome).toMatch(/<link rel="canonical" href="[^"]*\/\?being=neighbour" \/>/);

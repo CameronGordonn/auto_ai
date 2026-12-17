@@ -123,6 +123,11 @@ export function withBeingHeader(html: string, b: BeingHeader | null): string {
 /** Another being's island page (`/?being=<id>`) under its own title, description and address. */
 export function withBeingMeta(html: string, b: BeingHeader, env: Record<string, string | undefined> = process.env): string {
   const own = b.self.trim() ? `${b.self.trim().replace(/[.!?]?$/, (p) => p || '.')} ` : '';
+  // Its own feed (journal, works and day summaries), not Murmel's, for a reader that finds it from this page.
+  html = html.replace(
+    /<link rel="alternate" type="application\/rss\+xml" title="[^"]*" href="[^"]*" \/>/,
+    `<link rel="alternate" type="application/rss+xml" title="${attr(`${b.name}'s journal and works`)}" href="/feed.xml?being=${attr(encodeURIComponent(b.id))}" />`,
+  );
   return withWorkMeta(
     html,
     {
