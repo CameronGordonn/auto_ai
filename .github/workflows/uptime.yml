@@ -3,11 +3,12 @@ name: uptime
 # Is the island up, is its brain loop turning, and do its model calls work? Reads the public /healthz (nothing private in it).
 # Two failed checks in a row, 2 minutes apart, open one `site-down` issue, or comment on the open one;
 # a healthy check closes it. Uses only GITHUB_TOKEN: no outside service (CLAUDE.md, rule 5).
-# Hourly, not every 15 minutes: this repo is private, and each run bills at least a minute of Actions time
-# (every 15 minutes would be about 2,900 minutes a month, more than the free allowance with CI on top).
+# Every 15 minutes: the repo is public (since 16 Dec 2026), so Actions minutes cost nothing. GitHub often runs
+# scheduled workflows hours late (on 19 Dec the hourly check went more than three hours without a run, during an
+# outage), so more chances an hour matter. If the repo goes private again, go back to hourly: each run bills a minute.
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions:
