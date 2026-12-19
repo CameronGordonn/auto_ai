@@ -1,6 +1,7 @@
 // The keeper's routes (/api/admin/...). app.ts runs these only after the ADMIN_TOKEN check and its lockout,
 // so none of them checks auth itself. Money in, approvals, ability decisions and social controls all live here.
 import type { AbilityBook } from '../abilities/abilities.js';
+import { CALL_FAILURE_WORDS, callsFailing, type Brain } from '../brain/loop.js';
 import type { Memory } from '../brain/memory.js';
 import type { Traces } from '../brain/traces.js';
 import type { Ledger } from '../economy/ledger.js';
@@ -18,6 +19,8 @@ import type { Route } from './route.js';
 
 export interface AdminDeps {
   world: World;
+  /** Murmel's brain: whether its model calls work (#396). Every other being's comes with it in `others`. */
+  brain: BrainCalls;
   memory: Memory;
   ledger: Ledger;
   studio: Studio;
@@ -40,8 +43,24 @@ export interface AdminDeps {
   others?: ReadonlyMap<BeingId, Pick<OtherBeing, 'memory' | 'ledger' | 'traces' | 'studio' | 'brain' | 'abilities' | 'gateway' | 'social'>>;
 }
 
+type BrainCalls = Pick<Brain, 'failingSince' | 'lastFailedAt' | 'lastFailure' | 'lastCallOkAt'>;
+
+/** One being's model calls, for the desk (#396): whether they keep failing, since when, and why in plain words. */
+export function brainCalls(being: BeingId, name: string, b: BrainCalls) {
+  const failing = callsFailing(b);
+  return {
+    being,
+    name,
+    failing,
+    failingSince: failing ? b.failingSince : null,
+    why: failing && b.lastFailure ? CALL_FAILURE_WORDS[b.lastFailure] : '',
+    lastCallOkAt: b.lastCallOkAt || null,
+  };
+}
+
 export function adminRoutes({
   world,
+  brain,
   memory,
   ledger,
   studio,
@@ -274,6 +293,16 @@ export function adminRoutes({
       },
     },
     // Visitors' chat lines, and taking one off the public stream (or putting it back): for a troll on a busy day.
+    {
+      // Whether each being can think (#396): a loop can tick while every model call fails, as it did from 17 Dec 2026.
+      method: 'GET',
+      path: '/api/admin/brains',
+      handle: ({ res }) =>
+        json(res, 200, [
+          brainCalls(MURMEL, beingName(), brain),
+          ...[...(others ?? new Map())].map(([id, o]) => brainCalls(id, world.body(id).identity.name || id, o.brain)),
+        ]),
+    },
     { method: 'GET', path: '/api/admin/chats', handle: ({ res }) => json(res, 200, { chats: world.visitorChats(60) }) },
     {
       method: 'POST',

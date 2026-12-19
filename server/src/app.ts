@@ -603,6 +603,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   });
   const adminTable = adminRoutes({
     world,
+    brain,
     memory,
     ledger,
     studio,

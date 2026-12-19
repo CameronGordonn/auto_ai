@@ -56,7 +56,7 @@ describe('the count of what needs the keeper, on any tab', () => {
 
   it('reports every route failing as errors with no needs', () => {
     const bad = { ok: false as const, error: 'down' };
-    const r = needsFromAnswers({ proposals: bad, descriptions: bad, abilities: bad, wallet: bad }, NOW);
+    const r = needsFromAnswers({ proposals: bad, descriptions: bad, abilities: bad, wallet: bad, brains: bad }, NOW);
     expect(r.needs).toEqual([]);
     expect(r.errors).toHaveLength(Object.keys(TAB_ROUTES.needs).length);
   });

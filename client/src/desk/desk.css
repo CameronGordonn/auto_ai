@@ -12,6 +12,8 @@ h1 { font-size: 22px; font-style: italic; color: var(--muted); margin: 0; }
 .needs { list-style: none; margin: 4px 0 6px; padding: 0; }
 .needs .need { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .needs .need:last-child { border-bottom: 0; }
+/* A being that can't think (#396): first, and in the warning colour, since nothing else on the desk shows it. */
+.needs .need.urgent { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 10px; font-size: 17px; }
 .needs a { font-size: 18px; }
 .tab-status { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .tab-status button { font-size: 14px; padding: 2px 8px; }

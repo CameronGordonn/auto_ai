@@ -2,9 +2,9 @@
 // keeper typed. Pure: data in, HTML or a decision out. The page wiring (timer, focus, scrolling) is in admin.ts.
 import { count } from '../desk-words';
 import { esc } from './format';
-import type { Ability, DescriptionChange, Proposal } from './types';
+import type { Ability, BrainCalls, DescriptionChange, Proposal } from './types';
 
-export type NeedKind = 'release' | 'description' | 'listing' | 'ability' | 'built' | 'topup';
+export type NeedKind = 'thinking' | 'release' | 'description' | 'listing' | 'ability' | 'built' | 'topup';
 
 export interface Need {
   kind: NeedKind;
@@ -25,6 +25,8 @@ export interface DeskData {
   descriptions: DescriptionChange[];
   abilities: Ability[];
   topUpDue: boolean;
+  /** Each being's model calls (#396); absent when the route didn't answer. */
+  brains?: BrainCalls[];
 }
 
 /** "Ilo: " before another being's item, as plain text (it is escaped when the list is drawn). */
@@ -43,6 +45,16 @@ export function buildNeeds(d: DeskData): Need[] {
   const asked = d.abilities.filter((a) => a.status === 'pending');
   const built = d.abilities.filter((a) => a.status === 'accepted');
   const needs: Need[] = [];
+  // First: a being that can't think (#396). Nothing else on the desk matters as much, and nothing else shows it.
+  for (const b of (d.brains ?? []).filter((x) => x.failing))
+    needs.push({
+      kind: 'thinking',
+      count: 1,
+      label: `${b.name} can't think`,
+      detail: `${b.why} Failing since ${b.failingSince ? clock(b.failingSince) : 'a while'}.`,
+      target: '',
+      card: '',
+    });
   const add = (kind: NeedKind, target: string, card: string, one: string, many: string, names: string[]) => {
     if (names.length) needs.push({ kind, count: names.length, label: plural(names.length, one, many), detail: more(names), target, card });
   };
@@ -98,9 +110,11 @@ export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour:
 export function needsHtml(needs: Need[], checkedAt: number): string {
   if (!needs.length) return `<p class="meta">Nothing needs you right now. Checked at ${clock(checkedAt)}.</p>`;
   const items = needs.map((n) =>
-    n.kind === 'topup'
-      ? `<li class="need" data-need="topup"><button type="button" class="go" data-needs-topup>Add the monthly top-up</button> <span>${upper(esc(n.label))}.</span></li>`
-      : `<li class="need" data-need="${n.kind}"><a href="#${n.target}" data-needs-go="${esc(n.card)}"><strong>${n.count}</strong> ${esc(n.label)}</a>${n.detail ? ` <span class="meta">${esc(n.detail)}</span>` : ''}</li>`,
+    n.kind === 'thinking'
+      ? `<li class="need urgent" data-need="thinking" role="alert"><strong>${esc(n.label)}.</strong> <span>${esc(n.detail)}</span></li>`
+      : n.kind === 'topup'
+        ? `<li class="need" data-need="topup"><button type="button" class="go" data-needs-topup>Add the monthly top-up</button> <span>${upper(esc(n.label))}.</span></li>`
+        : `<li class="need" data-need="${n.kind}"><a href="#${n.target}" data-needs-go="${esc(n.card)}"><strong>${n.count}</strong> ${esc(n.label)}</a>${n.detail ? ` <span class="meta">${esc(n.detail)}</span>` : ''}</li>`,
   );
   return `<ul class="needs">${items.join('')}</ul>`;
 }
