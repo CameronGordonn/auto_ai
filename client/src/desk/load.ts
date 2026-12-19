@@ -22,7 +22,13 @@ export const momentsPath = (limit: number, failedOnly = false) => `${A}/moments?
 
 /** The routes behind each tab, by the name the page uses for the answer. */
 export const TAB_ROUTES: Readonly<Record<TabId, Readonly<Record<string, string>>>> = {
-  needs: { proposals: `${A}/proposals`, descriptions: `${A}/descriptions`, abilities: `${A}/abilities`, wallet: `${A}/wallet` },
+  needs: {
+    proposals: `${A}/proposals`,
+    descriptions: `${A}/descriptions`,
+    abilities: `${A}/abilities`,
+    wallet: `${A}/wallet`,
+    brains: `${A}/brains`,
+  },
   island: { neighbour: `${A}/neighbour`, moments: momentsPath(1) },
   money: { wallet: `${A}/wallet`, alerts: `${A}/alerts`, proposals: `${A}/proposals` },
   shop: { social: `${A}/social`, mentions: `${A}/social/mentions`, proposals: `${A}/proposals` },

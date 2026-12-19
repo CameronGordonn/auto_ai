@@ -4,7 +4,7 @@
 import { loadTab, type Get, type Result } from './load';
 import { buildNeeds, type Need } from './needs';
 import { topUpDue } from './wallet';
-import type { Ability, DescriptionChange, Proposal, WalletInfo } from './types';
+import type { Ability, BrainCalls, DescriptionChange, Proposal, WalletInfo } from './types';
 
 export type Answers = Record<string, Result<unknown>>;
 
@@ -17,14 +17,16 @@ export function needsFromAnswers(a: Answers, now: number): { needs: Need[]; erro
   const descriptions = answer<DescriptionChange[]>(a, 'descriptions');
   const abilities = answer<Ability[]>(a, 'abilities');
   const wallet = answer<WalletInfo>(a, 'wallet');
+  const brains = answer<BrainCalls[]>(a, 'brains');
   const w = wallet?.ok ? wallet.value : null;
   const needs = buildNeeds({
     proposals: value(proposals, []),
     descriptions: value(descriptions, []),
     abilities: value(abilities, []),
     topUpDue: !!w && topUpDue(w, now),
+    brains: value(brains, []),
   });
-  const errors = [proposals, descriptions, abilities, wallet].flatMap((r) => (r && !r.ok ? [r.error] : []));
+  const errors = [proposals, descriptions, abilities, wallet, brains].flatMap((r) => (r && !r.ok ? [r.error] : []));
   return { needs, errors };
 }
 

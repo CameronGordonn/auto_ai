@@ -123,3 +123,14 @@ export interface Moment {
   thought: string;
   calls: MomentCall[];
 }
+
+/** One being's model calls (#396): /api/admin/brains. */
+export interface BrainCalls {
+  being: string;
+  name: string;
+  failing: boolean;
+  failingSince: number | null;
+  /** Why, in plain words, while failing; '' otherwise. */
+  why: string;
+  lastCallOkAt: number | null;
+}
