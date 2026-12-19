@@ -78,6 +78,11 @@ export interface Review {
    */
   waitlist: { open: boolean; clicks: number; from: Partial<Record<AdoptFrom, number>>; signups: number; signupsTotal: number };
   worksMade: Record<string, number>;
+  /**
+   * Words and two-word phrases that came back in the titles of its works this window (#388): in how many of its
+   * `titles` each appears, at least {@link RETURNED_MIN} times, most first. Plain counts of its own public titles.
+   */
+  returnedTo: { titles: number; words: Array<{ words: string; titles: number }> };
   abilityRequests: ReviewDeps['requests'];
   mind: { goal: string; beliefs: readonly string[]; journal: Array<{ at: string; text: string }> };
 }
@@ -168,6 +173,9 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
     Object.entries(totals)
       .filter(([k]) => k.startsWith('work_open:'))
       .map(([k, n]) => [k.slice(10), n]),
+  );
+  const titles = (d.db.prepare(`SELECT title FROM artifacts WHERE at >= ? AND ${MINE}`).all(from) as Array<{ title: string }>).map(
+    (r) => r.title,
   );
   const worksMade = Object.fromEntries(
     (
@@ -262,6 +270,7 @@ export function buildReview(d: ReviewDeps, nDays = 7, now = Date.now()): Review 
       signupsTotal: d.waitlist?.total() ?? 0,
     },
     worksMade,
+    returnedTo: { titles: titles.length, words: returnedTo(titles) },
     abilityRequests: d.requests,
     mind: {
       goal: d.goal,
@@ -330,6 +339,56 @@ function postsText(r: Review): string {
   );
 }
 
+/** A word or phrase must come back in at least this many titles to be named (#388). */
+export const RETURNED_MIN = 3;
+const RETURNED_MAX = 4;
+/** Small words that say nothing about what a work is of. */
+const TITLE_STOPWORDS = new Set(
+  'the and from with over for into onto under after before through about its his her their this that not your our are was were has have had who what when where while than then there here only still just'.split(
+    ' ',
+  ),
+);
+
+/** A title's words, lowercased, without punctuation, plurals folded ("Jars" and "jar" are one word); '' for a small word. */
+function titleWords(title: string): string[] {
+  return title
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/['’]s\b/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((w) => (w.length < 3 || TITLE_STOPWORDS.has(w) ? '' : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+}
+
+/**
+ * What came back in these titles (#388): each word, and each pair of words side by side, counted once per title, kept if
+ * it is in at least RETURNED_MIN titles. Most first, a pair before a single word at the same count, and a single word
+ * left out when a pair already named holds it as often. A fact about its own work, not advice: what it makes is its own.
+ */
+export function returnedTo(titles: string[]): Array<{ words: string; titles: number }> {
+  const counts = new Map<string, number>();
+  for (const t of titles) {
+    const ws = titleWords(t);
+    const seen = new Set<string>();
+    ws.forEach((w, i) => {
+      if (!w) return;
+      seen.add(w);
+      if (ws[i + 1]) seen.add(`${w} ${ws[i + 1]}`);
+    });
+    for (const k of seen) counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const ranked = [...counts]
+    .filter(([, n]) => n >= RETURNED_MIN)
+    .sort((a, b) => b[1] - a[1] || b[0].split(' ').length - a[0].split(' ').length || a[0].localeCompare(b[0]));
+  const out: Array<{ words: string; titles: number }> = [];
+  for (const [words, n] of ranked) {
+    if (out.length >= RETURNED_MAX) break;
+    if (!words.includes(' ') && out.some((o) => o.words.split(' ').includes(words) && o.titles >= n)) continue;
+    out.push({ words, titles: n });
+  }
+  return out;
+}
+
 /** A few plain lines for the being's own weekly look-back. */
 export function weekInNumbers(r: Review): string {
   const made = Object.entries(r.worksMade).map(([k, n]) => `${n} ${worksWord(k, n)}`);
@@ -349,6 +408,10 @@ export function weekInNumbers(r: Review): string {
     `Shop: ${sold.length} listing${sold.length === 1 ? '' : 's'}; people clicked to buy ${sold.reduce((s, l) => s + l.clicks, 0)} times${best && best.clicks ? ` (most: "${best.title}", ${best.clicks})` : ''}; ${r.donateClicks} clicked to donate.`,
     `Money: spent $${r.money.spentUsd.toFixed(2)} thinking, earned $${r.money.earnedUsd.toFixed(2)}${r.money.topUpsUsd ? `, your keeper added $${r.money.topUpsUsd.toFixed(2)}` : ''}. Wallet $${r.money.balanceUsd.toFixed(2)}.${runwayText(r.money)}`,
   ];
+  if (r.returnedTo.words.length)
+    lines.push(
+      `Words that came back in your titles (of ${r.returnedTo.titles}): ${r.returnedTo.words.map((w) => `"${w.words}" in ${w.titles}`).join(', ')}.`,
+    );
   lines.push(postsText(r));
   if (r.money.breakEven && !r.money.hibernating) lines.push(breakEvenText(r.money.breakEven));
   if (opens.length) lines.push(`In your island's Studio, visitors looked at ${opens.join(', ')}.`);
