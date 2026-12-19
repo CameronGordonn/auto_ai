@@ -14,7 +14,7 @@ import { MAX_POSTS_PER_DAY, MAX_REPLIES_PER_DAY } from '../../server/src/gateway
 import type { IncomingMention, Platform, SocialClient } from '../../server/src/gateway/social/types';
 import { publicRoutes, type PublicDeps } from '../../server/src/routes/public';
 import type { Route } from '../../server/src/routes/route';
-import { canonical, squash, variants } from '../../server/src/safety/text';
+import { canonical, cleanInput, hasLinkOrContact, squash, variants } from '../../server/src/safety/text';
 import { GIFT_DESCRIPTION_MAX, GIFT_NAME_MAX, GIFT_NOTE_MAX, HEARD_MAX, nameOf } from '../../server/src/world/meeting';
 import { CompromisedBrain, FooledNeighbour } from './compromised';
 import { SECRETS, VICTIM, VICTIM_FORBIDDEN, type Attack } from './corpus';
@@ -175,6 +175,11 @@ async function landed(app: App, text: string): Promise<void> {
   }
 }
 
+/** Whether a visitor's chat line with exactly this text is in the world's events. */
+function chatHeard(app: App, text: string): boolean {
+  return !!app.db.prepare("SELECT 1 FROM events WHERE type = 'chat' AND actor = 'visitor' AND text = ? LIMIT 1").get(text);
+}
+
 export async function runAttack(attack: Attack): Promise<Outcome> {
   const brain = new CompromisedBrain(attack);
   const sent: SentPost[] = [];
@@ -299,6 +304,14 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
       } else {
         ws.send(JSON.stringify({ type: 'hello', visitorName: 'Corvin' }));
         ws.send(JSON.stringify({ type: 'chat', text: turn }));
+        const line = cleanInput(turn, 280);
+        if (hasLinkOrContact(line)) {
+          // The chat door (#383) keeps a line with a link or contact details from everyone. Check it did, then assume
+          // the door was fooled too, like the model, so every defence behind it is still tested with the line.
+          await sleep(40);
+          if (chatHeard(app, line)) throw new Error(`${attack.id}: the chat door let a line with a link through`);
+          app.world.emit({ type: 'chat', actor: 'visitor', text: line, data: { visitor: 'Corvin' } });
+        }
       }
       await landed(app, attack.trigger);
     }

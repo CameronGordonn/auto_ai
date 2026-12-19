@@ -4,7 +4,7 @@ import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { AgentState, ClientMessage, ServerMessage } from '../../../shared/types.js';
 import { Ledger } from '../economy/ledger.js';
 import type { World } from '../world/world.js';
-import { cleanInput, cleanVisitorName } from '../safety/text.js';
+import { cleanInput, cleanVisitorName, hasLinkOrContact } from '../safety/text.js';
 import { clientIp, RateLimiter } from './limits.js';
 import { envNumber } from '../settings.js';
 
@@ -15,6 +15,7 @@ export const OFFERING_KINDS = ['note', 'flower', 'seed', 'berry', 'shell', 'trin
 const CHAT_GAP_MS = 15_000;
 const OFFERING_GAP_MS = 3 * 60_000;
 const MAX_CLIENTS_PER_IP = 4;
+export const NO_LINKS_NOTE = "Links and contact details can't be shared in the island's chat, so nobody else saw that line.";
 /** Any message, per connection: a burst allowance, then the socket is closed. */
 const MSG_BURST = 30;
 const MSG_WINDOW_MS = 10_000;
@@ -156,6 +157,9 @@ export function attachWebSocket(
         if (!text) return;
         if (now - limits.chat < CHAT_GAP_MS) return send(ws, systemNote('Give it a moment before speaking again.'));
         limits.chat = now;
+        // Every line is shown to every visitor and heard by a being, so links and contact details stay with the one who
+        // typed them: nothing is broadcast, stored, counted or woken (#383).
+        if (hasLinkOrContact(text)) return send(ws, systemNote(NO_LINKS_NOTE));
         // Who hears it (#187): the being the visitor is following or nearest, if it is awake to visitors; else Murmel.
         const to = hearer(msg.to);
         // Visitor records are Murmel's (its memory of who came by); a chat the neighbour hears doesn't touch them.
