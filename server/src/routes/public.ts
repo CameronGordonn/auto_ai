@@ -4,7 +4,7 @@ import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import { isViaSource } from '../../../shared/via.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
-import type { Brain } from '../brain/loop.js';
+import { CALLS_FAILING_MS, type Brain } from '../brain/loop.js';
 import { clientOptionsFromEnv } from '../llm/anthropic.js';
 import type { Memory } from '../brain/memory.js';
 import type { DB } from '../db.js';
@@ -89,12 +89,24 @@ export function loopStallMs(env: NodeJS.ProcessEnv = process.env): number {
  * nothing private: these fields and no others (the uptime workflow reads them; tests pin the list). */
 export function health(
   db: Pick<DB, 'prepare'>,
-  brain: Pick<Brain, 'lastTickAt'>,
+  brain: Pick<Brain, 'lastTickAt'> & Partial<Pick<Brain, 'failingSince' | 'lastFailedAt'>>,
   mode: string,
   version: string,
   stallMs = MIN_LOOP_STALL_MS,
   now = Date.now(),
-): { status: 200 | 503; body: { ok: boolean; version: string; db: boolean; loopAgeS: number; hibernating: boolean; asleep: boolean } } {
+): {
+  status: 200 | 503;
+  body: {
+    ok: boolean;
+    version: string;
+    db: boolean;
+    loopAgeS: number;
+    thinking: 'ok' | 'failing';
+    failingForS?: number;
+    hibernating: boolean;
+    asleep: boolean;
+  };
+} {
   let dbOk: boolean;
   try {
     dbOk = (db.prepare('SELECT 1 AS one').get() as { one: number } | undefined)?.one === 1;
@@ -102,7 +114,12 @@ export function health(
     dbOk = false; // and never the error: it can name paths
   }
   const loopAgeMs = Math.max(0, now - brain.lastTickAt);
-  const ok = dbOk && loopAgeMs <= stallMs;
+  // A loop that ticks but whose every model call fails (a refused key, an empty account) is not healthy (#390).
+  // Failing once its failures span CALLS_FAILING_MS: one passing failure before a quiet spell (sleep, the cap) isn't.
+  const since = brain.failingSince ?? null;
+  const failing = since !== null && (brain.lastFailedAt ?? since) - since >= CALLS_FAILING_MS;
+  const failingMs = failing ? Math.max(0, now - since) : 0;
+  const ok = dbOk && loopAgeMs <= stallMs && !failing;
   return {
     status: ok ? 200 : 503,
     body: {
@@ -110,6 +127,8 @@ export function health(
       version,
       db: dbOk,
       loopAgeS: Math.round(loopAgeMs / 1000),
+      thinking: failing ? 'failing' : 'ok',
+      ...(failing ? { failingForS: Math.round(failingMs / 1000) } : {}),
       hibernating: mode === 'hibernating',
       asleep: mode === 'sleeping',
     },

@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
 import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
 import { accountSettings, beingPlan, beingSettings } from './beings.js';
-import { Brain, type Decider } from './brain/loop.js';
+import { Brain, CALL_FAILURE_WORDS, type CallFailure, type Decider } from './brain/loop.js';
 import { Memory, recallSettingsFromEnv } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
 import { Ledger } from './economy/ledger.js';
@@ -327,6 +327,20 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
   const recallOverlap = new RecallOverlap(metrics);
   brain.recallOverlap = recallOverlap;
   // Visitors' names and words stay out of anything stored or public (rule 6). Its tools and charter are its first words.
+  /** The keeper's alert when a being's every model call has failed for a while (#390): it looks healthy otherwise. */
+  const failingAlert = (name: () => string) => (kind: CallFailure, forMs: number) =>
+    void alerts.send(
+      `calls-failing-${name()}`,
+      `${name()} can't think`,
+      `${CALL_FAILURE_WORDS[kind]} Every model call has failed for ${Math.round(forMs / 60_000)} minutes.`,
+      {
+        priority: 'urgent',
+        click: deskUrl,
+        tags: ['warning'],
+        cooldownMs: 6 * 3_600_000,
+      },
+    );
+  brain.onCallsFailing = failingAlert(beingName);
   brain.privacy = new PrivateWords(db, world, () => `${JSON.stringify(WORLD_TOOLS)} ${CHARTER}`);
   brain.traces = traces;
   // The beings after Murmel (#187, #266): the neighbour, born once at the Quiet Shrine, and any others BEINGS lists, each
@@ -357,6 +371,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
     });
     if (!b) continue;
     b.brain.privacy = brain.privacy;
+    b.brain.onCallsFailing = failingAlert(() => world.body(id).identity.name || 'A being');
     b.brain.recallOverlap = recallOverlap;
     b.abilities.onPending = (a) =>
       void alerts.send(

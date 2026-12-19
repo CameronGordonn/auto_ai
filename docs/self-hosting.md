@@ -143,4 +143,4 @@ It assumes the layout from this guide: the code in `~/auto_ai` on the server, an
 - Keep `.env` private: mode 600, never in git, never pasted into an issue or chat.
 - Don't weaken the safety checks to make something work. They are there on purpose.
 - Visitors are limited by address. Their names, addresses and chat text are not published.
-- For uptime alerts, `/healthz` reports whether the server and the brain loop are alive. See section 9 of [deploy/README.md](../deploy/README.md).
+- For uptime alerts, `/healthz` reports whether the server and the brain loop are alive, and whether its model calls work (a refused API key shows as `thinking: "failing"` after 15 minutes). See section 9 of [deploy/README.md](../deploy/README.md).

@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CALLS_FAILING_MS, callFailure, type Decider } from '../server/src/brain/loop';
+import { Router } from '../server/src/llm/router';
 import { createApp, type App } from '../server/src/app';
 import { health, loopStallMs, MIN_LOOP_STALL_MS } from '../server/src/routes/public';
 import type { DB } from '../server/src/db';
 
-const FIELDS = ['asleep', 'db', 'hibernating', 'loopAgeS', 'ok', 'version'];
+const FIELDS = ['asleep', 'db', 'hibernating', 'loopAgeS', 'ok', 'thinking', 'version'];
 
 describe('GET /healthz', () => {
   let app: App;
@@ -82,7 +84,7 @@ describe('health()', () => {
     } as unknown as DB;
     const h = health(broken, { lastTickAt: now }, 'awake', 'v', MIN_LOOP_STALL_MS, now);
     expect(h.status).toBe(503);
-    expect(h.body).toEqual({ ok: false, version: 'v', db: false, loopAgeS: 0, hibernating: false, asleep: false });
+    expect(h.body).toEqual({ ok: false, version: 'v', db: false, loopAgeS: 0, thinking: 'ok', hibernating: false, asleep: false });
   });
 
   it('is 503 on a closed database', () => {
@@ -103,5 +105,113 @@ describe('health()', () => {
       asleep: true,
     });
     app.db.close();
+  });
+});
+
+// #390: from 17 Dec 2026 every model call failed (a refused API key) for over a day, while /healthz said ok.
+describe('a brain whose every model call fails', () => {
+  const now = 1_000_000_000_000;
+  const db = { prepare: () => ({ get: () => ({ one: 1 }) }) } as unknown as DB;
+
+  it('is healthy for a short run of failures, then 503 with thinking "failing", and never says why', () => {
+    const ok = health(
+      db,
+      { lastTickAt: now, failingSince: now - CALLS_FAILING_MS + 1000, lastFailedAt: now },
+      'awake',
+      'v',
+      MIN_LOOP_STALL_MS,
+      now,
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ ok: true, thinking: 'ok' });
+    expect(ok.body).not.toHaveProperty('failingForS');
+    // One failure, then hours with no call (asleep, or at the cap): not "failing", or a passing 529 opens a site-down issue.
+    const once = health(
+      db,
+      { lastTickAt: now, failingSince: now - 6 * 3_600_000, lastFailedAt: now - 6 * 3_600_000 },
+      'sleeping',
+      'v',
+      MIN_LOOP_STALL_MS,
+      now,
+    );
+    expect(once.body).toMatchObject({ ok: true, thinking: 'ok' });
+    const bad = health(
+      db,
+      { lastTickAt: now, failingSince: now - CALLS_FAILING_MS, lastFailedAt: now },
+      'awake',
+      'v',
+      MIN_LOOP_STALL_MS,
+      now,
+    );
+    expect(bad.status).toBe(503);
+    expect(bad.body).toEqual({
+      ok: false,
+      version: 'v',
+      db: true,
+      loopAgeS: 0,
+      thinking: 'failing',
+      failingForS: CALLS_FAILING_MS / 1000,
+      hibernating: false,
+      asleep: false,
+    });
+    expect(health(db, { lastTickAt: now, failingSince: null }, 'awake', 'v', MIN_LOOP_STALL_MS, now).body.thinking).toBe('ok');
+  });
+
+  it('sorts a failure by its status only', () => {
+    const err = (status: number, message = '', type?: string) =>
+      Object.assign(new Error(message), { status, ...(type ? { error: { error: { type } } } : {}) });
+    expect(callFailure(err(401, 'invalid x-api-key'))).toBe('auth');
+    expect(callFailure(err(403))).toBe('auth');
+    expect(callFailure(err(529, 'Overloaded'))).toBe('busy');
+    expect(callFailure(err(429))).toBe('busy');
+    expect(callFailure(err(400, 'Your credit balance is too low', 'invalid_request_error'))).toBe('billing');
+    expect(callFailure(err(400, 'messages: too long', 'invalid_request_error'))).toBe('other');
+    expect(callFailure(new Error('fetch failed'))).toBe('other');
+    expect(callFailure(null)).toBe('other');
+  });
+
+  it('over a running app: notes the run, alerts the keeper once after 15 minutes, and a working call clears it', async () => {
+    const sent: Array<{ title: string; message: string; priority: number }> = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response('{}', { status: 200 });
+    });
+    const mock = new Router({ BRAIN_ALL: 'mock' });
+    let refuse = false;
+    const decider: Decider = {
+      decide: async (req) => {
+        if (refuse) throw Object.assign(new Error('401 {"type":"error","error":{"type":"authentication_error"}}'), { status: 401 });
+        return mock.decide(req);
+      },
+    };
+    const app = createApp(
+      { DB_PATH: ':memory:', BRAIN_ALL: 'mock', STATIC_DIR: 'no-such-dir', NTFY_TOPIC: 'test-topic-long-enough-1234' },
+      { decider },
+    );
+    try {
+      const t0 = Date.now();
+      await app.brain.step(t0); // born, thinking fine
+      expect(app.brain.failingSince).toBeNull();
+      expect(app.brain.lastCallOkAt).toBe(t0);
+      refuse = true;
+      let t = t0;
+      while (t < t0 + 31 * 60_000) await app.brain.step((t += 60_000));
+      expect(app.brain.lastFailure).toBe('auth');
+      expect(app.brain.failingSince).not.toBeNull();
+      expect(health(app.db, app.brain, 'awake', 'v', MIN_LOOP_STALL_MS, t).body).toMatchObject({ ok: false, thinking: 'failing' });
+      const alerts = sent.filter((m) => m.title.endsWith("can't think"));
+      expect(alerts).toHaveLength(1); // once per run, however long it lasts
+      expect(alerts[0].priority).toBe(5);
+      expect(alerts[0].message).toMatch(/^The API key was refused: make a new one/);
+      expect(alerts[0].message).not.toMatch(/authentication_error|x-api-key/);
+      refuse = false;
+      while (app.brain.failingSince !== null && t < t0 + 60 * 60_000) await app.brain.step((t += 60_000));
+      expect(app.brain.failingSince).toBeNull();
+      expect(app.brain.lastFailure).toBeNull();
+      expect(health(app.db, app.brain, 'awake', 'v', MIN_LOOP_STALL_MS, t).body).toMatchObject({ ok: true, thinking: 'ok' });
+    } finally {
+      vi.unstubAllGlobals();
+      app.db.close();
+    }
   });
 });

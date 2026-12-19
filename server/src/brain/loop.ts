@@ -106,6 +106,28 @@ export const REFLECT_TOOL: ToolDef = {
   },
 };
 /** At most this many belief merges in one reflection, and this long a merged belief. */
+/** What kind of failure a model call met (#390), for the keeper. Only the kind is kept, never the message, which can echo a request. */
+export type CallFailure = 'auth' | 'billing' | 'busy' | 'other';
+export function callFailure(err: unknown): CallFailure {
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 402) return 'billing';
+  if (status === 429 || status === 503 || status === 529) return 'busy';
+  // The provider answers an empty credit balance with a 400 whose error type is all that tells it apart.
+  const type = (err as { error?: { error?: { type?: unknown } } } | null)?.error?.error?.type;
+  if (status === 400 && type === 'invalid_request_error' && /credit/i.test(String((err as Error).message ?? ''))) return 'billing';
+  return 'other';
+}
+/** What each kind means for the keeper, in the alert. */
+export const CALL_FAILURE_WORDS: Record<CallFailure, string> = {
+  auth: "The API key was refused: make a new one and put it in the server's .env.",
+  billing: 'The model provider says the account has no credit left.',
+  busy: 'The model provider is overloaded or rate-limiting the calls.',
+  other: 'The model calls are failing; the server log says why.',
+};
+/** How long every call may fail before /healthz says so and the keeper is alerted (#390): about three retries. */
+export const CALLS_FAILING_MS = 15 * 60_000;
+
 export const MAX_BELIEF_MERGES = 4;
 export const MAX_BELIEF_TEXT = 300;
 
@@ -138,6 +160,18 @@ export class Brain {
    * whether it then thinks, rests, sleeps or hibernates. Starts at creation, so a new server isn't reported stalled.
    */
   lastTickAt = Date.now();
+  /**
+   * Whether its model calls work (#390): when one last succeeded (0: none since start), since when every call has
+   * failed (null while they work), and the kind of the last failure. A failing brain still ticks, so lastTickAt can't tell.
+   */
+  lastCallOkAt = 0;
+  failingSince: number | null = null;
+  /** The last failed call of the run: a run counts only once its failures span CALLS_FAILING_MS, so one passing 529 before a night's sleep doesn't. */
+  lastFailedAt: number | null = null;
+  lastFailure: CallFailure | null = null;
+  /** Told once per run of failures, when it has lasted CALLS_FAILING_MS (set by the server: the keeper's alert). */
+  onCallsFailing?: (kind: CallFailure, forMs: number) => void;
+  private failingTold = false;
   private busy = false;
   private nextThinkAt = 0;
   private lastThoughtAt = 0;
@@ -263,7 +297,18 @@ export class Brain {
   }
 
   private async call(req: DecideRequest, now: number): Promise<Decision & { costUsd: number }> {
-    const d = await this.decider.decide(req);
+    let d: Decision;
+    try {
+      d = await this.decider.decide(req);
+    } catch (err) {
+      this.callFailed(err, now);
+      throw err;
+    }
+    this.lastCallOkAt = now;
+    this.failingSince = null;
+    this.lastFailedAt = null;
+    this.lastFailure = null;
+    this.failingTold = false;
     const cost = this.ledger.charge(d.usage, now, req.mode);
     if (process.env.LOG_COSTS) {
       console.log(
@@ -271,6 +316,20 @@ export class Brain {
       );
     }
     return { ...d, costUsd: cost };
+  }
+
+  /** Notes a failed call (#390); once every call has failed for CALLS_FAILING_MS, tells the server, once per run. */
+  private callFailed(err: unknown, now: number): void {
+    this.failingSince ??= now;
+    this.lastFailedAt = now;
+    this.lastFailure = callFailure(err);
+    if (this.failingTold || now - this.failingSince < CALLS_FAILING_MS) return;
+    this.failingTold = true;
+    try {
+      this.onCallsFailing?.(this.lastFailure, now - this.failingSince);
+    } catch (e) {
+      console.error('[brain] could not tell the keeper calls are failing', e);
+    }
   }
 
   /** Writes the keeper's trace of one model call. Tracing must never stop the being from thinking. */
