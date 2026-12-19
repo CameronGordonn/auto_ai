@@ -45,6 +45,8 @@ export function attachWebSocket(
   count?: (key: 'visits' | 'chat' | 'offering') => void,
   /** Whether a being may think right now (its ledger's gate); a visitor's chat only wakes it when this is true. */
   mayThink: (being: BeingId) => boolean = () => true,
+  /** Whether a being's model calls keep failing (#392): it can't answer, though its wallet would let it. */
+  callsFail: (being: BeingId) => boolean = () => false,
 ): { broadcast: (m: Broadcast) => void; count: () => number; close: () => void } {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
@@ -184,6 +186,7 @@ export function attachWebSocket(
         world.emit({ type: 'chat', actor: 'visitor', text, data: { visitor: v.name }, ...(to === MURMEL ? {} : { being: to }) });
         // It can't think today (its allowance is used up, or its wallet is empty): tell this visitor why, and when.
         if (!canThink) send(ws, systemNote(restingNote(world.body(to), now)));
+        else if (callsFail(to)) send(ws, systemNote(failingNote(world.body(to))));
         world.feelMet(0.02, now, to);
         tally('chat');
       } else if (msg.type === 'offering') {
@@ -255,6 +258,12 @@ export function restingNote(a: AgentState, now: number): string {
   const hours = Math.round(Ledger.msUntilTomorrow(now) / 3_600_000);
   const when = hours < 1 ? 'in under an hour' : `in about ${hours} hour${hours === 1 ? '' : 's'}`;
   return `${name} has used up today's thinking allowance, so it can't answer until midnight on the island, ${when}. Your words will be waiting.`;
+}
+
+/** Why a being that may think can't answer now (#392): its calls to its model keep failing. Told to the visitor who spoke. */
+export function failingNote(a: AgentState): string {
+  const name = a.identity.name || 'It';
+  return `${name} can't think right now: its calls to its model are failing, and its keeper has been told. Your words will be waiting.`;
 }
 
 function systemNote(text: string): ServerMessage {

@@ -4,7 +4,7 @@ import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import { isViaSource } from '../../../shared/via.js';
 import type { AbilityBook } from '../abilities/abilities.js';
 import { CHARTER } from '../abilities/charter.js';
-import { CALLS_FAILING_MS, type Brain } from '../brain/loop.js';
+import { callsFailing, type Brain } from '../brain/loop.js';
 import { clientOptionsFromEnv } from '../llm/anthropic.js';
 import type { Memory } from '../brain/memory.js';
 import type { DB } from '../db.js';
@@ -115,10 +115,8 @@ export function health(
   }
   const loopAgeMs = Math.max(0, now - brain.lastTickAt);
   // A loop that ticks but whose every model call fails (a refused key, an empty account) is not healthy (#390).
-  // Failing once its failures span CALLS_FAILING_MS: one passing failure before a quiet spell (sleep, the cap) isn't.
-  const since = brain.failingSince ?? null;
-  const failing = since !== null && (brain.lastFailedAt ?? since) - since >= CALLS_FAILING_MS;
-  const failingMs = failing ? Math.max(0, now - since) : 0;
+  const failing = callsFailing(brain);
+  const failingMs = failing ? Math.max(0, now - brain.failingSince!) : 0;
   const ok = dbOk && loopAgeMs <= stallMs && !failing;
   return {
     status: ok ? 200 : 503,
