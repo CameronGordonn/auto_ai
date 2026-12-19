@@ -1,6 +1,7 @@
 // Text hygiene shared by every check that guards what is shown, stored or published.
 // Filters only work if everyone looks at the same, canonical text: no zero-width tricks,
 // no fullwidth or Cyrillic lookalikes, no "c r y p t o" spacing.
+import { readFileSync } from 'node:fs';
 
 /** Invisible format characters (zero-width space/joiners, bidi overrides, BOM, soft hyphen…). */
 const FORMAT = /\p{Cf}/gu;
@@ -167,4 +168,14 @@ function hasPhoneNumber(text: string): boolean {
 /** True if the text contains a link, domain, email address or phone number, or an obfuscated version of one. */
 export function hasLinkOrContact(text: string): boolean {
   return variants(text).some((v) => LINKISH.some((re) => re.test(v)) || hasPhoneNumber(v));
+}
+
+/** A keeper's word list (BLOCKLIST_FILE, CHAT_BLOCKLIST_FILE): one word or phrase per line, lowercased; "#" starts a comment
+ * line. No path means no list. Throws if the file can't be read, so a typo is caught at start (see settingsProblems). */
+export function readWordList(path: string | undefined): string[] {
+  if (!path?.trim()) return [];
+  return readFileSync(path.trim(), 'utf8')
+    .split('\n')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s && !s.startsWith('#'));
 }

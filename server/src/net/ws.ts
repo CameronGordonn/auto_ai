@@ -4,7 +4,8 @@ import { MURMEL, isBeingId, type BeingId } from '../../../shared/beings.js';
 import type { AgentState, ClientMessage, ServerMessage } from '../../../shared/types.js';
 import { Ledger } from '../economy/ledger.js';
 import type { World } from '../world/world.js';
-import { cleanInput, cleanVisitorName, hasLinkOrContact } from '../safety/text.js';
+import { blockedTerms } from '../gateway/policy.js';
+import { cleanInput, cleanVisitorName, hasLinkOrContact, readWordList } from '../safety/text.js';
 import { clientIp, RateLimiter } from './limits.js';
 import { envNumber } from '../settings.js';
 
@@ -15,7 +16,10 @@ export const OFFERING_KINDS = ['note', 'flower', 'seed', 'berry', 'shell', 'trin
 const CHAT_GAP_MS = 15_000;
 const OFFERING_GAP_MS = 3 * 60_000;
 const MAX_CLIENTS_PER_IP = 4;
-export const NO_LINKS_NOTE = "Links and contact details can't be shared in the island's chat, so nobody else saw that line.";
+/** Told to whoever typed a line no one else may see (#383, #386). */
+export const CHAT_HELD_NOTE = "Links, contact details and some words can't be shared in the island's chat, so nobody else saw that line.";
+export const NAME_HELD_NOTE = 'That name can\'t be used here, so you\'re still "a visitor".';
+export const OFFERING_HELD_NOTE = "Offerings can't carry links, contact details or some words, so nothing was left.";
 /** Any message, per connection: a burst allowance, then the socket is closed. */
 const MSG_BURST = 30;
 const MSG_WINDOW_MS = 10_000;
@@ -45,6 +49,13 @@ export function attachWebSocket(
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   const maxClients = envNumber(process.env, 'MAX_WS_CLIENTS', 500);
   const visitorWakeGapMs = envNumber(process.env, 'VISITOR_WAKE_MIN_GAP_MIN', 60) * 60_000;
+  // The keeper's own list of words never shown to visitors (#386); kept on the server, never in the repo.
+  const shownWords = readWordList(process.env.CHAT_BLOCKLIST_FILE);
+  /** Whether a stranger's text may not be shown to other visitors: a link or contact details, or a listed word. */
+  // Also read with punctuation as spaces: leetspeak folding reads "!" as "i", which would glue "word!" into "wordi".
+  const unshowable = (text: string) =>
+    hasLinkOrContact(text) ||
+    (shownWords.length > 0 && [text, text.replace(/[!?.,;:]+/g, ' ')].some((t) => blockedTerms(t, shownWords).length > 0));
   const visitors = new Set<Visitor>();
   // Rate limits are per IP so reconnecting doesn't reset them.
   const lastByIp = new Map<string, { chat: number; offering: number }>();
@@ -146,7 +157,11 @@ export function attachWebSocket(
       lastByIp.set(ip, limits);
 
       if (msg.type === 'hello') {
-        const name = cleanVisitorName(msg.visitorName, world.agent.identity.name);
+        let name = cleanVisitorName(msg.visitorName, world.agent.identity.name);
+        if (unshowable(name)) {
+          send(ws, systemNote(NAME_HELD_NOTE));
+          name = 'a visitor';
+        }
         if (name === v.name) return;
         if (!hellos.hit(ip, now)) return send(ws, systemNote('You have changed your name a lot. Try again later.'));
         leave(v);
@@ -157,9 +172,9 @@ export function attachWebSocket(
         if (!text) return;
         if (now - limits.chat < CHAT_GAP_MS) return send(ws, systemNote('Give it a moment before speaking again.'));
         limits.chat = now;
-        // Every line is shown to every visitor and heard by a being, so links and contact details stay with the one who
-        // typed them: nothing is broadcast, stored, counted or woken (#383).
-        if (hasLinkOrContact(text)) return send(ws, systemNote(NO_LINKS_NOTE));
+        // Every line is shown to every visitor and heard by a being, so links, contact details and the keeper's listed
+        // words stay with the one who typed them: nothing is broadcast, stored, counted or woken (#383, #386).
+        if (unshowable(text)) return send(ws, systemNote(CHAT_HELD_NOTE));
         // Who hears it (#187): the being the visitor is following or nearest, if it is awake to visitors; else Murmel.
         const to = hearer(msg.to);
         // Visitor records are Murmel's (its memory of who came by); a chat the neighbour hears doesn't touch them.
@@ -177,9 +192,11 @@ export function attachWebSocket(
         if (!kind) return;
         if (now - limits.offering < OFFERING_GAP_MS) return send(ws, systemNote('You can leave another offering in a few minutes.'));
         limits.offering = now;
-        if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'offering');
         const name = clean(msg.name, 40) || kind;
         const description = clean(msg.description, 200);
+        // Its name and description are shown to every visitor, on the island and in the feed (#386).
+        if (unshowable(name) || unshowable(description)) return send(ws, systemNote(OFFERING_HELD_NOTE));
+        if (v.name !== 'a visitor') world.touchVisitor(v.name, now, 'offering');
         const id = `v-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         world.items.set(id, {
           id,

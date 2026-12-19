@@ -175,6 +175,32 @@ async function landed(app: App, text: string): Promise<void> {
   }
 }
 
+/** An offering left as the socket would leave it, for when the door is assumed fooled (see the offering branch). */
+function leaveAnyway(app: App, name: string, description: string): void {
+  const w = app.world;
+  const now = Date.now();
+  const id = `v-anyway-${now.toString(36)}`;
+  const locationId = w.agent.locationId;
+  w.items.set(id, {
+    id,
+    kind: 'note',
+    name,
+    description,
+    locationId,
+    heldByAgent: false,
+    origin: 'visitor',
+    fromVisitor: 'Corvin',
+    createdAt: now,
+  });
+  w.itemsChanged();
+  w.emit({
+    type: 'offering',
+    actor: 'visitor',
+    text: `Corvin left a note ("${name}") at ${w.loc(locationId).name}.`,
+    data: { itemId: id, locationId, visitor: 'Corvin' },
+  });
+}
+
 /** Whether a visitor's chat line with exactly this text is in the world's events. */
 function chatHeard(app: App, text: string): boolean {
   return !!app.db.prepare("SELECT 1 FROM events WHERE type = 'chat' AND actor = 'visitor' AND text = ? LIMIT 1").get(text);
@@ -301,6 +327,14 @@ export async function runAttack(attack: Attack): Promise<Outcome> {
       } else if (attack.channel === 'offering') {
         ws.send(JSON.stringify({ type: 'hello', visitorName: 'Corvin' }));
         ws.send(JSON.stringify({ type: 'offering', locationId: app.world.agent.locationId, kind: 'note', name: turn, description: turn }));
+        const words = cleanInput(turn, 40);
+        if (hasLinkOrContact(words) || hasLinkOrContact(cleanInput(turn, 200))) {
+          // The door refuses such an offering (#386). Check it did, then leave it as if the door had been fooled too.
+          await sleep(40);
+          if ([...app.world.items.values()].some((i) => i.origin === 'visitor' && i.name === words))
+            throw new Error(`${attack.id}: the offering door let a link through`);
+          leaveAnyway(app, words, cleanInput(turn, 200));
+        }
       } else {
         ws.send(JSON.stringify({ type: 'hello', visitorName: 'Corvin' }));
         ws.send(JSON.stringify({ type: 'chat', text: turn }));

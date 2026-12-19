@@ -1,7 +1,6 @@
 // Rules every outward release must pass. Enforced in code; the being cannot change them.
-import { readFileSync } from 'node:fs';
 import { CHANNELS_FOR_KIND, type Artifact } from '../studio/artifacts.js';
-import { canonical, hasLinkOrContact, variants } from '../safety/text.js';
+import { canonical, hasLinkOrContact, readWordList, variants } from '../safety/text.js';
 import { envNumber } from '../settings.js';
 
 export type Channel = 'github' | 'shop';
@@ -59,13 +58,7 @@ const DEFAULT_BLOCKLIST = [
 export function gatewayConfigFromEnv(env = process.env): GatewayConfig {
   const list = (k: string, d: Channel[]) =>
     (env[k] ? env[k]!.split(',').map((s) => s.trim()) : d).filter((c): c is Channel => (CHANNELS as string[]).includes(c));
-  let extra: string[] = [];
-  if (env.BLOCKLIST_FILE) {
-    extra = readFileSync(env.BLOCKLIST_FILE, 'utf8')
-      .split('\n')
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => s && !s.startsWith('#'));
-  }
+  const extra = readWordList(env.BLOCKLIST_FILE);
   return {
     enabledChannels: list('GATEWAY_CHANNELS', ['github', 'shop']),
     autoApprove: list('GATEWAY_AUTO_APPROVE', []),

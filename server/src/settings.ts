@@ -1,5 +1,6 @@
 import { MURMEL, NEIGHBOUR, beingPrefix, isBeingId, otherBeingIds, parseFeatures } from '../../shared/beings.js';
 import { trialProblem } from './brain/recall-trial.js';
+import { readWordList } from './safety/text.js';
 
 // Numeric settings from the environment, checked before the server starts.
 // `Number('3usd')` is NaN, and every comparison with NaN is false: a typo in DAILY_CAP_USD would make
@@ -169,6 +170,14 @@ export function settingsProblems(env: Env): string[] {
     out.push(`RECALL_MODE=${JSON.stringify(mode)} must be one of ${RECALL_MODES.join(', ')}`);
   const trial = trialProblem(env.RECALL_TRIAL);
   if (trial) out.push(trial);
+  // A word list named but unreadable would otherwise stop the server mid-start with a bare file error (#386).
+  for (const key of ['BLOCKLIST_FILE', 'CHAT_BLOCKLIST_FILE']) {
+    try {
+      readWordList(env[key]);
+    } catch (e) {
+      out.push(`${key}=${JSON.stringify(env[key])} can't be read: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+    }
+  }
   if (!out.length) {
     const lo = envNumber(env, 'MIN_PRICE_USD', 1);
     const hi = envNumber(env, 'MAX_PRICE_USD', 50);
