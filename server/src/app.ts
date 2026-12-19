@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { AbilityBook } from './abilities/abilities.js';
 import { MURMEL, NEIGHBOUR, otherBeingIds, type BeingId } from '../../shared/beings.js';
 import { accountSettings, beingPlan, beingSettings } from './beings.js';
-import { Brain, CALL_FAILURE_WORDS, type CallFailure, type Decider } from './brain/loop.js';
+import { Brain, CALL_FAILURE_WORDS, callsFailing, type CallFailure, type Decider } from './brain/loop.js';
 import { Memory, recallSettingsFromEnv } from './brain/memory.js';
 import { openDb, type DB } from './db.js';
 import { Ledger } from './economy/ledger.js';
@@ -657,7 +657,17 @@ export function createApp(env: NodeJS.ProcessEnv = process.env, overrides: AppOv
 
   /** Whether a being may think right now (its ledger's gate): what a visitor's or another being's words may wake. */
   const mayThink = (b: string) => (b === MURMEL ? ledger.canThink().ok : !!others.get(b)?.ledger.canThink().ok);
-  const net = attachWebSocket(server, world, (k) => metrics.bump(k), mayThink);
+  const brainOf = (b: string) => (b === MURMEL ? brain : others.get(b as BeingId)?.brain);
+  const net = attachWebSocket(
+    server,
+    world,
+    (k) => metrics.bump(k),
+    mayThink,
+    (b) => {
+      const x = brainOf(b);
+      return !!x && callsFailing(x);
+    },
+  );
   // Two beings meeting (#188): how often the other's words may wake it, and how many lines a pair hears an hour.
   world.meeting = meetingRulesFromEnv(env, mayThink);
 

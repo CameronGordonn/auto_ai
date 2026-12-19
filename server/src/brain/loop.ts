@@ -127,6 +127,14 @@ export const CALL_FAILURE_WORDS: Record<CallFailure, string> = {
 };
 /** How long every call may fail before /healthz says so and the keeper is alerted (#390): about three retries. */
 export const CALLS_FAILING_MS = 15 * 60_000;
+/**
+ * Whether a being can't think because its model calls keep failing (#390): its failures span CALLS_FAILING_MS. One
+ * passing failure before a quiet spell (sleep, the cap) doesn't count. /healthz and the visitors' chat both ask this.
+ */
+export function callsFailing(b: { failingSince?: number | null; lastFailedAt?: number | null }): boolean {
+  const since = b.failingSince ?? null;
+  return since !== null && (b.lastFailedAt ?? since) - since >= CALLS_FAILING_MS;
+}
 
 export const MAX_BELIEF_MERGES = 4;
 export const MAX_BELIEF_TEXT = 300;

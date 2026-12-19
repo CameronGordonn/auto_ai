@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { openDb } from '../server/src/db';
 import { Ledger } from '../server/src/economy/ledger';
-import { attachWebSocket, restingNote } from '../server/src/net/ws';
+import { attachWebSocket, failingNote, restingNote } from '../server/src/net/ws';
+import { callsFailing, CALLS_FAILING_MS } from '../server/src/brain/loop';
 import { World } from '../server/src/world/world';
 
 const NOW = 1_800_000_000_000;
@@ -89,7 +90,7 @@ describe("telling a visitor why a being can't answer today", () => {
     expect(note).not.toContain('midnight');
   });
 
-  async function chatOver(mayThink: boolean) {
+  async function chatOver(mayThink: boolean, callsFail = false) {
     const { world } = sleeper();
     const httpServer = createServer();
     attachWebSocket(
@@ -97,6 +98,7 @@ describe("telling a visitor why a being can't answer today", () => {
       world,
       () => {},
       () => mayThink,
+      () => callsFail,
     );
     await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
     const port = (httpServer.address() as AddressInfo).port;
@@ -130,6 +132,29 @@ describe("telling a visitor why a being can't answer today", () => {
     const free = await chatOver(true);
     expect(free.mode).toBe('awake');
     expect(free.speaker).toHaveLength(0);
+  });
+
+  // #392: while its model calls fail (#390) it can't answer, though its wallet would let it.
+  it("tells only the visitor who spoke when the being's model calls keep failing, and still keeps their words", async () => {
+    const failing = await chatOver(true, true);
+    expect(failing.speaker).toHaveLength(1);
+    expect(failing.speaker[0]).toMatch(/can't think right now: its calls to its model are failing, and its keeper has been told\./);
+    expect(failingNote(being('sleeping'))).toBe(
+      "Murmel can't think right now: its calls to its model are failing, and its keeper has been told. Your words will be waiting.",
+    );
+    expect(failing.other).toHaveLength(0);
+    // Out of allowance says that instead: one note, the one that is true first.
+    const capped = await chatOver(false, true);
+    expect(capped.speaker).toHaveLength(1);
+    expect(capped.speaker[0]).toContain("used up today's thinking allowance");
+  });
+
+  it('counts a being as failing only once its failures span 15 minutes', () => {
+    expect(callsFailing({ failingSince: null, lastFailedAt: null })).toBe(false);
+    expect(callsFailing({ failingSince: NOW, lastFailedAt: NOW + CALLS_FAILING_MS - 1 })).toBe(false);
+    expect(callsFailing({ failingSince: NOW, lastFailedAt: NOW + CALLS_FAILING_MS })).toBe(true);
+    expect(callsFailing({ failingSince: NOW, lastFailedAt: NOW })).toBe(false); // one failure, then quiet
+    expect(callsFailing({})).toBe(false);
   });
 });
 
