@@ -111,6 +111,16 @@ export async function loadStudio() {
     return;
   }
   if (shownBeing() === MURMEL) showToday(works);
+  shownWorks = works;
+  renderStudio(works);
+}
+
+/** The works last loaded, so opening a drawing redraws the list without asking the server again. */
+let shownWorks: WorkSummary[] = [];
+/** Drawings the visitor has opened (#381): shown full width with their statement, kept across studio refreshes. */
+const openArt = new Set<number>();
+
+function renderStudio(works: WorkSummary[]) {
   const featured = highlighted === null ? undefined : works.find((w) => w.id === highlighted);
   const rest = featured ? works.filter((w) => w !== featured) : works;
   if (featured?.kind === 'writing' && !openWriting.has(featured.id)) void openText(featured.id).then(() => refreshStudio()); // shared writing opens straight away
@@ -121,11 +131,31 @@ export async function loadStudio() {
       `<div class="works">${rest
         .map((w) =>
           w.kind === 'art'
-            ? `<figure data-id="${w.id}" data-title="${esc(w.title)}" title="${esc(w.statement)}"><img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /><figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${buyLink(w.id)}${shareButton()}</figcaption></figure>`
+            ? artFigure(w)
             : `<div class="code-work ev" data-id="${w.id}" data-kind="${w.kind}" data-title="${esc(w.title)}"><b>${esc(w.title)}</b> <span class="status">${w.kind === 'writing' ? esc((w.source ?? 'writing').replace('_', ' ')) + ', ' : ''}${workStatus(w)}</span>${buyLink(w.id)}${shareButton()}<br>${esc(w.statement)}${w.kind === 'music' ? '<br><button class="play">Play</button>' : w.kind === 'writing' ? (openWriting.has(w.id) ? `<blockquote>${esc(openWriting.get(w.id)!)}</blockquote>` : '<br><button class="read">Read</button>') : ''}</div>`,
         )
         .join('')}</div>`
     : '<p class="ev">It has not made anything yet. Its drawings, writing and music appear here as soon as it makes them.</p>';
+}
+
+/** A drawing in the Studio grid. The picture is a button (#381): tapping it opens the drawing full width with its
+ * statement as text, which phones can't otherwise see, and counts a look, as Play and Read do. */
+export function artFigure(w: WorkSummary): string {
+  const open = openArt.has(w.id);
+  const statement = open && w.statement ? `<p class="statement">${esc(w.statement)}</p>` : '';
+  return (
+    `<figure data-id="${w.id}" data-title="${esc(w.title)}"${open ? ' class="open"' : ''}>` +
+    `<button class="look" type="button" aria-expanded="${open}" title="${open ? 'Show it small again' : esc(w.statement || 'Look closer')}">` +
+    `<img loading="lazy" alt="${esc(w.title)}" src="/api/artifacts/${w.id}/art.svg" /></button>` +
+    `<figcaption>${esc(w.title)}<div class="status">${workStatus(w)}</div>${statement}${buyLink(w.id)}${shareButton()}</figcaption></figure>`
+  );
+}
+
+/** Open or close a drawing in the grid. Returns the key to count, only when it opens. */
+export function toggleArt(id: number): string | null {
+  if (openArt.delete(id)) return null;
+  openArt.add(id);
+  return `work_open:${id}`;
 }
 
 /** The welcome card's "Newest on the island" line: its newest work (the list comes newest first), with a small picture
@@ -210,6 +240,13 @@ $('studio').addEventListener('click', async (ev) => {
   if (!btn || !card) return;
   const id = card.dataset.id;
   if (btn.classList.contains('share')) return void shareWork(Number(id), card.dataset.title ?? '');
+  if (btn.classList.contains('look')) {
+    const key = toggleArt(Number(id));
+    if (key) report(key);
+    renderStudio(shownWorks);
+    document.querySelector<HTMLElement>(`#studio [data-id="${id}"] .look`)?.focus(); // the redraw replaced the button
+    return;
+  }
   if (btn.classList.contains('play') || btn.classList.contains('read')) report(`work_open:${id}`);
   if (btn.classList.contains('play')) {
     await enableAudio();
