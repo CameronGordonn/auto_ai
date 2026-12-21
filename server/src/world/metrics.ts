@@ -17,6 +17,8 @@ const VIA_LABEL: Record<ViaSource, string> = {
   launch: 'the launch post',
   search: 'search engines',
   pinterest: 'Pinterest',
+  elsewhere: 'links on other websites',
+  direct: 'no link it could see (typed, a bookmark, or an app)',
 };
 
 /** Keys a browser may report with /api/click. Anything else is ignored. `no_3d`: a browser that couldn't show the island (#237). */
@@ -36,7 +38,9 @@ export function looksLikeAPerson(headers: { 'sec-fetch-mode'?: string | string[]
 
 /** Clicks through shop and tip-jar links in its posts, per platform (#239), from metric totals. */
 export function shopArrivals(totals: Record<string, number>): Partial<Record<ViaSource, number>> {
-  return Object.fromEntries(VIA_SOURCES.filter((v) => totals[`shop_via:${v}`]).map((v) => [v, totals[`shop_via:${v}`]]));
+  // By platform only: an untagged click (`shop_via:direct`, #277) is in shopClicksAll's total, not here.
+  const tagged = VIA_SOURCES.filter((v) => v !== 'direct' && v !== 'elsewhere');
+  return Object.fromEntries(tagged.filter((v) => totals[`shop_via:${v}`]).map((v) => [v, totals[`shop_via:${v}`]]));
 }
 
 /** Every click through the island's /go/ redirect (#277), tagged with a platform or not, from metric totals. */

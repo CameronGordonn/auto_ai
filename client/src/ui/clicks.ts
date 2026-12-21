@@ -1,5 +1,5 @@
 // Anonymous counting: a click, or an arrival by a tagged link, is reported per day, never who.
-import { isSearchReferrer, isViaSource } from '../../../shared/via';
+import { arrivalFrom, isViaSource } from '../../../shared/via';
 
 /** This browser has signed in to the keeper's desk: its visits and clicks aren't counted. */
 export const KEEPER_DEVICE = (() => {
@@ -26,23 +26,27 @@ document.addEventListener('click', (e) => {
 
 // Arrived by a tagged link (?via=bluesky, hn, launch… see shared/via.ts): count it once, then tidy the address
 // so a reload or a copied link doesn't count again. Counted here, not on the server, so link-preview bots don't count.
+// Untagged, it is sorted by the referrer (#398): a search engine, another website, or direct. Once per visit: a
+// reload keeps the same referrer, so the tab remembers it counted.
 {
   const params = new URLSearchParams(location.search);
   const via = params.get('via');
-  if (via) {
-    if (isViaSource(via)) report(`via:${via}`);
-    params.delete('via');
-    const rest = params.toString();
-    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  } else if (isSearchReferrer(document.referrer)) {
-    // Came from a search engine's results: counted once per visit (a reload keeps the same referrer).
+  const once = (key: string) => {
     try {
-      if (!sessionStorage.getItem('via-search')) {
-        sessionStorage.setItem('via-search', '1');
-        report('via:search');
-      }
+      if (sessionStorage.getItem('arrived')) return;
+      sessionStorage.setItem('arrived', '1');
+      report(key);
     } catch {
       /* storage blocked: not counted rather than counted twice */
     }
+  };
+  if (via) {
+    if (isViaSource(via)) once(`via:${via}`);
+    params.delete('via');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  } else {
+    const from = arrivalFrom(document.referrer, location.hostname);
+    if (from) once(`via:${from}`);
   }
 }
